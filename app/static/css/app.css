@@ -730,6 +730,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .positions .lots .origin-head th { padding-top: 14px; text-align: left; font-weight: 650; color: var(--text); }
 .positions .lots .origin-total th { border-bottom: 0; color: var(--text-2); font-size: 0.8125rem; text-align: left; vertical-align: top; }
 .lots .origin-total th, .lots .origin-total td { border-top: 1px solid var(--border-strong); font-weight: 650; }
+.lots .origin-total td { vertical-align: top; }
 .lot-envelope { display: block; color: var(--muted); font-size: 0.6875rem; }
 
 /* Empty state */
@@ -883,6 +884,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .lots tbody tr.origin-head { display: block; padding: 0; background: none; }
   .positions .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
   .positions .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
+  .lots .origin-total td { border-top: 0; }
   .lots .origin-total .subtotal-empty, .lots .origin-total .col-actions { display: none !important; }
   .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
   .lots .actions { margin: 0; }
