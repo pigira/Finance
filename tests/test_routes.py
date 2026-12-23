@@ -89,6 +89,9 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     assert by_asset_view(html).count('class="lots-row"') == 1
     assert by_asset_view(html).count('class="chevron"') == 1
     assert 'id="lots-1"' in html
+    # Collapsed by default, with `hidden`: HTMX would undo x-show after a refresh.
+    lots_row = html.split('id="lots-1"')[1].split(">")[0]
+    assert lots_row.endswith(" hidden") and "x-show" not in lots_row
 
     # Toggles.
     assert "Effet de change" in html

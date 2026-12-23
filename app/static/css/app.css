@@ -711,6 +711,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .fx-breakdown .fx-total dt { color: var(--text-2); }
 
 /* Sub-rows: one line per purchase */
+.lots-row[hidden] { display: none !important; } /* the mobile layout sets display on every row */
 .lots-row > td { padding: 0 0 14px 36px; }
 .lots {
   width: 100%;
