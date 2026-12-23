@@ -161,6 +161,7 @@ def _asset_values(asset: Asset) -> dict[str, str]:
         "asset_type": asset.asset_type,
         "ticker": asset.ticker or "",
         "ongoing_charges_pct": format_input_number(asset.ongoing_charges_pct),
+        "espp_discount_pct": format_input_number(asset.espp_discount_pct),
     }
     if asset.manual_price:
         values["manual_price"] = "on"
@@ -174,6 +175,8 @@ def _lot_values(lot: Transaction) -> dict[str, str]:
         "trade_date": format_date(lot.trade_date),
         "quantity": format_input_number(lot.quantity),
         "unit_price": format_input_number(lot.unit_price),
+        "origin": lot.origin,
+        "market_price": format_input_number(lot.market_price),
         "fees": format_input_number(lot.fees),
         "fx_rate": format_input_number(lot.fx_rate),
         "fx_source": lot.fx_source or "",
@@ -226,6 +229,12 @@ def _render_form(
         "tradeDate": values.get("trade_date", ""),
         "quantity": values.get("quantity", ""),
         "unitPrice": values.get("unit_price", ""),
+        "origin": values.get("origin", "standard"),
+        "marketPrice": values.get("market_price", ""),
+        "esppDiscount": values.get("espp_discount_pct", ""),
+        # Same rule as feesTyped below; an existing lot without one can get a suggestion.
+        "marketPriceTyped": values.get("market_price", "") != ""
+        and values.get("market_price_suggested") != "1",
         "fees": values.get("fees", ""),
         "fxRate": values.get("fx_rate", ""),
         "fxSource": values.get("fx_source", ""),

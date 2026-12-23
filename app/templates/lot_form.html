@@ -168,10 +168,41 @@
       </div>
 
       <div class="field">
-        <label for="unit_price">Prix unitaire <span class="label-note" x-text="'en ' + priceCurrency"></span></label>
+        <label for="origin">Origine</label>
+        <select id="origin" name="origin" x-model="origin" {{ describedby("origin") }}>
+          {% for code, label in origin_labels.items() %}
+          <option value="{{ code }}" {% if values.get("origin", "standard") == code %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "origin") }}
+      </div>
+
+      <div class="field">
+        <label for="unit_price"><span x-text="origin === 'rsu' ? 'Cours à la date d\'acquisition' : 'Prix unitaire'">Prix unitaire</span> <span class="label-note" x-text="'en ' + priceCurrency"></span></label>
         <input id="unit_price" name="unit_price" type="text" inputmode="decimal" autocomplete="off"
                placeholder="ex. 95,40" x-model="unitPrice" {{ describedby("unit_price") }}>
         {{ field_error(errors, "unit_price") }}
+      </div>
+
+      {# The discount belongs to the asset; it only serves to suggest the market price. #}
+      <div class="field" x-show="origin === 'espp'" {% if values.get("origin") != "espp" %}x-cloak{% endif %}>
+        <label for="espp_discount_pct">Décote ESPP <span class="label-note">%, facultatif</span></label>
+        <input id="espp_discount_pct" name="espp_discount_pct" type="text" inputmode="decimal"
+               autocomplete="off" placeholder="ex. 10" x-model="esppDiscount"
+               {{ describedby("espp_discount_pct", hint=true) }}>
+        {{ field_error(errors, "espp_discount_pct") }}
+        <p class="hint" id="espp_discount_pct-hint">Retenue pour les prochains achats ESPP de cet actif. La modifier ne change pas les achats passés.</p>
+      </div>
+
+      <div class="field" x-show="origin !== 'rsu'" {% if values.get("origin") == "rsu" %}x-cloak{% endif %}>
+        <label for="market_price">Cours du marché <span class="label-note" x-text="'en ' + priceCurrency + (origin === 'espp' ? '' : ', facultatif')"></span>
+          <span class="label-note" x-show="marketPriceSuggested" x-cloak>· calculé d'après la décote</span></label>
+        <input id="market_price" name="market_price" type="text" inputmode="decimal" autocomplete="off"
+               x-model="marketPrice" @input="marketPriceTyped = true; marketPriceSuggested = false"
+               {{ describedby("market_price", hint=true) }}>
+        <input type="hidden" name="market_price_suggested" :value="marketPriceSuggested ? '1' : ''">
+        {{ field_error(errors, "market_price") }}
+        <p class="hint" id="market_price-hint">Par action, à la date d'achat. Sert au gain de décote, jamais au prix de revient.</p>
       </div>
 
       <div class="field">

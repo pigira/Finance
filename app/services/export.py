@@ -27,7 +27,11 @@ CSV_COLUMNS = [
     "fx_source",
     "envelope",
     "created_at",
-    "ongoing_charges_pct",  # added later: last, so older exports keep their columns
+    # Added later: last, so older exports keep their columns.
+    "ongoing_charges_pct",
+    "origin",
+    "market_price",
+    "espp_discount_pct",
 ]
 
 
@@ -62,6 +66,9 @@ def transactions_csv(session: Session) -> str:
                 transaction.envelope.name,
                 transaction.created_at.isoformat(timespec="seconds"),
                 _number(asset.ongoing_charges_pct),
+                transaction.origin,
+                _number(transaction.market_price),
+                _number(asset.espp_discount_pct),
             ]
         )
     return buffer.getvalue()

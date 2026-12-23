@@ -324,6 +324,11 @@
         tradeDate: initial.tradeDate,
         quantity: initial.quantity,
         unitPrice: initial.unitPrice,
+        origin: initial.origin,
+        marketPrice: initial.marketPrice,
+        esppDiscount: initial.esppDiscount,
+        marketPriceTyped: initial.marketPriceTyped,
+        marketPriceSuggested: false,
         fees: initial.fees,
         fxRate: initial.fxRate,
         fxSource: initial.fxSource,
@@ -349,6 +354,24 @@
           ["quantity", "unitPrice", "fxRate", "currency", "envelopeId"].forEach((name) => {
             this.$watch(name, () => this.suggestFees());
           });
+          ["origin", "unitPrice", "esppDiscount"].forEach((name) => {
+            this.$watch(name, () => this.suggestMarketPrice());
+          });
+          this.suggestMarketPrice();
+        },
+
+        // Market price of an ESPP purchase from the price paid and the plan's discount,
+        // until the user types one: 360 paid with 10 % off -> 360 / 0.90 = 400.
+        suggestMarketPrice() {
+          if (this.marketPriceTyped) return;
+          const paid = parseFrenchNumber(this.unitPrice);
+          const discount = parseFrenchNumber(this.esppDiscount);
+          const applies =
+            this.origin === "espp" && paid > 0 && discount !== null && discount >= 0 && discount < 100;
+          // Number() drops the trailing zeros: "400.0000" -> 400.
+          const price = applies ? Number((paid / (1 - discount / 100)).toFixed(4)) : null;
+          this.marketPrice = applies ? String(price).replace(".", ",") : "";
+          this.marketPriceSuggested = applies;
         },
 
         // Fees of a new purchase from its envelope's schedule, until the user types some:
@@ -435,6 +458,7 @@
           this.currency = asset.currency;
           this.manualPrice = asset.manual_price === "on";
           this.ongoingCharges = asset.ongoing_charges_pct;
+          this.esppDiscount = asset.espp_discount_pct;
         },
 
         // Ask the server for the reference rate of (currency, purchase date).
