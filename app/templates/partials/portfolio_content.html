@@ -197,7 +197,9 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
       </td>
     </tr>
     {% if position.has_several_lots %}
-    <tr class="lots-row" id="lots-{{ row_key }}" x-data x-show="$store.ui.isOpen('{{ row_key }}')" x-cloak>
+    {# `hidden`, not x-show: after a swap HTMX resets the style attribute of elements that
+       keep their id, which would undo x-show and leave every row expanded. #}
+    <tr class="lots-row" id="lots-{{ row_key }}" x-data :hidden="!$store.ui.isOpen('{{ row_key }}')" hidden>
       <td colspan="9">
         <table class="lots">
           <caption class="sr-only">Achats de {{ asset.name }}</caption>
