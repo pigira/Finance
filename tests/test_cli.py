@@ -40,6 +40,7 @@ def test_seed_demo_then_refresh(cli_database: None, capsys: pytest.CaptureFixtur
         by_ticker = {position.asset.ticker: position for position in view.consolidated_positions}
         msft = by_ticker["MSFT"]
         assert msft.result.pl_eur == pytest.approx(1172.98, abs=0.01)
+        assert [group.origin for group in msft.origin_groups] == ["espp", "rsu"]
         assert not any(position.is_stale for position in view.consolidated_positions)
 
     # Running it again must not duplicate anything.

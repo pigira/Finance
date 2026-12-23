@@ -10,6 +10,9 @@ what it cost and what it is worth today, in EUR.
 - **Dashboard**: KPI cards, allocation donuts (by asset, type, currency) and a
   positions table with one sub-row per purchase, grouped by asset or by
   Envelope (with a subtotal per Envelope).
+- **Origin** of each purchase: standard, ESPP, RSU or DRIP, with a subtotal per
+  origin inside each asset and a filter. The market price on the acquisition date
+  gives the discount gain of an ESPP, shown as a part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.
@@ -137,6 +140,10 @@ safe while the app is running and needs nothing but Python:
 ```bash
 python -c "import sqlite3; src = sqlite3.connect('data/portfolio.db'); dst = sqlite3.connect('data/portfolio-backup.db'); src.backup(dst); dst.close(); src.close()"
 ```
+
+When a new version changes the database schema, the app makes such a copy by itself
+before migrating, in `data/backups/`, and refuses to start if the copy is not
+faithful. Old copies are never deleted: remove them when you no longer want them.
 
 To restore, stop the app and copy the backup over `data/portfolio.db`.
 
