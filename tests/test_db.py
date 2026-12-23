@@ -1,11 +1,16 @@
 """Schema creation and migrations, run against real SQLite files."""
 
+import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import Engine, inspect, select
+import pytest
+from sqlalchemy import Engine, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import db
 from app.db import SCHEMA_VERSION, init_db, make_engine
 from app.models import Asset, Envelope, SchemaVersion, Transaction
 from app.services import envelopes
@@ -272,3 +277,132 @@ def test_v2_envelopes_get_empty_cost_properties(tmp_path: Path) -> None:
         assert session.get(Asset, 1).ongoing_charges_pct is None
         lot = session.get(Transaction, 1)
         assert (lot.envelope.name, lot.quantity) == ("PEA Boursorama", 10.0)
+
+
+# ---- version 4: origin, market price, and the backup taken before any migration ----
+
+V3_DATABASE = (
+    V2_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (2,", "INSERT INTO schema_version VALUES (3,"
+    )
+    + "".join(
+        f"ALTER TABLE {table} ADD COLUMN {name} {sql_type};\n"
+        for table, columns in db.V3_COLUMNS.items()
+        for name, sql_type in columns.items()
+    )
+    + """
+UPDATE envelopes SET order_fee_pct = 0.5, exit_tax_rate_before_pct = 31.4;
+UPDATE assets SET ongoing_charges_pct = 0.2;
+INSERT INTO transactions VALUES
+    (2, 1, 1, 'buy', '2024-05-02', 0.123456789, 91.37, 0.0, NULL, NULL, '2026-11-20 09:02:00');
+"""
+)
+
+
+def old_database(tmp_path: Path, script: str) -> Path:
+    path = tmp_path / "old.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript(script)
+    return path
+
+
+def rows(path: Path, table: str, columns: str = "*") -> list[tuple]:
+    with closing(sqlite3.connect(path)) as connection:
+        return connection.execute(f"SELECT {columns} FROM {table} ORDER BY 1").fetchall()
+
+
+def columns_of(path: Path, table: str) -> str:
+    with closing(sqlite3.connect(path)) as connection:
+        return ", ".join(row[1] for row in connection.execute(f"PRAGMA table_info({table})"))
+
+
+def test_v3_migration_keeps_every_value_and_adds_defaults(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V3_DATABASE)
+    tables = ("transactions", "assets", "envelopes")
+    old_columns = {table: columns_of(path, table) for table in tables}
+    before = {table: rows(path, table) for table in tables}
+
+    init_db(make_engine(f"sqlite:///{path}"))
+
+    assert {table: rows(path, table, old_columns[table]) for table in tables} == before
+    assert rows(path, "transactions", "id, origin, market_price") == [
+        (1, "standard", None),
+        (2, "standard", None),
+    ]
+    assert rows(path, "assets", "espp_discount_pct") == [(None,)]
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
+
+
+@pytest.mark.parametrize(
+    ("version", "script"),
+    [(1, V1_SCHEMA + V1_PURCHASES), (2, V2_DATABASE), (3, V3_DATABASE)],
+)
+def test_every_old_version_is_backed_up_then_migrated(
+    tmp_path: Path, version: int, script: str
+) -> None:
+    path = old_database(tmp_path, script)
+    before = rows(path, "transactions")
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith(f"old-v{version}-")
+    assert rows(backup, "transactions") == before
+    assert rows(backup, "schema_version", "version") == [(version,)]
+    assert {row[0] for row in rows(path, "transactions", "origin")} == {"standard"}
+
+
+def test_a_new_database_needs_no_backup(tmp_path: Path) -> None:
+    init_db(fresh_engine(tmp_path))
+    assert not (tmp_path / "backups").exists()
+
+
+def test_a_failed_backup_blocks_the_migration(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V3_DATABASE)
+    before = path.read_bytes()
+    (tmp_path / "backups").write_text("a file where the folder should be")
+
+    with pytest.raises(OSError):
+        init_db(make_engine(f"sqlite:///{path}"))
+    assert path.read_bytes() == before
+
+
+def test_an_incomplete_backup_blocks_the_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = old_database(tmp_path, V3_DATABASE)
+    before = path.read_bytes()
+    counts = iter([{"transactions": 2}, {"transactions": 1}])
+    monkeypatch.setattr(db, "_row_counts", lambda connection: next(counts))
+
+    with pytest.raises(RuntimeError, match="not migrated"):
+        init_db(make_engine(f"sqlite:///{path}"))
+    assert path.read_bytes() == before
+
+
+def test_a_failed_migration_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = old_database(tmp_path, V3_DATABASE)
+    before = (columns_of(path, "transactions"), rows(path, "transactions"))
+    # The first table is altered, then the second one fails.
+    broken = {"transactions": db.V4_COLUMNS["transactions"], "assets": {"x": "FLOAT NOT NULL"}}
+    monkeypatch.setattr(db, "V4_COLUMNS", broken)
+
+    with pytest.raises(Exception, match="NOT NULL"):
+        init_db(make_engine(f"sqlite:///{path}"))
+    assert (columns_of(path, "transactions"), rows(path, "transactions")) == before
+    assert rows(path, "schema_version", "version") == [(3,)]
+
+
+@pytest.mark.parametrize("script", ["", V1_SCHEMA + V1_PURCHASES, V3_DATABASE])
+def test_an_unknown_origin_is_refused_by_the_database(tmp_path: Path, script: str) -> None:
+    engine = make_engine(f"sqlite:///{old_database(tmp_path, script)}")
+    init_db(engine)
+    insert = (
+        "INSERT INTO transactions (asset_id, envelope_id, type, trade_date, quantity, unit_price, "
+        "fees, created_at, origin) VALUES (1, 1, 'buy', '2025-01-01', 1, 1, 0, '2025-01-01', 'x')"
+    )
+    with engine.connect() as connection, pytest.raises(IntegrityError, match="origin"):
+        connection.execute(text(insert))

@@ -479,3 +479,51 @@ def test_cross_site_writes_are_refused(client: TestClient, session: Session) -> 
 def test_unknown_host_header_is_refused(app: FastAPI) -> None:
     with TestClient(app, base_url="http://evil.example") as rebinding_client:
         assert rebinding_client.get("/").status_code == 400
+
+
+# ---- origin of a lot ----------------------------------------------------------------
+
+ESPP_LOT = {
+    **MSFT_LOT_A,
+    "origin": "espp",
+    "unit_price": "360",
+    "market_price": "400",
+    "espp_discount_pct": "10",
+}
+
+
+def test_an_rsu_or_a_new_lot_never_erases_the_espp_discount(
+    client: TestClient, session: Session
+) -> None:
+    client.post("/lots", data=ESPP_LOT)
+    client.post("/lots", data={**MSFT_LOT_B, "origin": "rsu", "espp_discount_pct": ""})
+    client.post("/lots", data={**ESPP_LOT, "espp_discount_pct": ""})
+    client.post("/lots/2", data={**MSFT_LOT_B, "origin": "rsu", "espp_discount_pct": ""})
+    assert session.scalar(select(Asset.espp_discount_pct)) == 10.0
+
+    # Emptied on purpose while editing an ESPP lot, it is cleared.
+    client.post("/lots/1", data={**ESPP_LOT, "espp_discount_pct": ""})
+    session.expire_all()
+    assert session.scalar(select(Asset.espp_discount_pct)) is None
+
+
+def test_changing_the_discount_leaves_past_lots_alone(client: TestClient, session: Session) -> None:
+    client.post("/lots", data=ESPP_LOT)
+    client.post("/lots", data={**ESPP_LOT, "market_price": "450", "espp_discount_pct": "20"})
+    prices = session.scalars(select(Transaction.market_price).order_by(Transaction.id)).all()
+    assert prices == [400.0, 450.0]
+
+
+def test_editing_a_lot_shows_its_origin_and_prices(client: TestClient) -> None:
+    client.post("/lots", data=ESPP_LOT)
+    html = client.get("/lots/1/edit").text
+    assert '<option value="espp" selected>' in html
+    assert '"marketPrice": "400"' in html
+    assert '"esppDiscount": "10"' in html
+
+
+def test_csv_export_ends_with_the_origin_columns(client: TestClient) -> None:
+    client.post("/lots", data=ESPP_LOT)
+    header, row = client.get("/export/transactions.csv").text.splitlines()
+    assert header.endswith(",ongoing_charges_pct,origin,market_price,espp_discount_pct")
+    assert row.endswith(",,espp,400.0,10.0")

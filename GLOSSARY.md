@@ -17,8 +17,24 @@ The legal kind of an Envelope (PEA, PEA-PME, CTO, Assurance-vie, PER, …). It s
 _Avoid_: Account type, regime
 
 **Lot**:
-One purchase of an Asset inside one Envelope, with an original quantity and a remaining quantity. A Lot is always a purchase; a sale is never a Lot.
+One acquisition of an Asset inside one Envelope, with an original quantity and a remaining quantity. Called "Achat" in the interface, whatever its Origin; "purchase" below means the same. A sale is never a Lot.
 _Avoid_: Transaction, buy order, line
+
+**Origin**:
+How a Lot was acquired: standard (an ordinary purchase), ESPP (an employer's share plan, at a discount), RSU (free shares, on their vesting date) or DRIP (reinvested dividends). It tells apart Lots of the same Asset in the same Envelope; it plays no part in FIFO.
+_Avoid_: Source, lot type, category
+
+**Purchase price**:
+What one share of a Lot cost, and the only basis of its P/L. For an RSU it is the Market price on the vesting date, so its P/L starts there.
+_Avoid_: Cost price, strike
+
+**Market price**:
+What one share was worth on the market on the day a Lot was acquired. When it is not filled in, it is taken to be the Purchase price. Not today's price.
+_Avoid_: FMV, fair value, current price
+
+**Discount gain**:
+What a Lot gained at once by costing less than the market: (Market price - Purchase price) x quantity, fees excluded, at the FX rate of purchase. It is a part of the P/L, never an addition to it. Called "Gain de décote" in the interface.
+_Avoid_: Rebate, bonus, ESPP gain
 
 **Sale**:
 A disposal of part or all of an Asset's quantity held in one Envelope. It consumes remaining quantity from that Asset's Lots in the same Envelope, oldest purchase first (FIFO); it never touches Lots in another Envelope. It can never exceed the Position's Open quantity at its own date. On the same day, purchases count before sales.
@@ -70,6 +86,7 @@ _Avoid_: Running cost, yearly fees
 
 **Latent exit tax**:
 The tax that would be due if the Envelope were emptied today, from its rates and its age, on the gain of its open Positions only. It ignores personal allowances, which overstates it, and the gains already realized by Sales, which understates it for Envelopes taxed only at exit (PEA, assurance-vie).
+The Discount gain of an ESPP Lot is left out, because it is taxed as income at the purchase.
 _Avoid_: Deferred tax, tax liability
 
 **Exit cost**:

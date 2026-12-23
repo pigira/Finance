@@ -1,6 +1,9 @@
 """Database plumbing: engine, session factory, table creation."""
 
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import Request
@@ -20,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class Base(DeclarativeBase):
@@ -65,8 +68,11 @@ def init_db(engine: Engine) -> None:
     with engine.connect() as connection:
         # pysqlite only opens a transaction before DML. Open it now, so that the
         # DDL of a migration is rolled back with the rest if anything fails.
-        connection.exec_driver_sql("BEGIN")
+        # IMMEDIATE: nobody else can write between the backup and the migration.
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
         version = _stored_version(connection)
+        if version is not None and version < SCHEMA_VERSION:
+            _back_up(engine, version)
         if version == 1:
             _set_aside_v1_transactions(connection)
         Base.metadata.create_all(connection)
@@ -74,7 +80,10 @@ def init_db(engine: Engine) -> None:
             _move_v1_brokers_to_envelopes(connection, models.DEFAULT_ENVELOPE_NAME)
             version = 2
         if version == 2:
-            _add_cost_columns(connection)
+            _add_columns(connection, V3_COLUMNS, version=3)
+            version = 3
+        if version == 3:
+            _add_columns(connection, V4_COLUMNS, version=4)
         connection.commit()
 
     with Session(engine) as session:
@@ -91,6 +100,42 @@ def _stored_version(connection: Connection) -> int | None:
     if not inspect(connection).has_table("schema_version"):
         return None
     return connection.scalar(text("SELECT max(version) FROM schema_version"))
+
+
+# ---- backup before a migration -------------------------------------------------
+
+
+def _back_up(engine: Engine, version: int) -> None:
+    """Copy the database file to backups/ next to it. Raises, which cancels the
+    migration, unless the copy is sound and complete. Backups are never deleted."""
+    database = engine.url.database
+    if not database or database == ":memory:":
+        return
+    source_path = Path(database)
+    folder = source_path.parent / "backups"
+    folder.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target_path = folder / f"{source_path.stem}-v{version}-{stamp}.db"
+
+    with (
+        closing(sqlite3.connect(source_path)) as source,
+        closing(sqlite3.connect(target_path)) as target,
+    ):
+        source.backup(target)
+        check = target.execute("PRAGMA integrity_check").fetchone()[0]
+        if check != "ok" or _row_counts(source) != _row_counts(target):
+            raise RuntimeError(
+                f"The backup {target_path} is not a faithful copy ({check}); "
+                "the database was not migrated."
+            )
+
+
+def _row_counts(connection: sqlite3.Connection) -> dict[str, int]:
+    tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    return {
+        name: connection.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
+        for (name,) in tables
+    }
 
 
 # ---- version 1 -> 2: the free-text broker of a lot becomes an envelope --------
@@ -169,11 +214,25 @@ V3_COLUMNS = {
 }
 
 
-def _add_cost_columns(connection: Connection) -> None:
-    """Add the new nullable columns; a table create_all just built already has them."""
-    for table, columns in V3_COLUMNS.items():
+# ---- version 3 -> 4: origin and market price of lots, ESPP discount of assets --
+
+V4_COLUMNS = {
+    "transactions": {
+        "origin": (
+            "VARCHAR(10) NOT NULL DEFAULT 'standard' CONSTRAINT ck_transactions_origin "
+            "CHECK (origin in ('standard', 'espp', 'rsu', 'drip'))"
+        ),
+        "market_price": "FLOAT",
+    },
+    "assets": {"espp_discount_pct": "FLOAT"},
+}
+
+
+def _add_columns(connection: Connection, tables: dict[str, dict[str, str]], version: int) -> None:
+    """Add the new columns; a table create_all just built already has them."""
+    for table, columns in tables.items():
         existing = {column["name"] for column in inspect(connection).get_columns(table)}
-        for name, sql_type in columns.items():
+        for name, definition in columns.items():
             if name not in existing:
-                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
-    connection.execute(text("UPDATE schema_version SET version = 3"))
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))
+    connection.execute(text("UPDATE schema_version SET version = :version"), {"version": version})

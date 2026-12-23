@@ -409,8 +409,8 @@ def test_suggested_fees_stay_suggested_after_a_validation_error(client: TestClie
     assert '"feesTyped": true' in client.post("/lots", data=typed).text
 
 
-def test_ongoing_charges_come_last_in_the_transactions_export(client: TestClient) -> None:
+def test_ongoing_charges_come_after_the_original_columns_in_the_export(client: TestClient) -> None:
     client.post("/lots", data=EUR_ETF_LOT)
     header = client.get("/export/transactions.csv").text.split("\n")[0]
     # Added at the end, so the columns of older exports keep their place.
-    assert header.endswith(",created_at,ongoing_charges_pct")
+    assert ",created_at,ongoing_charges_pct" in header

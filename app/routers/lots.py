@@ -25,6 +25,7 @@ from app.services.errors import FormError
 from app.services.portfolio import build_portfolio
 from app.timeutil import local_today
 from app.web import (
+    current_origin_filter,
     get_fx_provider,
     get_price_provider,
     get_settings,
@@ -125,7 +126,7 @@ def delete_lot(
 ) -> HTMLResponse:
     """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
     lots.delete_lot(session, _get_lot_or_404(session, lot_id))
-    view = build_portfolio(session, settings)
+    view = build_portfolio(session, settings, origin=current_origin_filter(request))
     return render(request, "partials/portfolio_content.html", {"view": view})
 
 
@@ -161,6 +162,7 @@ def _asset_values(asset: Asset) -> dict[str, str]:
         "asset_type": asset.asset_type,
         "ticker": asset.ticker or "",
         "ongoing_charges_pct": format_input_number(asset.ongoing_charges_pct),
+        "espp_discount_pct": format_input_number(asset.espp_discount_pct),
     }
     if asset.manual_price:
         values["manual_price"] = "on"
@@ -174,6 +176,8 @@ def _lot_values(lot: Transaction) -> dict[str, str]:
         "trade_date": format_date(lot.trade_date),
         "quantity": format_input_number(lot.quantity),
         "unit_price": format_input_number(lot.unit_price),
+        "origin": lot.origin,
+        "market_price": format_input_number(lot.market_price),
         "fees": format_input_number(lot.fees),
         "fx_rate": format_input_number(lot.fx_rate),
         "fx_source": lot.fx_source or "",
@@ -226,6 +230,12 @@ def _render_form(
         "tradeDate": values.get("trade_date", ""),
         "quantity": values.get("quantity", ""),
         "unitPrice": values.get("unit_price", ""),
+        "origin": values.get("origin", "standard"),
+        "marketPrice": values.get("market_price", ""),
+        "esppDiscount": values.get("espp_discount_pct", ""),
+        # Same rule as feesTyped below; an existing lot without one can get a suggestion.
+        "marketPriceTyped": values.get("market_price", "") != ""
+        and values.get("market_price_suggested") != "1",
         "fees": values.get("fees", ""),
         "fxRate": values.get("fx_rate", ""),
         "fxSource": values.get("fx_source", ""),

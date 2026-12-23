@@ -2,7 +2,8 @@
 
     PRICE_PROVIDER=mock python -m app.seed_demo
 
-Four assets covering every case the app handles: a USD stock with two lots,
+Four assets covering every case the app handles: a USD stock with two lots
+(one from an ESPP, one from an RSU),
 an Amsterdam-listed EUR ETF, the same ETF bought in London where it is quoted
 in pence (GBX), and an unlisted fund whose price is typed by hand. With PRICE_PROVIDER=mock the
 resulting figures are exactly the reference values of the specification.
@@ -70,6 +71,9 @@ DEMO_LOTS: list[dict[str, object]] = [
         "trade_date": date(2024, 3, 15),
         "quantity": 10,
         "unit_price": 400.00,
+        "origin": "espp",
+        "market_price": 444.44,
+        "espp_discount_pct": 10,
         "fees": 1.00,
         "fx_rate": 1.0900,
         "fx_source": "ecb",
@@ -80,6 +84,7 @@ DEMO_LOTS: list[dict[str, object]] = [
         "trade_date": date(2025, 6, 2),
         "quantity": 5,
         "unit_price": 450.00,
+        "origin": "rsu",
         "fees": 1.00,
         "fx_rate": 1.1400,
         "fx_source": "ecb",

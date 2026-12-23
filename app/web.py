@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse
@@ -12,7 +13,7 @@ from app import APP_NAME, formatting
 from app.config import Settings
 from app.providers.base import FxProvider, PriceProvider
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
-from app.services.portfolio import last_refresh_at
+from app.services.portfolio import ORIGIN_LABELS, last_refresh_at
 from app.timeutil import utc_now
 
 APP_DIR = Path(__file__).parent
@@ -41,6 +42,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         app_name=APP_NAME,
         settings=settings,
         envelope_type_labels=ENVELOPE_TYPE_LABELS,
+        origin_labels=ORIGIN_LABELS,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
     )
@@ -86,6 +88,17 @@ def get_price_provider(request: Request) -> PriceProvider:
 
 def get_fx_provider(request: Request) -> FxProvider:
     return request.app.state.fx_provider
+
+
+def valid_origin(value: str | None) -> str | None:
+    """The origin the positions table is filtered by; None (no filter) for anything else."""
+    return value if value in ORIGIN_LABELS else None
+
+
+def current_origin_filter(request: Request) -> str | None:
+    """The filter of the page an HTMX request comes from, so that a redraw keeps it."""
+    query = parse_qs(urlsplit(request.headers.get("HX-Current-URL", "")).query)
+    return valid_origin(query.get("origin", [None])[0])
 
 
 async def read_form(request: Request) -> dict[str, str]:

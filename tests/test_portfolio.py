@@ -280,3 +280,97 @@ def test_an_unknown_exit_cost_sorts_by_its_order_fee(
     by_envelope = client.get("/").text.split('id="positions-by-envelope"')[1]
     cto_b_group = by_envelope.split("CTO Courtier B")[1]
     assert 'data-exit-cost="5.0"' in cto_b_group
+
+
+# ---- origin: subtotals and filter ------------------------------------------------------
+
+# The market is at 500 USD and 1.10 USD per EUR (see providers/mock.py).
+ESPP_LOT = {**MSFT_LOT_A, "origin": "espp", "unit_price": "360", "market_price": "400"}
+RSU_LOT = {**MSFT_LOT_B, "origin": "rsu"}
+
+
+@pytest.fixture
+def msft_by_origin(app: FastAPI, session: Session, settings: Settings) -> None:
+    """MSFT from an ESPP, an RSU and an ordinary purchase in one CTO, plus a standard ETF."""
+    for lot in (ESPP_LOT, RSU_LOT, MSFT_LOT_A, EUR_ETF_LOT):
+        add_lot(session, settings, lot)
+    pricing.refresh_all(session, app.state.price_provider, app.state.fx_provider, settings)
+
+
+def test_subtotals_by_origin_add_up_to_the_consolidated_position(
+    msft_by_origin: None, session: Session, settings: Settings
+) -> None:
+    msft = build_portfolio(session, settings).consolidated_positions[0]
+    groups = msft.origin_groups
+    assert [(g.origin, g.result.quantity) for g in groups] == [
+        ("standard", 10),
+        ("espp", 10),
+        ("rsu", 5),
+    ]
+    for figure in ("value_eur", "cost_eur", "pl_eur", "discount_gain_eur"):
+        subtotals = sum(getattr(group.result, figure) for group in groups)
+        assert subtotals == pytest.approx(getattr(msft.result, figure)), figure
+    assert [round(g.result.discount_gain_eur, 2) for g in groups] == [0, 366.97, 0]
+
+
+def test_the_filter_reduces_the_table_but_not_the_kpis_nor_the_donuts(
+    msft_by_origin: None, session: Session, settings: Settings
+) -> None:
+    everything = build_portfolio(session, settings)
+    view = build_portfolio(session, settings, origin="espp")
+
+    (msft,) = view.table.positions
+    (group,) = view.table.envelope_groups
+    assert (msft.result.quantity, msft.costs, group.costs) == (10, None, None)
+    assert view.table.totals.value_eur == group.totals.value_eur == msft.result.value_eur
+    assert view.table.totals.discount_gain_eur == pytest.approx(366.97, abs=0.01)
+
+    assert view.totals == everything.totals
+    assert view.costs == everything.costs
+    assert view.allocations == everything.allocations
+
+
+def test_the_espp_discount_is_left_out_of_the_exit_tax_only(
+    app: FastAPI, session: Session, settings: Settings
+) -> None:
+    envelopes.all_envelopes(session)[0].exit_tax_rate_before_pct = 31.4
+    add_lot(session, settings, ESPP_LOT)
+    pricing.refresh_all(session, app.state.price_provider, app.state.fx_provider, settings)
+
+    lot = lots.all_assets(session)[0].transactions[0]
+    espp = build_portfolio(session, settings)
+    lot.origin = "standard"  # same prices, but this discount was never taxed
+    standard = build_portfolio(session, settings)
+
+    assert espp.totals == standard.totals
+    saved = standard.costs.exit_tax_eur - espp.costs.exit_tax_eur
+    assert saved == pytest.approx(0.314 * 366.97, abs=0.01)
+
+
+def test_the_page_shows_origins_and_keeps_its_filter_on_redraw(
+    msft_by_origin: None, client: TestClient
+) -> None:
+    html = unescape(client.get("/").text)
+    assert "Sous-total : ESPP" in html and "Sous-total : RSU" in html
+    assert f"dont décote +366,97{NBSP}€" in html
+    assert "Total filtré" not in html
+
+    filtered = client.get("/?origin=espp").text
+    assert "Total filtré : ESPP" in filtered
+    assert 'id="origin-filter-espp" aria-pressed="true"' in filtered
+    assert "iShares" not in table_of(filtered)
+
+    page = {"HX-Current-URL": "http://127.0.0.1:8000/?origin=espp"}
+    assert "Total filtré : ESPP" in client.post("/refresh", headers=page).text
+    # Deleting the last ESPP lot leaves the filter bar, to get out of the filter.
+    after = unescape(client.delete("/lots/1", headers=page).text)
+    assert "Aucun achat d'origine ESPP" in after
+    assert "origin-filter-all" in after
+
+
+def table_of(html: str) -> str:
+    return html[html.index('id="positions-table"') :]
+
+
+def test_an_unknown_origin_means_no_filter(msft_by_origin: None, client: TestClient) -> None:
+    assert "Total filtré" not in client.get("/?origin=gift").text

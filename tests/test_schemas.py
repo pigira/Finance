@@ -109,3 +109,42 @@ def test_invalid_values_are_reported_on_their_field(field: str, value: str) -> N
     errors = errors_of({**EUR_ETF_LOT, field: value})
     assert field in errors
     assert not errors[field].startswith("Value error")
+
+
+# ---- origin and market price -------------------------------------------------------
+
+
+def lot_form(**values: str) -> LotForm:
+    return LotForm.model_validate({**MSFT_LOT_A, **values})
+
+
+def test_a_lot_is_standard_without_market_price_by_default() -> None:
+    form = lot_form()
+    assert (form.origin, form.market_price, form.espp_discount_pct) == ("standard", None, None)
+
+
+def test_an_espp_lot_requires_its_market_price() -> None:
+    assert errors_of({**MSFT_LOT_A, "origin": "espp"}) == {
+        "market_price": "Cours requis pour un achat ESPP"
+    }
+    form = lot_form(origin="espp", market_price="444,44", espp_discount_pct="10")
+    assert (form.unit_price, form.market_price, form.espp_discount_pct) == (400.0, 444.44, 10.0)
+
+
+def test_an_rsu_lot_has_a_single_price() -> None:
+    # Whatever the hidden fields still hold is ignored, even when it is invalid.
+    form = lot_form(origin="rsu", market_price="abc", espp_discount_pct="abc")
+    assert (form.unit_price, form.market_price, form.espp_discount_pct) == (400.0, 400.0, None)
+
+
+def test_an_rsu_without_price_reports_only_the_field_it_shows() -> None:
+    assert set(errors_of({**MSFT_LOT_A, "origin": "rsu", "unit_price": "0"})) == {"unit_price"}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("origin", "gift"), ("market_price", "0"), ("espp_discount_pct", "100")],
+)
+def test_invalid_origin_fields_are_reported(field: str, value: str) -> None:
+    values = {**MSFT_LOT_A, "origin": "espp", "market_price": "440", field: value}
+    assert field in errors_of(values)

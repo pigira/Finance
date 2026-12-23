@@ -25,7 +25,7 @@ from app.schemas import parse_date, parse_decimal
 from app.services import pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import build_portfolio, last_refresh_at
-from app.web import get_fx_provider, get_price_provider, get_settings, render
+from app.web import current_origin_filter, get_fx_provider, get_price_provider, get_settings, render
 
 router = APIRouter()
 
@@ -52,7 +52,9 @@ def refresh(
 
     # HTMX sends the address of the page the request comes from.
     current_path = urlsplit(request.headers.get("HX-Current-URL", "/")).path
-    view = build_portfolio(session, settings) if current_path == "/" else None
+    view = None
+    if current_path == "/":
+        view = build_portfolio(session, settings, origin=current_origin_filter(request))
     refreshed_at = last_refresh_at(session, settings.display_timezone)
     context = {"last_refresh_at": refreshed_at, "view": view, "oob": True}
     return render(request, "partials/refresh_response.html", context)
@@ -159,6 +161,6 @@ def set_manual_price(
     else:
         pricing.set_manual_price(session, asset, value, settings)
 
-    view = build_portfolio(session, settings)
+    view = build_portfolio(session, settings, origin=current_origin_filter(request))
     context = {"view": view, "flash_error": flash_error}
     return render(request, "partials/portfolio_content.html", context)

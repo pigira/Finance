@@ -36,6 +36,7 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
             ticker=form.ticker or None,
             manual_price=form.manual_price,
             ongoing_charges_pct=form.ongoing_charges_pct,
+            espp_discount_pct=form.espp_discount_pct,
         )
         session.add(asset)
     else:
@@ -46,7 +47,7 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
                 f"Cet ISIN existe déjà {place} en {asset.currency}. "
                 "Indiquez une autre place de cotation pour créer un actif distinct.",
             )
-        _apply_asset_fields(session, asset, form, settings, keep_ongoing_charges=True)
+        _apply_asset_fields(session, asset, form, settings, is_new_lot=True)
 
     transaction = Transaction(asset=asset, type="buy")
     _apply_lot_fields(transaction, form, envelope)
@@ -90,6 +91,8 @@ def _apply_lot_fields(transaction: Transaction, form: LotForm, envelope: Envelop
     transaction.trade_date = form.trade_date
     transaction.quantity = form.quantity
     transaction.unit_price = form.unit_price
+    transaction.origin = form.origin
+    transaction.market_price = form.market_price
     transaction.fees = form.fees
     transaction.fx_rate = form.fx_rate
     transaction.fx_source = form.fx_source
@@ -101,18 +104,21 @@ def _apply_asset_fields(
     asset: Asset,
     form: LotForm,
     settings: Settings,
-    keep_ongoing_charges: bool = False,
+    is_new_lot: bool = False,
 ) -> None:
     """Update the editable attributes of an existing asset (shared by all its lots).
 
-    `keep_ongoing_charges`: a new purchase typed without picking the known asset
-    sends that optional field empty; it must not erase the value already stored.
+    `is_new_lot`: a new purchase typed without picking the known asset sends the
+    optional fields empty; they must not erase the values already stored.
     """
     asset.name = form.name
     asset.asset_type = form.asset_type
     asset.ticker = form.ticker or None
-    if form.ongoing_charges_pct is not None or not keep_ongoing_charges:
+    if form.ongoing_charges_pct is not None or not is_new_lot:
         asset.ongoing_charges_pct = form.ongoing_charges_pct
+    # Only an ESPP lot shows this field: the other origins leave it alone.
+    if form.espp_discount_pct is not None or (form.origin == "espp" and not is_new_lot):
+        asset.espp_discount_pct = form.espp_discount_pct
 
     becomes_manual = form.manual_price and not asset.manual_price
     asset.manual_price = form.manual_price

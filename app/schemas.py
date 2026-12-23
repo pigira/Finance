@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     BaseModel,
     BeforeValidator,
+    Field,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -20,7 +21,7 @@ from pydantic import (
 
 from app.calc import EUR
 from app.isin import is_valid_isin, normalize_isin
-from app.models import ENVELOPE_TYPES
+from app.models import ENVELOPE_TYPES, ORIGINS
 from app.providers.base import is_iso_currency, parse_currency_input
 
 # fx_source values that mean "the rate came from a provider and was not edited".
@@ -94,6 +95,10 @@ class LotForm(BaseModel):
     trade_date: DateInput
     quantity: RequiredDecimal
     unit_price: RequiredDecimal
+    origin: Literal[ORIGINS] = "standard"
+    # Validated even when absent: an ESPP lot requires it, an RSU lot derives it.
+    market_price: OptionalDecimal = Field(default=None, validate_default=True)
+    espp_discount_pct: OptionalDecimal = None  # belongs to the Asset, ESPP only
     fees: DecimalOrZero = 0.0
     fx_rate: OptionalDecimal = None
     fx_source: str | None = None
@@ -163,6 +168,34 @@ class LotForm(BaseModel):
     def _strictly_positive(cls, value: float) -> float:
         if value <= 0:
             raise ValueError("Doit être supérieur à 0")
+        return value
+
+    @field_validator("market_price", mode="before")
+    @classmethod
+    def _one_price_for_an_rsu(cls, value: Any, info: ValidationInfo) -> Any:
+        """The form asks an RSU for a single price, the one of its vesting date."""
+        return info.data.get("unit_price") if info.data.get("origin") == "rsu" else value
+
+    @field_validator("market_price")
+    @classmethod
+    def _check_market_price(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if value is None and info.data.get("origin") == "espp":
+            raise ValueError("Cours requis pour un achat ESPP")
+        if value is not None and value <= 0:
+            raise ValueError("Doit être supérieur à 0")
+        return value
+
+    @field_validator("espp_discount_pct", mode="before")
+    @classmethod
+    def _only_for_an_espp(cls, value: Any, info: ValidationInfo) -> Any:
+        # The field is hidden for the other origins: ignore what it may still hold.
+        return value if info.data.get("origin") == "espp" else None
+
+    @field_validator("espp_discount_pct")
+    @classmethod
+    def _discount_below_100(cls, value: float | None) -> float | None:
+        if value is not None and not 0 <= value < 100:
+            raise ValueError("Entre 0 et 100 % (exclu)")
         return value
 
     @field_validator("fees")
