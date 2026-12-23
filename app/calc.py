@@ -27,6 +27,13 @@ The same split exists as EUR amounts that add up exactly to pl_eur:
     pl_local_eur  = (value_local - cost_local) / r_buy   (local gain at the purchase rate)
     fx_effect_eur = value_local / r_now - value_local / r_buy
 
+Discount gain
+-------------
+    discount gain = (market price - unit price) x quantity, on the acquisition date
+
+converted at the purchase rate, fees excluded. The cost basis stays the unit price, so
+this gain is already part of the P/L: it is shown beside it, never added to it.
+
 Estimated costs
 ---------------
 What holding a Position in its Envelope costs, at today's values (see
@@ -35,7 +42,8 @@ GLOSSARY.md). Percentages are given as typed (0.5 means 0.5 %), amounts in EUR.
     annual cost = (management % + custody % + ongoing charges %) x value
                   + custody fee per Position + account fee x value / Envelope value
     order fee   = max(order fee % x value, order fee minimum)   (selling it all at once)
-    exit tax    = rate x max(0, sum over the Envelope of (value - cost - order fee)),
+    exit tax    = rate x max(0, sum over the Envelope of
+                  (value - cost - discount already taxed - order fee)),
                   split over the Positions with a gain, in proportion to that gain
     exit cost   = order fee + its share of the exit tax
 
@@ -59,6 +67,8 @@ class Lot:
     fees: float  # in the asset currency
     fx_rate_buy: float  # asset-currency units per 1 EUR at purchase; 1.0 for EUR
     tx_type: str = "buy"
+    # Per share on the acquisition date, asset currency. None: same as unit_price.
+    market_price: float | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +93,9 @@ class LotResult:
     fx_effect: float
     pl_local_eur: float
     fx_effect_eur: float
+    # Part of the P/L, not an addition to it.
+    discount_gain_local: float
+    discount_gain_eur: float
 
 
 @dataclass(frozen=True)
@@ -99,6 +112,8 @@ class AssetResult:
     fx_effect: float
     pl_local_eur: float
     fx_effect_eur: float
+    discount_gain_local: float
+    discount_gain_eur: float
 
 
 @dataclass(frozen=True)
@@ -109,6 +124,7 @@ class PortfolioResult:
     pl_pct: float
     fx_effect_eur: float
     fx_effect_pct: float
+    discount_gain_eur: float
 
 
 def safe_ratio(numerator: float, denominator: float) -> float:
@@ -141,6 +157,9 @@ def compute_lot(lot: Lot, market: Market) -> LotResult:
     # What the holding would be worth in EUR had the FX rate not moved since purchase.
     value_eur_at_buy_rate = value_local / r_buy
 
+    market_price = lot.unit_price if lot.market_price is None else lot.market_price
+    discount_gain_local = (market_price - lot.unit_price) * lot.quantity
+
     return LotResult(
         quantity=lot.quantity,
         cost_local=cost_local,
@@ -153,6 +172,8 @@ def compute_lot(lot: Lot, market: Market) -> LotResult:
         fx_effect=r_buy / r_now - 1,
         pl_local_eur=value_eur_at_buy_rate - cost_eur,
         fx_effect_eur=value_eur - value_eur_at_buy_rate,
+        discount_gain_local=discount_gain_local,
+        discount_gain_eur=discount_gain_local / r_buy,
     )
 
 
@@ -187,6 +208,8 @@ def compute_asset(lots: Sequence[LotResult]) -> AssetResult:
         fx_effect=fx_effect,
         pl_local_eur=sum(lot.pl_local_eur for lot in lots),
         fx_effect_eur=sum(lot.fx_effect_eur for lot in lots),
+        discount_gain_local=sum(lot.discount_gain_local for lot in lots),
+        discount_gain_eur=sum(lot.discount_gain_eur for lot in lots),
     )
 
 
@@ -209,6 +232,7 @@ def compute_portfolio(assets: Sequence[AssetResult]) -> PortfolioResult:
         pl_pct=safe_ratio(pl_eur, cost_eur),
         fx_effect_eur=fx_effect_eur,
         fx_effect_pct=safe_ratio(fx_effect_eur, value_eur_at_buy_rates),
+        discount_gain_eur=sum(asset.discount_gain_eur for asset in assets),
     )
 
 
@@ -222,6 +246,8 @@ class Position:
     value_eur: float
     cost_eur: float
     ongoing_charges_pct: float = 0.0  # the Asset's own Ongoing charges
+    # Discount already taxed as income at acquisition: the exit tax leaves it out.
+    taxed_discount_eur: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -325,7 +351,7 @@ def _exit_tax_shares(
     if exit_tax is None:
         return [None] * len(positions)
     gains = [
-        position.value_eur - position.cost_eur - fee
+        position.value_eur - position.cost_eur - position.taxed_discount_eur - fee
         for position, fee in zip(positions, order_fees, strict=True)
     ]
     total_tax = exit_tax.rate_pct(opened_on, today) / 100 * max(0.0, sum(gains))

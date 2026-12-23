@@ -1,6 +1,7 @@
 """Reference vectors of the specification and invariants of the calc layer."""
 
 import random
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -305,3 +306,40 @@ def test_a_total_with_an_unknown_exit_tax_is_a_lower_bound() -> None:
 
     # Nothing known at all: still unknown, not a lower bound of 0.
     assert calc.add_up_costs([untaxed, untaxed]).exit_tax_eur is None
+
+
+# ---- discount gain ----------------------------------------------------------------
+
+# An ESPP lot at a 10 % discount: 10 shares paid 360 USD when the market is at 400.
+ESPP_LOT = Lot(quantity=10, unit_price=360.00, fees=1.00, fx_rate_buy=1.0900, market_price=400.00)
+
+
+def test_discount_gain_excludes_fees_and_uses_the_purchase_rate() -> None:
+    result = calc.compute_lot(ESPP_LOT, MSFT_NOW)
+    assert result.discount_gain_local == approx(400.00)
+    assert result.discount_gain_eur == approx(366.97)  # 400 / 1.09, not / 1.10
+
+
+def test_the_market_price_changes_nothing_but_the_discount_gain() -> None:
+    with_price = calc.compute_lot(ESPP_LOT, MSFT_NOW)
+    without = calc.compute_lot(replace(ESPP_LOT, market_price=None), MSFT_NOW)
+    assert without.discount_gain_eur == without.discount_gain_local == 0
+    assert replace(with_price, discount_gain_local=0.0, discount_gain_eur=0.0) == without
+
+
+def test_discount_gain_can_be_negative() -> None:
+    result = calc.compute_lot(replace(ESPP_LOT, market_price=350.00), MSFT_NOW)
+    assert result.discount_gain_local == approx(-100.00)
+
+
+def test_discount_gains_add_up() -> None:
+    asset = calc.compute_asset([calc.compute_lot(lot, MSFT_NOW) for lot in (ESPP_LOT, LOT_B)])
+    assert asset.discount_gain_local == approx(400.00)
+    assert calc.compute_portfolio([asset, asset]).discount_gain_eur == approx(2 * 366.97)
+
+
+def test_a_discount_already_taxed_is_left_out_of_the_exit_tax() -> None:
+    cto = calc.EnvelopeCosts(exit_tax=calc.ExitTax(rate_before_pct=31.4))
+    position = calc.Position(value_eur=5000.0, cost_eur=3600.0, taxed_discount_eur=400.0)
+    (only,) = calc.estimate_costs([position], cto, OPENED, TODAY)
+    assert only.exit_tax_eur == approx(314.00)  # 31.4 % of 5 000 - 3 600 - 400

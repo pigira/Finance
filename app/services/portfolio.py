@@ -5,7 +5,7 @@ rendering the page stays fast and cannot fail because of the network.
 """
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -14,12 +14,13 @@ from app import calc
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
-from app.models import Asset, Envelope, FxRate, PriceHistory, Transaction
+from app.models import ORIGINS, Asset, Envelope, FxRate, PriceHistory, Transaction
 from app.services import envelopes, pricing
 from app.services.fx import rate_reference_time
 from app.timeutil import local_today, utc_now
 
 ASSET_TYPE_LABELS = {"etf": "ETF", "stock": "Actions", "fund": "Fonds"}
+ORIGIN_LABELS = {"standard": "Standard", "espp": "ESPP", "rsu": "RSU", "drip": "DRIP"}
 
 # The donut shows at most this many named slices; the rest is folded into
 # "Autres". Six is the largest count whose neighbouring colours all stay
@@ -32,6 +33,15 @@ OTHER_SLICE_COLOR = 0  # colour slot of the neutral "Autres" slice
 class LotView:
     transaction: Transaction
     result: calc.LotResult
+
+
+@dataclass(frozen=True)
+class OriginGroupView:
+    """The lots of one row that share an origin, with their subtotal."""
+
+    origin: str
+    lots: list[LotView]
+    result: calc.AssetResult
 
 
 @dataclass
@@ -47,7 +57,8 @@ class PositionView:
     fx_rate_now: float
     # Reasons why the valuation may be out of date. Empty = all good.
     warnings: list[str] = field(default_factory=list)
-    # Estimated costs, set once every Position of its Envelope is known.
+    # Estimated costs, set once every Position of its Envelope is known. They belong to a
+    # whole Position: None on a row reduced to one origin.
     costs: calc.CostEstimate | None = None
 
     @property
@@ -61,6 +72,17 @@ class PositionView:
     @property
     def has_several_lots(self) -> bool:
         return len(self.lots) > 1
+
+    @property
+    def origin_groups(self) -> list[OriginGroupView]:
+        """Its lots by origin, in the order of ORIGINS."""
+        groups = []
+        for origin in ORIGINS:
+            lots = [lot for lot in self.lots if lot.transaction.origin == origin]
+            if lots:
+                result = calc.compute_asset([lot.result for lot in lots])
+                groups.append(OriginGroupView(origin, lots, result))
+        return groups
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
@@ -84,7 +106,7 @@ class EnvelopeGroupView:
     envelope: Envelope
     positions: list[PositionView]
     totals: calc.PortfolioResult
-    costs: calc.CostEstimate
+    costs: calc.CostEstimate | None  # None when reduced to one origin
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
@@ -100,12 +122,24 @@ class AllocationSlice:
 
 
 @dataclass
+class PositionsTableView:
+    """What the positions table lists: everything, or only the lots of one origin.
+    The KPIs and the donuts always describe the whole portfolio."""
+
+    origin: str | None  # None: no filter
+    positions: list[PositionView]  # "Par actif"
+    envelope_groups: list[EnvelopeGroupView]  # "Par compte"
+    totals: calc.PortfolioResult
+
+
+@dataclass
 class PortfolioView:
     consolidated_positions: list[PositionView]  # one per Asset ("Par actif" view)
     envelope_groups: list[EnvelopeGroupView]
     totals: calc.PortfolioResult
     costs: calc.CostEstimate
     allocations: dict[str, list[AllocationSlice]]
+    table: PositionsTableView
     last_refresh_at: datetime | None
     refresh_is_due: bool
 
@@ -130,8 +164,12 @@ class PortfolioView:
 
 
 def build_portfolio(
-    session: Session, settings: Settings, now: datetime | None = None
+    session: Session,
+    settings: Settings,
+    now: datetime | None = None,
+    origin: str | None = None,
 ) -> PortfolioView:
+    """`origin` reduces the positions table to the lots of that origin."""
     now = now or utc_now()
     prices = pricing.latest_prices(session)
     rates = pricing.latest_fx_rates(session)
@@ -156,12 +194,15 @@ def build_portfolio(
     for position in positions:
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
+    totals = calc.compute_portfolio([position.result for position in positions])
+    table = PositionsTableView(origin, positions, groups, totals)
     return PortfolioView(
         consolidated_positions=positions,
         envelope_groups=groups,
-        totals=calc.compute_portfolio([position.result for position in positions]),
+        totals=totals,
         costs=calc.add_up_costs([group.costs for group in groups]),
         allocations=_build_allocations(positions, groups),
+        table=table if origin is None else _only_origin(table, origin),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
     )
@@ -233,6 +274,7 @@ def _to_calc_lot(asset: Asset, transaction: Transaction, fx_rate_now: float) -> 
         fees=transaction.fees,
         fx_rate_buy=1.0 if asset.currency == EUR else foreign_rate_buy,
         tx_type=transaction.type,
+        market_price=transaction.market_price,
     )
 
 
@@ -345,6 +387,7 @@ def _attach_costs(
             value_eur=position.result.value_eur,
             cost_eur=position.result.cost_eur,
             ongoing_charges_pct=position.asset.ongoing_charges_pct or 0.0,
+            taxed_discount_eur=_taxed_discount_eur(position),
         )
         for position in positions
     ]
@@ -355,6 +398,44 @@ def _attach_costs(
     for position, estimate in zip(positions, estimates, strict=True):
         position.costs = estimate
     return calc.add_up_costs(estimates)
+
+
+def _taxed_discount_eur(position: PositionView) -> float:
+    """The discount of an ESPP is taxed as income when the shares are acquired. An RSU
+    needs nothing: its unit price already is the market price."""
+    return sum(
+        max(0.0, lot.result.discount_gain_eur)
+        for lot in position.lots
+        if lot.transaction.origin == "espp"
+    )
+
+
+# ---- filter by origin -------------------------------------------------------
+
+
+def _only_origin(table: PositionsTableView, origin: str) -> PositionsTableView:
+    positions = _positions_of_origin(table.positions, origin)
+    groups = []
+    for group in table.envelope_groups:
+        kept = _positions_of_origin(group.positions, origin)
+        if kept:
+            totals = calc.compute_portfolio([position.result for position in kept])
+            groups.append(EnvelopeGroupView(group.envelope, kept, totals, costs=None))
+    groups.sort(key=lambda group: group.totals.value_eur, reverse=True)
+    totals = calc.compute_portfolio([position.result for position in positions])
+    return PositionsTableView(origin, positions, groups, totals)
+
+
+def _positions_of_origin(positions: list[PositionView], origin: str) -> list[PositionView]:
+    """The same rows reduced to the lots of one origin; rows without any are left out."""
+    reduced = []
+    for position in positions:
+        lots = [lot for lot in position.lots if lot.transaction.origin == origin]
+        if lots:
+            result = calc.compute_asset([lot.result for lot in lots])
+            reduced.append(replace(position, lots=lots, result=result, costs=None))
+    reduced.sort(key=lambda position: position.result.value_eur, reverse=True)
+    return reduced
 
 
 # ---- allocation (donut data) -----------------------------------------------
