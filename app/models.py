@@ -21,6 +21,8 @@ from app.timeutil import utc_now
 
 ASSET_TYPES = ("etf", "stock", "fund")
 ENVELOPE_TYPES = ("cto", "pea", "pea_pme", "assurance_vie", "per")
+# How a lot was acquired. "standard": an ordinary purchase.
+ORIGINS = ("standard", "espp", "rsu", "drip")
 # Every database holds at least this envelope until another one exists.
 DEFAULT_ENVELOPE_NAME = "Compte par défaut"
 
@@ -99,6 +101,9 @@ class Asset(Base):
     manual_price: Mapped[bool] = mapped_column(Boolean, default=False)
     # Ongoing charges: the Asset's own yearly fee, in percent. NULL: not filled in.
     ongoing_charges_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Discount of the employer's share plan, in percent of the market price. It only
+    # suggests the market price of a new ESPP lot. NULL: not filled in.
+    espp_discount_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     transactions: Mapped[list["Transaction"]] = relationship(
         back_populates="asset",
@@ -108,11 +113,15 @@ class Asset(Base):
 
 
 class Transaction(Base):
-    """One purchase ("lot"). The 'sell' type exists in the schema but not in v1."""
+    """One acquisition ("lot"). The 'sell' type exists in the schema but not in v1."""
 
     __tablename__ = "transactions"
     __table_args__ = (
         CheckConstraint("type in ('buy', 'sell')", name="ck_transactions_type"),
+        CheckConstraint(
+            f"origin in ({', '.join(repr(code) for code in ORIGINS)})",
+            name="ck_transactions_origin",
+        ),
         Index("ix_transactions_asset_date", "asset_id", "trade_date"),
     )
 
@@ -128,6 +137,10 @@ class Transaction(Base):
     fx_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Where fx_rate came from: provider label ('ecb', ...) or 'manual'.
     fx_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    origin: Mapped[str] = mapped_column(String(10), default="standard", server_default="standard")
+    # Market price per share on the acquisition date, asset currency. NULL: not filled
+    # in, taken to be unit_price. Never part of the cost.
+    market_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     asset: Mapped[Asset] = relationship(back_populates="transactions")
