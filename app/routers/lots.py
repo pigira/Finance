@@ -25,6 +25,7 @@ from app.services.errors import FormError
 from app.services.portfolio import build_portfolio
 from app.timeutil import local_today
 from app.web import (
+    current_origin_filter,
     get_fx_provider,
     get_price_provider,
     get_settings,
@@ -125,7 +126,7 @@ def delete_lot(
 ) -> HTMLResponse:
     """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
     lots.delete_lot(session, _get_lot_or_404(session, lot_id))
-    view = build_portfolio(session, settings)
+    view = build_portfolio(session, settings, origin=current_origin_filter(request))
     return render(request, "partials/portfolio_content.html", {"view": view})
 
 

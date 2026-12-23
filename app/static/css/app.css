@@ -634,6 +634,8 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
   vertical-align: top; white-space: normal;
 }
 .subtotal-note { display: block; margin-top: 2px; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
+.cell-note { display: block; margin-top: 2px; color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
+.filter-empty { padding: 24px 0; color: var(--text-2); text-align: center; }
 .asset-envelope { color: var(--text-2); }
 .positions th:first-child, .positions td:first-child { padding-left: 0; }
 .positions th:last-child, .positions td:last-child { padding-right: 0; }
@@ -724,6 +726,10 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .positions .lots th:last-child, .positions .lots td:last-child { padding-right: 10px; }
 .lots .col-pl { vertical-align: top; }
 .lots .actions { margin: -4px 0; }
+/* Lots of several origins: each origin has a header row and a subtotal row. */
+.positions .lots .origin-head th { padding-top: 14px; text-align: left; font-weight: 650; color: var(--text); }
+.positions .lots .origin-total th { border-bottom: 0; color: var(--text-2); font-size: 0.8125rem; text-align: left; vertical-align: top; }
+.lots .origin-total th, .lots .origin-total td { border-top: 1px solid var(--border-strong); font-weight: 650; }
 .lot-envelope { display: block; color: var(--muted); font-size: 0.6875rem; }
 
 /* Empty state */
@@ -874,6 +880,10 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     background: var(--surface-raised);
   }
   .lots td { border-top: 0; }
+  .lots tbody tr.origin-head { display: block; padding: 0; background: none; }
+  .positions .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
+  .positions .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
+  .lots .origin-total .subtotal-empty, .lots .origin-total .col-actions { display: none !important; }
   .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
   .lots .actions { margin: 0; }
 }

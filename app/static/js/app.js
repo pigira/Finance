@@ -90,6 +90,7 @@
     const byAsset = document.getElementById("positions-table");
     if (byAsset) {
       sorted(byAsset.querySelectorAll("tbody.position")).forEach((row) => byAsset.appendChild(row));
+      keepFilteredTotalLast(byAsset);
       markSortedColumn(byAsset);
     }
 
@@ -104,8 +105,15 @@
         rows.forEach((row) => byEnvelope.appendChild(row));
         byEnvelope.appendChild(total);
       });
+      keepFilteredTotalLast(byEnvelope);
       markSortedColumn(byEnvelope);
     }
+  }
+
+  // Only there when the table is filtered by origin.
+  function keepFilteredTotalLast(table) {
+    const total = table.querySelector("tbody.filtered-total");
+    if (total) table.appendChild(total);
   }
 
   function markSortedColumn(table) {
