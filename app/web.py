@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -15,7 +15,7 @@ from app import APP_NAME, formatting
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_input_number
-from app.models import Envelope, Transaction
+from app.models import Asset, Envelope, Transaction
 from app.providers.base import (
     FxProvider,
     PriceProvider,
@@ -28,6 +28,7 @@ from app.services.portfolio import (
     ORIGIN_LABELS,
     PortfolioView,
     Selection,
+    build_asset_page,
     build_portfolio,
     last_refresh_at,
 )
@@ -62,6 +63,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         origin_labels=ORIGIN_LABELS,
         gain_labels=GAIN_LABELS,
         dashboard_url=dashboard_url,
+        asset_url=asset_url,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
     )
@@ -94,12 +96,43 @@ def page_context(
     }
 
 
-def render_dashboard(
+def render_current_content(
     request: Request, session: Session, flash_error: str | None = None
-) -> HTMLResponse:
-    """The dashboard alone, for the HTMX requests that change something in it."""
-    context = {"view": current_view(request, session), "flash_error": flash_error}
-    return render(request, "partials/portfolio_content.html", context)
+) -> Response:
+    """For the HTMX requests that change something: the page they come from, without its
+    frame. When it is about an Asset that has no transaction left, go to the dashboard."""
+    context = current_content(request, session)
+    if context is None:
+        return Response(headers={"HX-Redirect": "/"})
+    return render(request, context["content_template"], {**context, "flash_error": flash_error})
+
+
+def current_content(request: Request, session: Session) -> dict[str, Any] | None:
+    """What the page an HTMX request comes from shows (HTMX sends its address): the
+    dashboard as selected, or the page of an Asset. None for any other page."""
+    address = urlsplit(request.headers.get("HX-Current-URL", "/"))
+    if address.path == "/":
+        view = view_of(request, session, dict(parse_qsl(address.query)))
+        return {"content_template": "partials/portfolio_content.html", "view": view}
+    prefix, _, asset_id = address.path.rpartition("/")
+    if prefix == "/assets":
+        return asset_content(request, session, asset_id)
+    return None
+
+
+def asset_content(request: Request, session: Session, asset_id: str) -> dict[str, Any] | None:
+    """The page of an Asset; None when it does not exist."""
+    known_id = id_or_none(asset_id)
+    if known_id is None:
+        return None
+    page = build_asset_page(session, request.app.state.settings, known_id)
+    if page is None:
+        return None
+    return {"content_template": "partials/asset_content.html", "page": page, "view": page.view}
+
+
+def asset_url(asset: Asset) -> str:
+    return f"/assets/{asset.id}"
 
 
 # ---- the selection, kept in the address: /?envelope=2&asset=1&origin=rsu ---------------
@@ -124,19 +157,13 @@ def view_of(request: Request, session: Session, query: Mapping[str, str]) -> Por
     return build_portfolio(
         session,
         request.app.state.settings,
-        envelope_id=_id_or_none(query.get("envelope")),
-        asset_id=_id_or_none(query.get("asset")),
+        envelope_id=id_or_none(query.get("envelope")),
+        asset_id=id_or_none(query.get("asset")),
         origin=origin if origin in ORIGIN_LABELS else None,
     )
 
 
-def current_view(request: Request, session: Session) -> PortfolioView:
-    """The dashboard as selected on the page an HTMX request comes from."""
-    address = urlsplit(request.headers.get("HX-Current-URL", ""))
-    return view_of(request, session, dict(parse_qsl(address.query)))
-
-
-def _id_or_none(value: str | None) -> int | None:
+def id_or_none(value: str | None) -> int | None:
     try:
         return int(value or "")
     except ValueError:

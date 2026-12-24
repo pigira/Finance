@@ -1,0 +1,130 @@
+{# The value of the selection over time. The past prices still missing are fetched once the
+   page is there (POST /history), whose answer sends "history-loaded": this section and the
+   Period gains are then asked for again, and nothing else is redrawn. Not with
+   hx-replace-url: nothing else gets selected. hx-sync: selecting something else cancels it,
+   for it would put the gains of the previous selection back. The buttons inside have
+   requests of their own, which inherit neither.
+   `page_url`: the address of the page. `chart_key`: the same for a same chart. `gain_ids`: the elements holding a Period gain. #}
+{% from "macros.html" import icon %}
+{% set selection = view.selection %}
+{% set curve = view.curve %}
+<section class="card history" id="history" aria-labelledby="history-title" x-data="valueChart"
+         data-selection="{{ chart_key }}"
+         hx-get="{{ page_url }}" hx-trigger="history-loaded from:body"
+         hx-select="#history" hx-target="#history" hx-swap="outerHTML"
+         hx-select-oob="{{ gain_ids | join(",") }}" hx-sync="#portfolio-content:drop"
+         hx-disinherit="hx-select-oob hx-sync">
+  <header class="card-header">
+    <h2 id="history-title" class="card-title">Évolution</h2>
+    <div class="segmented" id="chart-views" role="group" aria-label="Courbe affichée">
+      {% for code, label in [("value", "Valeur"), ("performance", "Performance"), ("contributions", "Versements")] %}
+      <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
+              :aria-pressed="$store.ui.chartView === '{{ code }}'"
+              aria-pressed="{{ (code == 'value') | tojson }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+    <div class="segmented periods" role="group" aria-label="Période">
+      {% for period in curve.periods %}
+      <button type="button" @click="$store.ui.choosePeriod('{{ period.code }}')"
+              :aria-pressed="$store.ui.period === '{{ period.code }}'"
+              aria-pressed="{{ (period.code == 'ytd') | tojson }}">{{ period.label }}</button>
+      {% endfor %}
+    </div>
+  </header>
+  {% if curve.is_loading %}
+  {# A page that refreshes today's prices first gets this section again with the answer: ask
+     for the past ones only then, not all at once. Such a page is never an HTMX fragment. #}
+  {% if not view.refresh_is_due or request.headers.get("HX-Request") %}
+  <div hidden hx-post="/history" hx-trigger="load" hx-swap="none"></div>
+  {% endif %}
+  <p class="history-status{% if not curve.is_ready %} is-alone{% endif %}" role="status">Chargement de l'historique des cours…</p>
+  {% endif %}
+  {% if curve.is_ready %}
+  <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
+  <div class="history-plot" x-show="canDraw && !hasNoPerformance">
+    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
+  </div>
+  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu, ou il en est sorti plus d'argent qu'il n'en est entré.</p>
+  {% if curve.parts %}
+  <button type="button" class="btn btn-quiet detail-button" @click="toggleDetail()"
+          :aria-pressed="isDetailed" aria-pressed="false">Détailler<span class="sr-only"> par {{ "actif" if selection.envelope else "compte" }}</span></button>
+  {# Each curve has its number, on the chart too. #}
+  <ul class="history-legend history-parts" id="history-parts" :hidden="!isDetailed" hidden>
+    {% for part in curve.parts %}
+    <li>
+      <span class="part-number" style="border-color: var(--series-{{ part.color_slot }})" x-text="numberOf({{ loop.index0 }})"></span>
+      <span class="part-name">{{ part.label }}{% if part.sold_count %} <span class="card-note">dont {{ part.sold_count }} sans position ouverte</span>{% endif %}</span>
+      <span class="part-figure" x-text="partFigures[{{ loop.index0 }}]"></span>
+    </li>
+    {% endfor %}
+    <li>
+      <span class="line-key total-key"></span>
+      <span class="part-name">Total</span>
+      <span class="part-figure" x-text="rows.length ? rows[rows.length - 1].total : ''"></span>
+    </li>
+  </ul>
+  <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
+  {% endif %}
+  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
+    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen ; achats et ventes exclus</span></li>
+  </ul>
+  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
+    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté</span></li>
+  </ul>
+  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'value'">
+    <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
+    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
+    <li class="card-note">L'écart entre les deux est le gain total.</li>
+  </ul>
+  {% if curve.failed and not curve.is_loading %}
+  <p class="history-status" role="status">Certains cours passés n'ont pas pu être chargés ({{ curve.failed | join(" ; ") }}) : la courbe est incomplète.
+    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
+  </p>
+  {% endif %}
+  <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
+  <details class="history-figures">
+    <summary>Voir les chiffres</summary>
+    {% if curve.parts %}
+    <div class="parts-table" :hidden="!isDetailed" hidden tabindex="0" role="region" aria-label="Chiffres de chaque courbe">
+      <table>
+        <caption class="sr-only">Chaque courbe et le total, à plusieurs dates de la période</caption>
+        <thead><tr><th scope="col">Date</th>{% for part in curve.parts %}<th scope="col">{{ part.label }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
+        <tbody>
+          <template x-for="row in rows" :key="row.date">
+            <tr><th scope="row" x-text="row.date"></th><template x-for="(figure, index) in row.parts" :key="index"><td x-text="figure"></td></template><td x-text="row.total"></td></tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    <table :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
+      <caption class="sr-only">Gain et performance depuis le début de la période, à plusieurs dates</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Gain de la période</th><th scope="col">Performance</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.periodGain"></td><td x-text="row.performance"></td></tr>
+        </template>
+      </tbody>
+    </table>
+    <table :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
+      <caption class="sr-only">Versements à plusieurs dates, et depuis le début de la période</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Versements</th><th scope="col">Sur la période</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.contributions"></td><td x-text="row.paidIn"></td></tr>
+        </template>
+      </tbody>
+    </table>
+    <table :hidden="isDetailed || $store.ui.chartView !== 'value'">
+      <caption class="sr-only">Valeur, versements et gain total à plusieurs dates de la période</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td></tr>
+        </template>
+      </tbody>
+    </table>
+  </details>
+  <script type="application/json" x-ref="data">{{ curve.data | tojson }}</script>
+  {% endif %}
+</section>

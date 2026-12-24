@@ -3,7 +3,8 @@
    2. Base elements
    3. Layout: sidebar, top bar, content
    4. Components: cards, buttons, badges, menus, forms
-   5. Dashboard: Envelope bar, key figures, value chart, positions table, Ventes, allocation donut
+   5. Dashboard: Envelope bar, key figures, value chart, positions table, Ventes, allocation donut;
+      page of an Asset
    6. Responsive rules (tablet, then phone)                                  */
 
 /* ---------- 1. Design tokens ---------- */
@@ -849,6 +850,16 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .lots .origin-total td { vertical-align: top; }
 .lot-envelope { display: block; color: var(--muted); font-size: 0.6875rem; }
 
+.asset-link { margin-bottom: 14px; }
+a.asset-name { color: inherit; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+a.asset-name:hover { color: var(--link); }
+
+/* Page of an Asset */
+.asset-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.holdings .holding-name .badge { margin-left: 6px; }
+.holdings .col-costs .cell-note { white-space: normal; }
+.holdings .col-pl .pl { justify-content: flex-end; }
+
 /* Empty state */
 .empty-state {
   display: flex;
@@ -902,20 +913,20 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 }
 
 @media (max-width: 1240px) {
-  .sales, .sales tbody, .sales td, .sales th { display: block; }
-  .sales thead {
+  .sales, .holdings, :is(.sales, .holdings) :is(tbody, td, th) { display: block; }
+  :is(.sales, .holdings) thead {
     position: absolute;
     width: 1px; height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .sales .position-row {
+  :is(.sales, .holdings) .position-row {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
     gap: 10px 16px;
   }
-  .sales .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
-  .sales td[data-label]::before {
+  :is(.sales, .holdings) .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  :is(.sales, .holdings) td[data-label]::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
@@ -923,13 +934,14 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     font-size: 0.6875rem;
     font-weight: 600;
   }
-  .sales .position-row > .col-pl { grid-column: span 2; }
-  .sales .fx-breakdown > div { justify-content: flex-start; }
-  .sales .actions { margin: 0; justify-content: flex-start; }
+  :is(.sales, .holdings) .position-row > .col-pl { grid-column: span 2; }
+  .holdings .col-gain .cell-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
+  :is(.sales, .holdings) :is(.pl, .fx-breakdown > div) { justify-content: flex-start; }
+  :is(.sales, .holdings) .actions { margin: 0; justify-content: flex-start; }
 
-  .sales .position { padding: 14px 0; }
-  .sales .position + .position { border-top: 1px solid var(--border); }
-  .sales .position-row > .col-asset { grid-column: 1 / -1; order: -1; }  /* before the date */
+  :is(.sales, .holdings) .position { padding: 14px 0; }
+  :is(.sales, .holdings) .position + .position { border-top: 1px solid var(--border); }
+  :is(.sales, .holdings) .position-row > :is(.col-asset, .holding-name) { grid-column: 1 / -1; order: -1; }  /* before the date */
 }
 
 /* Narrow content: the legend moves under the donut. */
@@ -1036,9 +1048,9 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .position-row:has(> .col-menu) > .col-asset { grid-column: 1 / 3; }
   .position-row > .col-menu { grid-area: 1 / 3; width: auto; }
   .position-row:has(> .col-menu) > .col-pl { grid-column: 2 / -1; }
-  .sales .position-row > .col-pl, .sales .position-row > .col-actions { grid-column: 1 / -1; }
-  .sales .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sales .position { padding: 14px; }
+  :is(.sales, .holdings) .position-row > :is(.col-pl, .col-actions) { grid-column: 1 / -1; }
+  :is(.sales, .holdings) .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.sales, .holdings) .position { padding: 14px; }
   .actions { justify-content: flex-start; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   .details-row { margin-top: 14px; }

@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,7 @@ from app.web import (
     page_context,
     read_form,
     render,
-    render_dashboard,
+    render_current_content,
     trade_form_state,
     trade_values,
 )
@@ -104,15 +104,15 @@ def update_sale(
 @router.delete("/sales/{sale_id}", response_class=HTMLResponse)
 def delete_sale(
     request: Request, sale_id: int, session: Session = Depends(get_session)
-) -> HTMLResponse:
-    """HTMX: delete the Sale and answer with the refreshed portfolio fragment."""
+) -> Response:
+    """HTMX: delete the Sale and answer with the page it was asked from."""
     sale = _get_sale_or_404(session, sale_id)
     flash_error = None
     try:
         sales.delete_sale(session, sale)
     except FormError as exc:
         flash_error = exc.message
-    return render_dashboard(request, session, flash_error)
+    return render_current_content(request, session, flash_error)
 
 
 # ---- helpers -----------------------------------------------------------------

@@ -200,6 +200,8 @@ class PortfolioView:
 
     last_refresh_at: datetime | None
     refresh_is_due: bool
+    # For the progress of any other selection.
+    histories: curves.Histories = field(repr=False, compare=False)
 
     @property
     def share_of_portfolio(self) -> float:
@@ -208,7 +210,8 @@ class PortfolioView:
 
     @property
     def selected_position(self) -> PositionView | None:
-        return self.positions[0] if self.selection.asset else None
+        """None without a selected Asset, or when it is sold in full (on its own page only)."""
+        return self.positions[0] if self.selection.asset and self.positions else None
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
@@ -231,6 +234,64 @@ class PortfolioView:
         return {key: [asdict(item) for item in slices] for key, slices in self.allocations.items()}
 
 
+@dataclass(frozen=True)
+class HoldingView:
+    """One Asset in one Envelope that holds it, or held it."""
+
+    envelope: Envelope
+    position: PositionView | None  # None: a Closed position
+    progress: curves.Progress
+
+
+@dataclass
+class AssetPageView:
+    """Everything about one Asset, whatever the Envelope."""
+
+    asset: Asset
+    label: str
+    view: PortfolioView  # the dashboard with the Asset selected from "Tous"
+    holdings: list[HoldingView]  # the largest Position first, then the closed ones by name
+
+    @property
+    def position(self) -> PositionView | None:
+        """The Consolidated position; None once everything is sold."""
+        return self.view.selected_position
+
+
+def build_asset_page(
+    session: Session, settings: Settings, asset_id: int, now: datetime | None = None
+) -> AssetPageView | None:
+    """None when the Asset is unknown, or has no transaction left."""
+    view = build_portfolio(session, settings, now, asset_id=asset_id, accept_sold_asset=True)
+    asset = view.selection.asset
+    if asset is None:
+        return None
+
+    position_by_envelope = {
+        group.envelope: position
+        for group in view.envelope_groups
+        for position in group.positions
+        if position.asset.id == asset.id
+    }
+    held = sorted(
+        position_by_envelope, key=lambda e: position_by_envelope[e].result.value_eur, reverse=True
+    )
+    closed = {transaction.envelope for transaction in asset.transactions} - set(held)
+    return AssetPageView(
+        asset=asset,
+        label=view.selected_position.label if view.selected_position else asset.name,
+        view=view,
+        holdings=[
+            HoldingView(
+                envelope,
+                position_by_envelope.get(envelope),
+                view.histories.progress(envelope_id=envelope.id, asset_id=asset.id),
+            )
+            for envelope in held + sorted(closed, key=lambda e: e.name)
+        ],
+    )
+
+
 def build_portfolio(
     session: Session,
     settings: Settings,
@@ -238,9 +299,11 @@ def build_portfolio(
     origin: str | None = None,
     envelope_id: int | None = None,
     asset_id: int | None = None,
+    accept_sold_asset: bool = False,
 ) -> PortfolioView:
     """`envelope_id` and `asset_id` select what the page is about; an Envelope without
-    transaction, or an Asset without open Position there, is ignored. `origin` reduces the
+    transaction, or an Asset without open Position there, is ignored (unless
+    `accept_sold_asset`: its own page exists as long as it has Sales). `origin` reduces the
     positions table to the lots of that origin."""
     now = now or utc_now()
     prices = pricing.latest_prices(session)
@@ -295,7 +358,10 @@ def build_portfolio(
 
     # ... then the Asset inside it.
     selected_positions, selected_sales = level_positions, level_sales
-    asset = next((p.asset for p in level_positions if p.asset.id == asset_id), None)
+    candidates = [position.asset for position in level_positions]
+    if accept_sold_asset:
+        candidates += [sale.transaction.asset for sale in level_sales]
+    asset = next((candidate for candidate in candidates if candidate.id == asset_id), None)
     if asset is not None:
         selected_positions = [p for p in level_positions if p.asset.id == asset.id]
         selected_sales = [s for s in level_sales if s.transaction.asset_id == asset.id]
@@ -331,6 +397,7 @@ def build_portfolio(
         exit_tax_ignores_sales=bool(level_sales),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
+        histories=histories,
     )
 
 

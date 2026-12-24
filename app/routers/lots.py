@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -30,7 +30,7 @@ from app.web import (
     page_context,
     read_form,
     render,
-    render_dashboard,
+    render_current_content,
     trade_form_state,
     trade_values,
 )
@@ -123,15 +123,15 @@ def delete_lot(
     request: Request,
     lot_id: int,
     session: Session = Depends(get_session),
-) -> HTMLResponse:
-    """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
+) -> Response:
+    """HTMX: delete the lot and answer with the page it was asked from."""
     lot = _get_lot_or_404(session, lot_id)
     flash_error = None
     try:
         lots.delete_lot(session, lot)
     except FormError as exc:
         flash_error = exc.message
-    return render_dashboard(request, session, flash_error)
+    return render_current_content(request, session, flash_error)
 
 
 # ---- helpers -----------------------------------------------------------------

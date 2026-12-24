@@ -1,0 +1,114 @@
+{# The page of one Asset ("fiche"). Its key figures and its chart are those of the dashboard
+   with the Asset selected from "Tous". Like the dashboard, it is the #portfolio-content that
+   the HTMX endpoints answer with when something changes. #}
+{% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, local_perf_title, fx_effect_title %}
+{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, position_summary with context %}
+{% set asset = page.asset %}
+{% set position = page.position %}
+{% set page_url = asset_url(asset) %}
+
+{# One line per Envelope that holds the Asset, or held it. #}
+{% macro holding_row(holding) -%}
+{% set position = holding.position %}
+  <tbody class="position">
+    <tr class="position-row">
+      <td class="col-envelope holding-name">
+        <span class="asset-name">{{ holding.envelope.name }}</span>
+        <span class="badge">{{ envelope_type_labels[holding.envelope.envelope_type] }}</span>
+        {% if not position %}<span class="cell-note">position soldée</span>{% endif %}
+      </td>
+      <td data-label="Quantité">{{ (position.result.quantity if position else 0) | qty }}</td>
+      <td data-label="PRU">{% if position %}{{ position.result.pru_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
+      <td data-label="Valeur">{{ (position.result.value_eur if position else 0) | money }}</td>
+      <td class="col-gain" id="gain-envelope-{{ holding.envelope.id }}"><span class="cell-label">{{ gain_label() }}</span>{{ period_gain(holding.progress) }}</td>
+      <td data-label="Plus-value latente" class="col-pl">
+        {%- if position %}{{ pl_cell(position.result, position.is_foreign) }}{{ discount_note(position.result, asset.currency) }}{% else %}{{ nothing_left }}{% endif -%}
+      </td>
+      <td data-label="Coûts estimés" class="col-costs tip-area">
+        {%- if position %}{{ annual_cost_figure(position.costs) }} / an
+        <span class="cell-note">sortie {{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=true) }}</span>
+        {%- else %}{{ nothing_left }}{% endif -%}
+      </td>
+    </tr>
+  </tbody>
+{%- endmacro %}
+{% set nothing_left %}<span aria-hidden="true">—</span><span class="sr-only">sans objet</span>{% endset %}
+
+<div id="portfolio-content" class="portfolio" {% if oob %}hx-swap-oob="true" {% endif %}data-url="{{ page_url }}">
+{% if flash_error %}
+<p class="flash flash-error" role="alert">{{ icon("alert") }}{{ flash_error }}</p>
+{% endif %}
+
+<header class="asset-header">
+  <nav class="breadcrumb" aria-label="Fil d'Ariane">
+    <ol>
+      <li><a href="/">Portefeuille</a></li>
+      <li><span class="crumb" aria-current="page">{{ page.label }}</span></li>
+    </ol>
+  </nav>
+  {% if position and position.is_stale %}
+  <p class="tip-area"><span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}périmé<span class="sr-only"> : {{ position.warnings | join(" ; ") }}</span></span></p>
+  {% endif %}
+</header>
+
+{% include "partials/key_figures.html" %}
+
+{% set chart_key = page_url %}
+{% set gain_ids = ["#period-gain"] %}
+{% for holding in page.holdings %}{% set _ = gain_ids.append("#gain-envelope-%d" | format(holding.envelope.id)) %}{% endfor %}
+{% include "partials/history.html" %}
+
+<section class="card positions-card" aria-labelledby="holdings-title">
+  <header class="card-header">
+    <h2 id="holdings-title" class="card-title">Positions par compte</h2>
+  </header>
+  <table class="positions holdings" x-data>
+    <thead>
+      <tr>
+        <th scope="col" class="col-envelope">Compte</th>
+        <th scope="col">Quantité</th>
+        <th scope="col" title="Prix de revient unitaire en euros, frais inclus">PRU</th>
+        <th scope="col">Valeur</th>
+        <th scope="col">{{ gain_label() }}</th>
+        <th scope="col">Plus-value latente</th>
+        <th scope="col">Coûts estimés</th>
+      </tr>
+    </thead>
+    {% for holding in page.holdings %}
+    {{ holding_row(holding) }}
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card" aria-labelledby="facts-title"{% if position %} x-data="{ editing: false }"{% endif %}>
+  <header class="card-header">
+    <h2 id="facts-title" class="card-title">Détails</h2>
+    {% if position and asset.manual_price %}
+    <button type="button" class="btn btn-quiet" id="edit-price" x-ref="menu"
+            @click="editing = true; $nextTick(() => { $refs.price.focus(); $refs.price.select(); })">Modifier le prix actuel</button>
+    {% endif %}
+  </header>
+  {% if position %}
+  {% set result = position.result %}
+  {{ position_summary(position, asset.id, own_envelope=false) }}
+  {% if position.is_foreign or result.discount_gain_eur %}
+  <dl class="facts">
+    {% if position.is_foreign %}
+    <div><dt title="{{ local_perf_title }}">Perf. devise locale</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
+    <div><dt title="{{ fx_effect_title }}">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
+    {% endif %}
+    {% if result.discount_gain_eur %}
+    <div><dt title="{{ discount_tip(result, asset.currency) }}">Gain de décote</dt><dd>{{ result.discount_gain_eur | money(signed=true) }}<span class="cell-note">déjà compris dans la plus-value</span></dd></div>
+    {% endif %}
+  </dl>
+  {% endif %}
+  {% endif %}
+  <dl class="facts">
+    <div><dt>ISIN</dt><dd>{{ asset.isin }}</dd></div>
+    {% if asset.ticker %}<div><dt>Ticker</dt><dd>{{ asset.ticker }}</dd></div>{% endif %}
+    {% if asset.exchange %}<div><dt>Place de cotation</dt><dd>{{ asset.exchange }}</dd></div>{% endif %}
+    <div><dt title="Devise de cotation">Devise</dt><dd>{{ asset.currency }}</dd></div>
+    {% if asset.ongoing_charges_pct is not none %}<div><dt title="Prélevés chaque année par le fonds lui-même">Frais courants</dt><dd>{{ (asset.ongoing_charges_pct / 100) | pct }} / an</dd></div>{% endif %}
+  </dl>
+</section>
+</div>

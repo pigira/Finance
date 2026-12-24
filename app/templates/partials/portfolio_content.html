@@ -2,9 +2,8 @@
    Rendered inside the portfolio page and returned as a fragment by the HTMX
    endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
 {% set selection = view.selection %}
-{% from "macros.html" import icon, delta, pl, pl_cell, by_period, gain_label, period_gain, period_performance, local_perf_title, fx_effect_title %}
-
-{% set not_by_origin %}<span aria-hidden="true">—</span><span class="sr-only">non calculé par origine</span>{% endset %}
+{% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, period_performance, local_perf_title, fx_effect_title %}
+{% from "portfolio_macros.html" import discount_tip, discount_note, not_by_origin, position_summary with context %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
@@ -40,6 +39,7 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 <button type="button" class="icon-btn" id="{{ menu_id }}-button" x-ref="menu" popovertarget="{{ menu_id }}"
         title="Actions" aria-label="Actions : {{ position.label }}">{{ icon("more") }}</button>
 <div class="menu" id="{{ menu_id }}" popover role="group" aria-label="Actions : {{ position.label }}">
+  <a href="{{ asset_url(asset) }}">Ouvrir la fiche</a>
   <a href="/lots/new?asset_id={{ asset.id }}">Ajouter un achat</a>
   {% if position.open_quantities | length == 1 %}
   <a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ position.open_quantities[0][0].id }}">Vendre</a>
@@ -67,39 +67,6 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 </div>
 {%- endmacro %}
 
-{# Estimated costs (calc.CostEstimate). The exit tax is unknown (None) for an Envelope
-   whose tax is not filled in; a total that misses one is a lower bound ("≥").
-   `without_tax`: names of the Envelopes whose tax is missing from the figure.
-   `own_envelope`: the figure is one Position, so "ce compte" is unambiguous.
-   The exit tax ignores the gains already realized, so it is an upper bound only as long
-   as nothing was sold.
-   Every tip is also given as sr-only text, like the "périmé" badge. #}
-{% macro annual_cost_tip(costs) -%}
-Frais du compte : {{ costs.annual_envelope_fees_eur | money }} · Frais courants : {{ costs.annual_ongoing_charges_eur | money }}
-{%- endmacro %}
-
-{% macro annual_cost_figure(costs) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(costs) }}">{{ costs.annual_cost_eur | money }}<span class="sr-only"> : {{ annual_cost_tip(costs) }}</span></span>
-{%- endmacro %}
-
-{% macro exit_cost_text(costs) -%}
-{% if costs.exit_tax_eur is none %}<span aria-hidden="true">—</span><span class="sr-only">inconnu</span>
-{%- elif not costs.exit_tax_complete %}≥ {{ costs.exit_cost_eur | money }}
-{%- else %}{{ costs.exit_cost_eur | money }}{% endif %}
-{%- endmacro %}
-
-{% macro exit_cost_tip(costs, without_tax, own_envelope=false) -%}
-Courtage à la vente : {{ costs.order_fee_eur | money }}
-{%- if costs.exit_tax_eur is none %} · Fiscalité non renseignée {% if own_envelope %}pour ce compte{% else %}: {{ without_tax | join(", ") }}{% endif %}
-{%- elif not costs.exit_tax_complete %} · Impôt latent connu : {{ costs.exit_tax_eur | money }}, sur les positions ouvertes uniquement · hors fiscalité de : {{ without_tax | join(", ") }}
-{%- else %} · Impôt latent : {{ costs.exit_tax_eur | money }}, sur les positions ouvertes uniquement
-{%- if view.exit_tax_ignores_sales %} · Abattements et plus-values déjà réalisées ignorés{% else %} · Abattements ignorés : c'est un majorant{% endif %}{% endif %}
-{%- endmacro %}
-
-{% macro exit_cost_figure(costs, without_tax, own_envelope) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only"> : {{ exit_cost_tip(costs, without_tax, own_envelope) }}</span></span>
-{%- endmacro %}
-
 {% macro positions_head() -%}
   <thead>
     <tr>
@@ -110,18 +77,6 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
       <th scope="col" class="col-menu"><span class="sr-only">Actions</span></th>
     </tr>
   </thead>
-{%- endmacro %}
-
-{% macro discount_tip(result, currency) -%}
-Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency and currency != 'EUR' %}, soit {{ result.discount_gain_local | money(currency, signed=true) }}{% endif %}, au taux de l'achat. Déjà compris dans la plus-value.
-{%- endmacro %}
-
-{# "dont décote": the Discount gain is part of the P/L above it. `currency` is given when
-   the result also has the amount in the asset currency. #}
-{% macro discount_note(result, currency=none) -%}
-{% if result.discount_gain_eur %}
-<span class="cell-note" title="{{ discount_tip(result, currency) }}">dont décote {{ result.discount_gain_eur | money(signed=true) }}</span>
-{% endif %}
 {%- endmacro %}
 
 {% macro lot_row(lot, position) -%}
@@ -155,33 +110,8 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {% macro position_facts(position, row_key) -%}
   {% set asset = position.asset %}
   {% set result = position.result %}
+        {{ position_summary(position, row_key, own_envelope=selection.envelope is not none) }}
         <dl class="facts">
-          <div><dt>Quantité</dt><dd>{{ result.quantity | qty }}</dd></div>
-          <div><dt title="Prix de revient unitaire en euros, frais inclus">PRU</dt><dd>{{ result.pru_eur | money }}</dd></div>
-          <div>
-            <dt>Dernier cours</dt>
-            <dd>
-              {% if asset.manual_price %}
-              <span x-show="!editing">{{ position.last_price | money(asset.currency) }}</span>
-              <form class="price-form" x-show="editing" x-cloak
-                    hx-post="/assets/{{ asset.id }}/price" hx-target="#portfolio-content" hx-swap="outerHTML"
-                    @keydown.escape="editing = false; $refs.menu.focus()" @submit="$refs.menu.focus()">
-                <label class="sr-only" for="price-{{ row_key }}">Prix actuel de {{ asset.name }} en {{ asset.currency }}</label>
-                <input id="price-{{ row_key }}" name="price" x-ref="price" inputmode="decimal" autocomplete="off"
-                       required value="{{ position.last_price | input_number }}">
-                <button type="submit" class="icon-btn" title="Enregistrer" aria-label="Enregistrer le prix">{{ icon("check") }}</button>
-              </form>
-              {% else %}
-              <span>{{ position.last_price | money(asset.currency) }}</span>
-              {% endif %}
-              <span class="price-meta">
-                {% if asset.manual_price %}<span class="badge" title="Prix saisi à la main, pas de cours via API">manuel</span>{% endif %}
-                {% if position.price_updated_at %}
-                <time datetime="{{ position.price_updated_at.isoformat() }}Z" title="Mis à jour le {{ position.price_updated_at | datetime_fr }}">{{ position.price_updated_at | short_datetime }}</time>
-                {% endif %}
-              </span>
-            </dd>
-          </div>
           {% if position.is_foreign %}
           <div><dt title="{{ local_perf_title }}">Perf. devise locale</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
           <div><dt title="{{ fx_effect_title }}">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
@@ -189,17 +119,6 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
           {% if result.discount_gain_eur %}
           <div><dt title="{{ discount_tip(result, asset.currency) }}">Gain de décote</dt><dd>{{ result.discount_gain_eur | money(signed=true) }}<span class="cell-note">déjà compris dans la plus-value</span></dd></div>
           {% endif %}
-        </dl>
-        <dl class="facts tip-area">
-          {# Costs belong to a whole Position: a row reduced to one origin has none. #}
-          <div>
-            <dt title="Frais du compte et frais courants de l'actif, sur un an, à la valeur actuelle">Coût annuel</dt>
-            <dd>{% if position.costs %}{{ annual_cost_figure(position.costs) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
-          </div>
-          <div>
-            <dt title="Courtage et impôt si vous vendiez tout aujourd'hui">Coût de sortie</dt>
-            <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=selection.envelope is not none) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
-          </div>
         </dl>
         <dl class="facts">
           <div><dt>ISIN</dt><dd>{{ asset.isin }}</dd></div>
@@ -260,6 +179,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
     <tr class="details-row" id="details-{{ row_key }}" :hidden="!open"{% if not is_selected %} hidden{% endif %}>
       <td colspan="5">
         {{ position_facts(position, row_key) }}
+        <p class="asset-link"><a href="{{ asset_url(asset) }}">Ouvrir la fiche<span class="sr-only"> : {{ position.label }}</span></a></p>
         <table class="lots">
           <caption class="sr-only">Achats de {{ asset.name }}</caption>
           <thead>
@@ -320,12 +240,6 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {% endif %}
 {%- endmacro %}
 
-{# "dont effet de change": the FX part of the Realized P/L of several Sales, whose
-   currencies may differ (no local performance to show). #}
-{% macro realized_fx_note(realized) -%}
-<span class="cell-note" title="Part de la plus-value réalisée due à la variation des taux de change entre l'achat et la vente">dont effet de change {{ pl(realized.fx_effect_eur, realized.fx_effect_pct) }}</span>
-{%- endmacro %}
-
 {# The "Ventes" table shares the look of the positions. It names the Envelope of each
    Sale, unless one is selected. #}
 {% macro sales_head() -%}
@@ -349,7 +263,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
     <tr class="position-row">
       <td data-label="Date" class="col-date">{{ transaction.trade_date | date_fr }}</td>
       <td class="col-asset">
-        <span class="asset-name">{{ asset.name }}</span>
+        <a class="asset-name" href="{{ asset_url(asset) }}" title="Ouvrir la fiche">{{ asset.name }}</a>
       </td>
       {% if not selection.envelope %}<td data-label="Compte" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
       <td data-label="Quantité">{{ transaction.quantity | qty }}</td>
@@ -377,7 +291,6 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <a class="btn btn-primary" href="/lots/new">{{ icon("plus") }}Ajouter un achat</a>
 </section>
 {% else %}
-{% set totals = view.totals %}
 {% set table = view.table %}
 
 {# Asks for the same selection again: see the refresh in app.js. #}
@@ -423,209 +336,14 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 </nav>
 {% endif %}
 
-{% set performance = view.total_performance %}
-<section class="key-figures" aria-label="Indicateurs clés" x-data>
-  <div class="kpis kpis-main">
-    <article class="card kpi">
-      <h2 class="kpi-label">Valeur totale</h2>
-      <p class="kpi-value">{{ totals.value_eur | money }}</p>
-      <p class="kpi-sub">
-        {%- if selection.asset %}Quantité : {{ view.selected_position.result.quantity | qty }}
-        {%- else %}{{ view.positions | length }} position{{ "s" if view.positions | length > 1 }}
-        {%- if selection.envelope %} · {{ view.share_of_portfolio | pct }} du portefeuille{% endif %}{% endif -%}
-      </p>
-    </article>
-    <article class="card kpi" id="period-gain">
-      <h2 class="kpi-label">{{ gain_label() }}</h2>
-      <p class="kpi-value">{{ period_gain(view.progress) }}</p>
-      <p class="kpi-sub">hors achats et ventes{% if view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
-    </article>
-    <article class="card kpi">
-      <h2 class="kpi-label">Gain total</h2>
-      <p class="kpi-value">{{ delta(performance.pl_eur | money(signed=true), performance.pl_eur | trend) }}</p>
-      <p class="kpi-sub">latent et réalisé, hors dividendes</p>
-    </article>
-  </div>
-  <button type="button" class="btn btn-quiet more-button" id="more-figures-button" aria-controls="more-figures"
-          @click="$store.ui.toggle('more-figures')"
-          :aria-expanded="$store.ui.isOpen('more-figures')" aria-expanded="false">Plus de chiffres{{ icon("chevron") }}</button>
-  {# `hidden`, not x-show: see the details of a position. #}
-  <div class="kpis kpis-more" id="more-figures" :hidden="!$store.ui.isOpen('more-figures')" hidden>
-    <article class="card kpi">
-      <h2 class="kpi-label">Investi</h2>
-      <p class="kpi-value">{{ totals.cost_eur | money }}</p>
-      <p class="kpi-sub">Positions ouvertes, frais d'achat inclus</p>
-    </article>
-    <article class="card kpi">
-      <h2 class="kpi-label">Plus-value latente</h2>
-      <p class="kpi-value">{{ pl(totals.pl_eur, totals.pl_pct) }}</p>
-      {% if totals.discount_gain_eur %}<p class="kpi-sub">{{ discount_note(totals) }}</p>{% endif %}
-    </article>
-    {% if view.sales %}
-    {% set realized = view.realized %}
-    <article class="card kpi">
-      <h2 class="kpi-label">Plus-value réalisée</h2>
-      <p class="kpi-value">{{ pl(realized.pl_eur, realized.pl_pct) }}</p>
-      <p class="kpi-sub">
-        {% set tip = "Calculée en FIFO, ce n'est pas la plus-value imposable" -%}
-        <span class="has-tip" tabindex="0" data-tip="{{ tip }}">méthode FIFO<span class="sr-only"> : {{ tip }}</span></span>
-        {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
-      </p>
-    </article>
-    <article class="card kpi">
-      <h2 class="kpi-label">Performance totale</h2>
-      <p class="kpi-value">{{ pl(performance.pl_eur, performance.pl_pct) }}</p>
-      <p class="kpi-sub">latente et réalisée, sur tous les achats, vendus compris</p>
-    </article>
-    {% endif %}
-    {% if view.has_foreign %}
-    <article class="card kpi">
-      <h2 class="kpi-label">Effet de change total</h2>
-      <p class="kpi-value">{{ pl(totals.fx_effect_eur, totals.fx_effect_pct) }}</p>
-      <p class="kpi-sub">inclus dans la plus-value latente</p>
-    </article>
-    {% endif %}
-    <article class="card kpi">
-      <h2 class="kpi-label">Coûts estimés</h2>
-      <p class="kpi-value"><span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(view.costs) }}">{{ view.costs.annual_cost_eur | money }} / an<span class="sr-only"> : {{ annual_cost_tip(view.costs) }}</span></span></p>
-      <p class="kpi-sub">
-        <span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(view.costs, view.envelopes_without_exit_tax) }}">sortie {{ exit_cost_text(view.costs) }}<span class="sr-only"> : {{ exit_cost_tip(view.costs, view.envelopes_without_exit_tax) }}</span></span>
-        · non déduits de la plus-value
-      </p>
-    </article>
-  </div>
-</section>
+{% include "partials/key_figures.html" %}
 
-{# The value of the selection over time. The past prices still missing are fetched once the
-   page is there (POST /history), whose answer sends "history-loaded": this section and the
-   Period gains are then asked for again, and nothing else is redrawn. Not with
-   hx-replace-url: nothing else gets selected. hx-sync: selecting something else cancels it,
-   for it would put the gains of the previous selection back. The buttons inside have
-   requests of their own, which inherit neither. #}
-{% set curve = view.curve %}
+{% set page_url = dashboard_url(selection) %}
+{% set chart_key = dashboard_url(selection, origin=none) %}
 {% set gain_ids = ["#period-gain", "#envelope-performance-all"] %}
 {% for entry in view.envelope_bar %}{% set _ = gain_ids.append("#envelope-performance-%d" | format(entry.envelope.id)) %}{% endfor %}
 {% for position in table.positions %}{% set _ = gain_ids.append("#gain-%d" | format(position.asset.id)) %}{% endfor %}
-<section class="card history" id="history" aria-labelledby="history-title" x-data="valueChart"
-         data-selection="{{ dashboard_url(selection, origin=none) }}"
-         hx-get="{{ dashboard_url(selection) }}" hx-trigger="history-loaded from:body"
-         hx-select="#history" hx-target="#history" hx-swap="outerHTML"
-         hx-select-oob="{{ gain_ids | join(",") }}" hx-sync="#portfolio-content:drop"
-         hx-disinherit="hx-select-oob hx-sync">
-  <header class="card-header">
-    <h2 id="history-title" class="card-title">Évolution</h2>
-    <div class="segmented" id="chart-views" role="group" aria-label="Courbe affichée">
-      {% for code, label in [("value", "Valeur"), ("performance", "Performance"), ("contributions", "Versements")] %}
-      <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
-              :aria-pressed="$store.ui.chartView === '{{ code }}'"
-              aria-pressed="{{ (code == 'value') | tojson }}">{{ label }}</button>
-      {% endfor %}
-    </div>
-    <div class="segmented periods" role="group" aria-label="Période">
-      {% for period in curve.periods %}
-      <button type="button" @click="$store.ui.choosePeriod('{{ period.code }}')"
-              :aria-pressed="$store.ui.period === '{{ period.code }}'"
-              aria-pressed="{{ (period.code == 'ytd') | tojson }}">{{ period.label }}</button>
-      {% endfor %}
-    </div>
-  </header>
-  {% if curve.is_loading %}
-  {# A page that refreshes today's prices first gets this section again with the answer: ask
-     for the past ones only then, not all at once. Such a page is never an HTMX fragment. #}
-  {% if not view.refresh_is_due or request.headers.get("HX-Request") %}
-  <div hidden hx-post="/history" hx-trigger="load" hx-swap="none"></div>
-  {% endif %}
-  <p class="history-status{% if not curve.is_ready %} is-alone{% endif %}" role="status">Chargement de l'historique des cours…</p>
-  {% endif %}
-  {% if curve.is_ready %}
-  <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
-  <div class="history-plot" x-show="canDraw && !hasNoPerformance">
-    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
-  </div>
-  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu, ou il en est sorti plus d'argent qu'il n'en est entré.</p>
-  {% if curve.parts %}
-  <button type="button" class="btn btn-quiet detail-button" @click="toggleDetail()"
-          :aria-pressed="isDetailed" aria-pressed="false">Détailler<span class="sr-only"> par {{ "actif" if selection.envelope else "compte" }}</span></button>
-  {# Each curve has its number, on the chart too. #}
-  <ul class="history-legend history-parts" id="history-parts" :hidden="!isDetailed" hidden>
-    {% for part in curve.parts %}
-    <li>
-      <span class="part-number" style="border-color: var(--series-{{ part.color_slot }})" x-text="numberOf({{ loop.index0 }})"></span>
-      <span class="part-name">{{ part.label }}{% if part.sold_count %} <span class="card-note">dont {{ part.sold_count }} sans position ouverte</span>{% endif %}</span>
-      <span class="part-figure" x-text="partFigures[{{ loop.index0 }}]"></span>
-    </li>
-    {% endfor %}
-    <li>
-      <span class="line-key total-key"></span>
-      <span class="part-name">Total</span>
-      <span class="part-figure" x-text="rows.length ? rows[rows.length - 1].total : ''"></span>
-    </li>
-  </ul>
-  <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
-  {% endif %}
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen ; achats et ventes exclus</span></li>
-  </ul>
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
-    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté</span></li>
-  </ul>
-  <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'value'">
-    <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
-    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
-    <li class="card-note">L'écart entre les deux est le gain total.</li>
-  </ul>
-  {% if curve.failed and not curve.is_loading %}
-  <p class="history-status" role="status">Certains cours passés n'ont pas pu être chargés ({{ curve.failed | join(" ; ") }}) : la courbe est incomplète.
-    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
-  </p>
-  {% endif %}
-  <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
-  <details class="history-figures">
-    <summary>Voir les chiffres</summary>
-    {% if curve.parts %}
-    <div class="parts-table" :hidden="!isDetailed" hidden tabindex="0" role="region" aria-label="Chiffres de chaque courbe">
-      <table>
-        <caption class="sr-only">Chaque courbe et le total, à plusieurs dates de la période</caption>
-        <thead><tr><th scope="col">Date</th>{% for part in curve.parts %}<th scope="col">{{ part.label }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
-        <tbody>
-          <template x-for="row in rows" :key="row.date">
-            <tr><th scope="row" x-text="row.date"></th><template x-for="(figure, index) in row.parts" :key="index"><td x-text="figure"></td></template><td x-text="row.total"></td></tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-    <table :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-      <caption class="sr-only">Gain et performance depuis le début de la période, à plusieurs dates</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Gain de la période</th><th scope="col">Performance</th></tr></thead>
-      <tbody>
-        <template x-for="row in rows" :key="row.date">
-          <tr><th scope="row" x-text="row.date"></th><td x-text="row.periodGain"></td><td x-text="row.performance"></td></tr>
-        </template>
-      </tbody>
-    </table>
-    <table :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
-      <caption class="sr-only">Versements à plusieurs dates, et depuis le début de la période</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Versements</th><th scope="col">Sur la période</th></tr></thead>
-      <tbody>
-        <template x-for="row in rows" :key="row.date">
-          <tr><th scope="row" x-text="row.date"></th><td x-text="row.contributions"></td><td x-text="row.paidIn"></td></tr>
-        </template>
-      </tbody>
-    </table>
-    <table :hidden="isDetailed || $store.ui.chartView !== 'value'">
-      <caption class="sr-only">Valeur, versements et gain total à plusieurs dates de la période</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th></tr></thead>
-      <tbody>
-        <template x-for="row in rows" :key="row.date">
-          <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td></tr>
-        </template>
-      </tbody>
-    </table>
-  </details>
-  <script type="application/json" x-ref="data">{{ curve.data | tojson }}</script>
-  {% endif %}
-</section>
+{% include "partials/history.html" %}
 
 <section class="card positions-card" aria-labelledby="positions-title">
   <header class="card-header">
