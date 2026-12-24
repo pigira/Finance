@@ -209,7 +209,7 @@ def test_positions_show_their_annual_and_exit_costs(
     html = unescape(client.get("/").text)
     by_asset, by_envelope = html.split('id="positions-by-envelope"')
     for table in (by_asset, by_envelope):
-        assert 'data-sort="annualCost"' in table and 'data-sort="exitCost"' in table
+        assert "Coût annuel</dt>" in table and "Coût de sortie</dt>" in table
 
     # "Par compte": MSFT in CTO Courtier A, its exit cost fully known, and its breakdown.
     assert f"290,28{NBSP}€" in by_envelope  # 22.73 order fee + 267.55 tax
@@ -224,9 +224,14 @@ def test_positions_show_their_annual_and_exit_costs(
     assert f"≥{NBSP}290,28{NBSP}€" in by_asset
     assert "hors fiscalité de : CTO Courtier B" in by_asset
 
+    # The subtotal of an Envelope has its costs too: 4.90 + 3.00 a year for CTO Courtier A.
+    subtotal = by_envelope.split(f"Sous-total{NBSP}: CTO Courtier A")[1].split("</tr>")[0]
+    assert "Coût annuel <span" in subtotal and f">7,90{NBSP}€<" in subtotal
+    assert f">340,01{NBSP}€<" in subtotal
+
 
 def test_a_kpi_card_sums_up_the_estimated_costs(client: TestClient, cto_a_with_costs: None) -> None:
-    kpis = unescape(client.get("/").text).split('class="kpis"')[1].split("</section>")[0]
+    kpis = unescape(client.get("/").text).split('class="key-figures"')[1].split("</section>")[0]
     assert "Coûts estimés" in kpis
     assert f"7,90{NBSP}€ / an" in kpis
     # CTO Courtier B's tax is unknown: the exit cost is a lower bound, and says why.
@@ -267,19 +272,8 @@ def test_tooltips_say_what_is_unknown_and_what_is_a_lower_bound(
 
 
 def test_a_total_with_no_known_tax_names_the_envelopes(client: TestClient, two_ctos: None) -> None:
-    kpis = unescape(client.get("/").text).split('class="kpis"')[1].split("</section>")[0]
+    kpis = unescape(client.get("/").text).split('class="key-figures"')[1].split("</section>")[0]
     assert "Fiscalité non renseignée : CTO Courtier A, CTO Courtier B" in kpis
-
-
-def test_an_unknown_exit_cost_sorts_by_its_order_fee(
-    client: TestClient, cto_a_with_costs: None, session: Session
-) -> None:
-    cto_b = next(e for e in envelopes.all_envelopes(session) if e.name == "CTO Courtier B")
-    cto_b.order_fee_min_eur = 5.0
-    session.commit()
-    by_envelope = client.get("/").text.split('id="positions-by-envelope"')[1]
-    cto_b_group = by_envelope.split("CTO Courtier B")[1]
-    assert 'data-exit-cost="5.0"' in cto_b_group
 
 
 # ---- origin: subtotals and filter ------------------------------------------------------
@@ -369,7 +363,7 @@ def test_the_page_shows_origins_and_keeps_its_filter_on_redraw(
 
 
 def table_of(html: str) -> str:
-    return html[html.index('id="positions-table"') :]
+    return html.split('id="positions-table"')[1].split("</section>")[0]
 
 
 def test_an_unknown_origin_means_no_filter(msft_by_origin: None, client: TestClient) -> None:

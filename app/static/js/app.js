@@ -1,12 +1,12 @@
 /* Pécule front-end glue (no build step).
 
-   - Display preferences (theme, "€ / %", "Effet de change", "Par actif /
-     Par compte") live in an Alpine store, are mirrored on <html data-...>
-     for the CSS, and are saved in localStorage.
+   - Display preferences (theme, "Par actif / Par compte") live in an Alpine
+     store, are mirrored on <html data-...> for the CSS, and are saved in
+     localStorage.
    - `allocation` draws the donut with Chart.js.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
-   - The menu of envelopes behind "Vendre" is a native popover, placed here.
+   - The menus ("⋯", "Filtrer") are native popovers, placed here.
    - Column sorting and error toasts are plain DOM code.
 
    This file must load before Alpine: it registers everything on "alpine:init". */
@@ -72,13 +72,10 @@
 
   function sortValue(position, key) {
     if (key === "name") return position.dataset.name;
-    if (key === "pl") {
-      return Number(root.dataset.plMode === "pct" ? position.dataset.plPct : position.dataset.plEur);
-    }
     return Number(position.dataset[key]);
   }
 
-  // Each row is one <tbody class="position"> (main row + its lot rows).
+  // Each row is one <tbody class="position"> (main row + its details).
   function sorted(positions) {
     const sign = sortState.direction === "asc" ? 1 : -1;
     return Array.from(positions).sort(function (a, b) {
@@ -89,6 +86,7 @@
   }
 
   function applySort() {
+    const focused = document.activeElement;
     const byAsset = document.getElementById("positions-table");
     if (byAsset) {
       sorted(byAsset.querySelectorAll("tbody.position")).forEach((row) => byAsset.appendChild(row));
@@ -110,6 +108,8 @@
       keepFilteredTotalLast(byEnvelope);
       markSortedColumn(byEnvelope);
     }
+    // Moving a row takes the focus away from the button inside it.
+    if (focused !== document.activeElement) focused.focus({ preventScroll: true });
   }
 
   // Only there when the table is filtered by origin.
@@ -145,10 +145,10 @@
   // A refreshed table arrives sorted by value: put the user's order back.
   document.addEventListener("htmx:afterSwap", applySort);
 
-  /* ---- Menu of envelopes ("Vendre") ---- */
+  /* ---- Menus ("⋯", "Filtrer") ---- */
 
-  // A popover sits above the page, so the scrolling card of the table cannot clip it.
-  // It is placed under its button, or above it when there is no room below.
+  // A menu is placed under its button, or above it when there is no room below. It starts
+  // at the left edge of the button, or ends at its right edge when there is no room beside.
   // "toggle" does not bubble: listen while it goes down.
   document.addEventListener("toggle", function (event) {
     const menu = event.target;
@@ -156,7 +156,8 @@
     const button = document.querySelector('[popovertarget="' + menu.id + '"]').getBoundingClientRect();
     const fitsBelow = button.bottom + menu.offsetHeight + 8 <= window.innerHeight;
     const top = fitsBelow ? button.bottom + 4 : button.top - menu.offsetHeight - 4;
-    const left = Math.min(button.left, root.clientWidth - menu.offsetWidth - 8);
+    const fitsBeside = button.left + menu.offsetWidth + 8 <= root.clientWidth;
+    const left = fitsBeside ? button.left : button.right - menu.offsetWidth;
     menu.style.top = window.scrollY + top + "px";
     menu.style.left = Math.max(8, left) + "px";
   }, true);
@@ -186,12 +187,10 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      plMode: root.dataset.plMode || "eur",
-      fxEffect: root.dataset.fxEffect === "on",
       positionsView: root.dataset.positionsView || "asset",
-      // row key -> true when its lot rows are expanded. In memory only:
-      // rows are collapsed again after a full page load.
-      openRows: {},
+      // What is expanded: row keys, and "more-figures". In memory only: it survives a
+      // refresh of the dashboard, and everything is collapsed again after a page load.
+      opened: {},
 
       toggleTheme() {
         this.theme = this.theme === "dark" ? "light" : "dark";
@@ -201,31 +200,22 @@
         document.dispatchEvent(new CustomEvent("pecule:theme-changed"));
       },
 
-      setPlMode(mode) {
-        this.plMode = mode;
-        root.dataset.plMode = mode;
-        savePreference("plMode", mode);
-        if (sortState.key === "pl") applySort();
-      },
-
-      setFxEffect(enabled) {
-        this.fxEffect = enabled;
-        root.dataset.fxEffect = enabled ? "on" : "off";
-        savePreference("fxEffect", enabled ? "on" : "off");
-      },
-
       setPositionsView(view) {
         this.positionsView = view;
         root.dataset.positionsView = view;
         savePreference("positionsView", view);
       },
 
-      isOpen(rowKey) {
-        return this.openRows[rowKey] === true;
+      isOpen(key) {
+        return this.opened[key] === true;
       },
 
-      toggleRow(rowKey) {
-        this.openRows[rowKey] = !this.isOpen(rowKey);
+      open(key) {
+        this.opened[key] = true;
+      },
+
+      toggle(key) {
+        this.opened[key] = !this.isOpen(key);
       },
     });
 

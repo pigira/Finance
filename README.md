@@ -12,17 +12,19 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   never exceed what was held on their date. The "Ventes" section lists them with
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
-- **Dashboard**: KPI cards, allocation donuts (by asset, type, currency, Envelope)
-  and a positions table with one sub-row per purchase, grouped by asset or by
-  Envelope (with a subtotal per Envelope).
+- **Dashboard**: the total value and the total gain first, the other figures behind
+  "Plus de chiffres". Then a short positions table, grouped by asset or by Envelope
+  (with a subtotal per Envelope): each row expands to its details and its purchases,
+  and has its actions in a "⋯" menu. Sales and allocation donuts (by asset, type,
+  currency, Envelope) close the page.
 - **Origin** of each purchase: standard, ESPP, RSU or DRIP, with a subtotal per
-  origin inside each asset and a filter. The market price on the acquisition date
+  origin inside each asset and a filter ("Filtrer"). The market price on the acquisition date
   gives the discount gain of an ESPP, shown as a part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.
-- **Foreign currencies**: the P/L of a USD or GBP Position or sale can be split into
-  local performance and FX effect.
+- **Foreign currencies**: the P/L of a USD or GBP Position, purchase or sale is split
+  into local performance and FX effect.
 - **Prices** come from Yahoo Finance, **FX rates** from the ECB (Frankfurter API).
   Both are cached in SQLite, so the page always renders, even offline.
 

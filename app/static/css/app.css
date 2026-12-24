@@ -2,8 +2,8 @@
    1. Design tokens (dark by default, light with [data-theme="light"])
    2. Base elements
    3. Layout: sidebar, top bar, content
-   4. Components: cards, buttons, badges, toggles, forms
-   5. Dashboard: KPI cards, allocation donut, positions table
+   4. Components: cards, buttons, badges, menus, forms
+   5. Dashboard: key figures, positions table, Ventes, allocation donut
    6. Responsive rules (tablet, then phone)                                  */
 
 /* ---------- 1. Design tokens ---------- */
@@ -140,14 +140,9 @@ button, input, select { font: inherit; color: inherit; }
 :root[data-theme="light"] .only-dark,
 :root:not([data-theme="light"]) .only-light { display: none; }
 
-/* Display preferences: "€ / %", "Effet de change" and "Par actif / Par compte"
-   (see app.js). Both versions are rendered; CSS shows the chosen one. */
+/* "Par actif / Par compte" (see app.js): both tables are rendered; CSS shows the chosen one. */
 :root[data-positions-view="envelope"] .view-by-asset,
 :root:not([data-positions-view="envelope"]) .view-by-envelope { display: none; }
-:root[data-pl-mode="pct"] .when-eur,
-:root:not([data-pl-mode="pct"]) .when-pct,
-:root[data-fx-effect="on"] .when-fx-off,
-:root:not([data-fx-effect="on"]) .when-fx-on { display: none; }
 
 /* ---------- 3. Layout ---------- */
 
@@ -289,23 +284,6 @@ button, input, select { font: inherit; color: inherit; }
 .icon-btn:hover { background: var(--surface-raised); color: var(--text); }
 .icon-btn-danger:hover { background: var(--danger-bg); color: var(--loss); }
 
-/* "Vendre": a word among the icon buttons of a row. */
-.text-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-small);
-  background: transparent;
-  color: var(--link);
-  font-size: 0.8125rem;
-  font-weight: 550;
-  text-decoration: none;
-  cursor: pointer;
-}
-.text-btn:hover { background: var(--surface-raised); }
-
 /* Popover menu, placed by app.js. */
 .menu {
   position: absolute;
@@ -323,16 +301,24 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 .menu p { padding: 4px 10px 6px; color: var(--muted); font-size: 0.75rem; }
-.menu a {
+.menu a, .menu button {
   display: flex;
   justify-content: space-between;
   gap: 20px;
+  width: 100%;
   padding: 8px 10px;
+  border: 0;
   border-radius: 6px;
+  background: none;
   color: var(--text);
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
-.menu a:hover { background: var(--surface); }
+.menu a:hover, .menu button:hover { background: var(--surface); }
+.menu button.menu-danger { color: var(--loss); }
+.menu button[aria-pressed="true"] { font-weight: 650; }
+.menu button[aria-pressed="true"]::after { content: "✓" / ""; color: var(--link); }
 .menu-note { color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .link-btn {
@@ -391,7 +377,14 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
-/* Segmented control ("€ / %", donut tabs) */
+/* A tip next to the left edge of the page or in a narrow cell: it starts at the left edge
+   of its area instead, and never gets wider than it. */
+.tip-area { position: relative; }
+.tip-area .has-tip { position: static; }
+.tip-area .has-tip:hover::after,
+.tip-area .has-tip:focus-visible::after { left: 0; right: auto; max-width: min(320px, 100%); }
+
+/* Segmented control ("Par actif / Par compte", donut tabs) */
 .segmented {
   display: inline-flex;
   padding: 3px;
@@ -413,30 +406,8 @@ button, input, select { font: inherit; color: inherit; }
 .segmented button:hover { color: var(--text); }
 .segmented button[aria-pressed="true"] { background: var(--btn-primary); color: #fff; }
 
-/* Switch ("Effet de change") */
-.switch { display: inline-flex; align-items: center; gap: 10px; color: var(--text-2); font-weight: 500; cursor: pointer; }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.switch-track {
-  position: relative;
-  width: 38px; height: 22px;
-  border-radius: 999px;
-  background: var(--border-strong);
-  transition: background 0.15s;
-}
-.switch-track::after {
-  content: "";
-  position: absolute;
-  left: 3px; top: 3px;
-  width: 16px; height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s;
-}
-.switch input:checked + .switch-track { background: var(--btn-primary); }
-.switch input:checked + .switch-track::after { transform: translateX(16px); }
-.switch input:focus-visible + .switch-track { outline: 2px solid var(--focus); outline-offset: 2px; }
-
 /* Signed values: colour + sign + arrow, never colour alone. */
+.pl { display: inline-flex; flex-wrap: wrap; gap: 0 10px; }
 .delta { white-space: nowrap; }
 .delta-arrow { display: inline-block; margin-right: 0.35em; font-size: 0.7em; vertical-align: 0.1em; }
 .delta-up { color: var(--gain); }
@@ -590,30 +561,27 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 
 /* ---------- 5. Dashboard ---------- */
 
-.portfolio { display: grid; gap: 16px; }
+.portfolio { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 
-.toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px 20px; }
-
-/* KPI cards */
-/* Four to seven cards: some depend on foreign Assets and on Sales. Each width has its own
-   number of columns, and the first card (or the last one) widens to fill the rows, so
-   that no card sits alone. "> :nth-child(n):last-child" means: there are n cards. */
+/* Key figures: two cards and a button, then the other cards on demand. */
+.key-figures { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
 .kpis { display: grid; gap: 16px; }
-@media (min-width: 1400px) {
-  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .kpis:has(> :nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .kpis:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .kpis:has(> :nth-child(7):last-child) .kpi-main { grid-column: span 2; }
-}
-@media (max-width: 1399px) and (min-width: 1001px) {
-  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .kpi-main { grid-column: 1 / -1; }
-  .kpis:has(> :nth-child(5):last-child) .kpi-main { grid-column: span 2; }
-  .kpis:has(> :nth-child(6):last-child) .kpi-main { grid-column: auto; }
-}
+.kpis[hidden] { display: none; }
+.kpis-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.more-button .icon, .filter-button .icon { width: 15px; height: 15px; transform: rotate(90deg); transition: transform 0.15s; }
+.filter-button.is-active { border-color: var(--link); color: var(--link); }
+.more-button[aria-expanded="true"] .icon { transform: rotate(-90deg); }
+/* Three to six cards: some depend on foreign Assets and on Sales. They fill their rows, so
+   that no card sits alone. ":has(> :nth-child(n):last-child)" means: there are n cards. */
+.kpis-more { grid-column: 1 / -1; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.kpis-more > .kpi { grid-column: span 2; }
+.kpis-more:has(> :nth-child(4):last-child) > .kpi,
+.kpis-more:has(> :nth-child(5):last-child) > .kpi:nth-child(n + 4) { grid-column: span 3; }
 @media (max-width: 1000px) {
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi-main, .kpi:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .key-figures { grid-template-columns: minmax(0, 1fr); }
+  .more-button { justify-self: end; }
+  .kpis-more > .kpi:nth-child(n) { grid-column: span 3; }
+  .kpis-more > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 .kpi { position: relative; display: flex; flex-direction: column; gap: 6px; }
 /* A tip spans its card, whichever side of the page the card is on. */
@@ -621,10 +589,12 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .kpi .has-tip:hover::after,
 .kpi .has-tip:focus-visible::after { left: 0; right: auto; bottom: calc(100% + 6px); max-width: 100%; }
 .kpi-label { color: var(--text-2); font-size: 0.8125rem; font-weight: 550; }
-.kpi-label-note { color: var(--muted); font-weight: 400; }
 /* Large standalone figures keep proportional digits (tabular ones look loose at this size). */
 .kpi-value { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
-.kpi-main .kpi-value { font-size: 2rem; }
+.kpis-main .kpi-value { font-size: 2rem; }
+/* The percentage follows the amount, smaller. */
+.kpi-value .pl { align-items: baseline; }
+.kpi-value .delta + .delta { font-size: 0.65em; letter-spacing: 0; }
 .kpi-sub { color: var(--muted); font-size: 0.8125rem; }
 .kpi-sub .cell-note { white-space: normal; }
 
@@ -632,21 +602,6 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .allocation-body { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 40px; }
 
 .donut { position: relative; flex: none; width: 196px; height: 196px; }
-.donut canvas { position: relative; z-index: 1; }
-.donut-center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  text-align: center;
-  pointer-events: none;
-}
-.donut-center span { color: var(--muted); font-size: 0.75rem; }
-.donut-center strong { font-size: 1rem; font-weight: 650; }
-
 /* Fixed layout with explicit column widths: the name column takes what the
    two number columns leave, and a long name wraps instead of widening the table. */
 .legend {
@@ -687,9 +642,9 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 }
 .positions td { padding: 14px 12px; text-align: right; vertical-align: top; }
 .positions .col-asset, .positions .col-date, .positions .col-envelope { text-align: left; }
-/* Estimated costs: two short figures; their headers may wrap to keep the table narrow. */
-.positions th.col-cost { white-space: normal; min-width: 5.5em; }
-.positions td.col-cost { white-space: nowrap; }
+.positions .col-menu { width: 44px; }
+.positions td.col-menu { padding-top: 8px; }
+.col-menu .icon-btn { color: var(--text-2); }
 
 /* "Par compte": a header row and a subtotal row frame each Envelope's Positions. */
 .positions .group-head th {
@@ -705,6 +660,10 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 }
 .subtotal-note { display: block; margin-top: 2px; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 .cell-note { display: block; margin-top: 2px; color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
+td .subtotal-note { white-space: nowrap; }
+@media (min-width: 761px) {
+  .positions .col-pl .pl { flex-wrap: nowrap; }
+}
 .filter-empty { padding: 24px 0; color: var(--text-2); text-align: center; }
 .asset-envelope { color: var(--text-2); }
 .sales .col-date { white-space: nowrap; }
@@ -735,10 +694,11 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .asset-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .asset-name { font-weight: 600; overflow-wrap: anywhere; }
 .asset-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-size: 0.75rem; }
-.asset-codes { font-variant-numeric: tabular-nums; }
 
-.chevron, .chevron-spacer { flex: none; width: 28px; height: 28px; margin-top: -3px; }
 .chevron {
+  flex: none;
+  width: 28px; height: 28px;
+  margin-top: -3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -752,44 +712,34 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .chevron .icon { width: 16px; height: 16px; transition: transform 0.15s; }
 .chevron[aria-expanded="true"] .icon { transform: rotate(90deg); }
 
-.col-price { position: relative; }
-.col-price > span:first-child, .price-line > span { white-space: nowrap; }
-/* The "périmé" tooltip opens above the whole cell, so it never hides the price. */
-.col-price .has-tip { position: static; }
-.col-price .has-tip:hover::after,
-.col-price .has-tip:focus-visible::after { right: 12px; bottom: calc(100% - 8px); }
 .price-meta {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 4px 6px;
   margin-top: 4px;
   color: var(--muted);
   font-size: 0.75rem;
 }
-.price-line { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.price-line .icon-btn { width: 26px; height: 26px; margin: -4px -4px -4px 0; }
-.price-form { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.price-form input { width: 96px; min-height: 32px; padding: 4px 8px; text-align: right; }
+.price-form { display: flex; align-items: center; gap: 4px; }
+.price-form input { width: 96px; min-height: 32px; padding: 4px 8px; }
 
 .actions { display: flex; justify-content: flex-end; gap: 2px; margin: -5px 0; }
 
-/* The three-way split shown by "Effet de change". */
-.fx-breakdown { display: grid; gap: 3px; min-width: 232px; margin-left: auto; }
-.fx-breakdown > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
-.fx-breakdown dt { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
-.fx-breakdown .fx-total { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--border); font-weight: 600; }
-.fx-breakdown .fx-total dt { color: var(--text-2); }
+/* The FX split of a Lot or a Sale, under its P/L. */
+.fx-breakdown { display: grid; gap: 2px; margin-top: 4px; font-size: 0.75rem; font-weight: 500; }
+.fx-breakdown > div { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+.fx-breakdown dt { color: var(--muted); white-space: nowrap; }
+.fx-breakdown .pl { flex-wrap: nowrap; gap: 0 8px; }
 
-/* It takes room: "Vendre" moves above the icons, so that the names keep theirs. */
-@media (min-width: 761px) {
-  :root[data-fx-effect="on"] .position-row .actions { flex-wrap: wrap; width: 100px; margin-left: auto; }
-}
+/* What a closed row leaves out: figures, then one line per purchase. */
+.details-row[hidden] { display: none !important; } /* the mobile layout sets display on every row */
+.positions .details-row > td { padding: 0 0 18px 36px; text-align: left; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 14px 20px; margin-bottom: 14px; }
+.facts dt { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+.facts dd { overflow-wrap: anywhere; }
+.facts .cell-note { white-space: normal; }
 
-/* Sub-rows: one line per purchase */
-.lots-row[hidden] { display: none !important; } /* the mobile layout sets display on every row */
-.lots-row > td { padding: 0 0 14px 36px; }
 .lots {
   width: 100%;
   border-collapse: collapse;
@@ -800,6 +750,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .lots th { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .lots td { padding: 9px 12px; border-top: 1px solid var(--border); vertical-align: middle; }
 .lots tbody tr:first-child td { border-top: 0; }
+.lots td.col-pl .pl { justify-content: flex-end; }
 .positions .lots th:first-child, .positions .lots td:first-child { padding-left: 14px; }
 .positions .lots th:last-child, .positions .lots td:last-child { padding-right: 10px; }
 .lots .col-pl { vertical-align: top; }
@@ -826,14 +777,48 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
 /* ---------- 6. Responsive ---------- */
 
-/* Tablet: the positions table needs more room than the viewport offers, so it
-   scrolls sideways inside its card. "position: relative" makes the card the
-   reference of the visually hidden (absolutely positioned) labels inside the
-   table; without it they would stretch the page itself. */
-@media (max-width: 1240px) and (min-width: 761px) {
-  .positions-card { position: relative; overflow-x: auto; }
-  .positions { min-width: 1000px; }  /* nine columns, with the estimated costs */
-  .sales { min-width: 0; }
+/* Tablet and phone: a Lot and a Sale have too many columns for the width. Each becomes a
+   grid of labelled values: a small card for a Lot, a plain block for a Sale. */
+@media (max-width: 1240px) {
+  .lots, .lots tbody, .lots td,
+  .sales, .sales tbody, .sales td, .sales th { display: block; }
+  .lots thead, .sales thead {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lots tbody tr, .sales .position-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    gap: 10px 16px;
+  }
+  .positions .lots td:nth-child(n), .sales .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  .lots td[data-label]::before, .sales td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .lots .col-pl, .sales .position-row > .col-pl { grid-column: span 2; }
+  .lots .col-pl .pl, :is(.lots, .sales) .fx-breakdown > div { justify-content: flex-start; }
+  .lots .actions, .sales .actions { margin: 0; justify-content: flex-start; }
+
+  .lots { background: none; }
+  .lots tbody tr { margin-top: 10px; padding: 12px; border-radius: var(--radius-small); background: var(--surface-raised); }
+  .lots tbody tr.origin-head { display: block; padding: 0; background: none; }
+  .positions .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
+  .positions .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
+  .lots .origin-total .subtotal-empty, .lots .origin-total .col-actions { display: none; }
+
+  .sales .position { padding: 14px 0; }
+  .sales .position + .position { border-top: 1px solid var(--border); }
+  .sales .position-row > .col-asset { grid-column: 1 / -1; order: -1; }  /* before the date */
+  .sales .subtotal-row { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border-strong); }
+  .sales .subtotal-row th:nth-child(n), .sales .subtotal-row td:nth-child(n) { border-top: 0; }
+  .sales .subtotal-row .subtotal-empty, .sales .subtotal-row .col-actions { display: none; }
 }
 
 /* Narrow content: the legend moves under the donut. */
@@ -870,10 +855,12 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .card { padding: 16px; }
   .toast { bottom: 84px; }
 
+  .key-figures { gap: 12px; }
+  .more-button { justify-self: stretch; }
   .kpis { gap: 12px; }
   .kpi { padding: 14px; }
   .kpi-value { font-size: 1.25rem; }
-  .kpi-main .kpi-value { font-size: 1.75rem; }
+  .kpis-main .kpi-value { font-size: 1.375rem; }
 
   /* Legend rows on two lines: the full name, then share and value under it. */
   .legend { display: block; }
@@ -910,7 +897,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   }
   .position + .position > .position-row > td { border-top: 0; }
 
-  .position-row { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .position-row { display: grid !important; }
   .positions td { padding: 0 !important; text-align: left; }
   .positions td[data-label]::before {
     content: attr(data-label);
@@ -920,22 +907,17 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     font-size: 0.6875rem;
     font-weight: 600;
   }
-  .position-row > .col-asset, .position-row > .col-pl, .position-row > .col-actions { grid-column: 1 / -1; }
-  .sales .col-asset { order: -1; }  /* the Asset heads its card, before the date */
-  .chevron-spacer { display: none; }
-  .price-meta, .price-line, .price-form { justify-content: flex-start; }
-  .fx-breakdown { min-width: 0; margin-left: 0; }
+  /* A position: its name and its menu, then its two figures. */
+  .position-row:has(> .col-menu) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 10px 12px; }
+  .position-row:has(> .col-menu) > .col-asset { grid-column: 1 / 3; }
+  .position-row > .col-menu { grid-area: 1 / 3; width: auto; }
+  .position-row:has(> .col-menu) > .col-pl { grid-column: 2 / -1; }
+  .sales .position-row > .col-pl, .sales .position-row > .col-actions { grid-column: 1 / -1; }
+  .sales .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales .position { padding: 14px; }
   .actions { justify-content: flex-start; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); }
-  .col-price .has-tip:hover::after,
-  .col-price .has-tip:focus-visible::after { right: auto; left: 0; bottom: calc(100% + 6px); }
-  /* Cost tips: a cost cell is half a card wide. The tip hangs from the cell, from its
-     left edge in the left column ("Coût annuel"), its right edge in the right one. */
-  .positions td.col-cost { position: relative; }
-  .col-cost .has-tip { position: static; }
-  td[data-label="Coût annuel"] .has-tip:hover::after,
-  td[data-label="Coût annuel"] .has-tip:focus-visible::after { right: auto; left: 0; }
-
-  .lots-row { margin-top: 12px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .details-row { margin-top: 14px; }
 
   /* "Par compte": the Envelope name heads its cards, the subtotal closes them as a card. */
   .positions .group-head th { display: block; padding: 8px 0 !important; border-bottom: 0; }
@@ -947,26 +929,9 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .positions .subtotal-row th, .positions .subtotal-row td { padding: 0 !important; border-top: 0; }
   .positions .subtotal-row th { display: block; grid-column: 1 / -1; }
   .sales .subtotal-row .col-pl { grid-column: 1 / -1; }
-  .subtotal-row .subtotal-empty, .subtotal-row .col-actions { display: none !important; }
-  .lots { background: none; }
-  .lots thead { display: none; }
-  .lots tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 16px;
-    margin-top: 10px;
-    padding: 12px;
-    border-radius: var(--radius-small);
-    background: var(--surface-raised);
-  }
-  .lots td { border-top: 0; }
-  .lots tbody tr.origin-head { display: block; padding: 0; background: none; }
-  .positions .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
-  .positions .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
-  .lots .origin-total td { border-top: 0; }
-  .lots .origin-total .subtotal-empty, .lots .origin-total .col-actions { display: none !important; }
-  .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
-  .lots .actions { margin: 0; }
+  .subtotal-row .subtotal-empty, .subtotal-row .col-actions, .subtotal-row .col-menu { display: none !important; }
+  .lots tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .positions .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
 }
 
 /* ---- Paramètres > Comptes ---- */
