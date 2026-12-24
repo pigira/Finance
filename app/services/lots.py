@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
-from app.services import pricing
+from app.services import history, pricing
 from app.services.errors import FormError
 
 
@@ -47,6 +47,7 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
                 f"Cet ISIN existe déjà {place} en {asset.currency}. "
                 "Indiquez une autre place de cotation pour créer un actif distinct.",
             )
+        history.check_add(session, asset, envelope, form)
         _apply_asset_fields(session, asset, form, settings, is_new_lot=True)
 
     transaction = Transaction(asset=asset, type="buy")
@@ -61,6 +62,8 @@ def update_lot(
 ) -> Transaction:
     """Edit a purchase. ISIN, exchange and currency of its asset are not editable."""
     envelope = _get_envelope(session, form, current=transaction.envelope)
+    # Before anything is changed: _apply_asset_fields may commit.
+    history.check_edit(session, transaction, envelope, form)
     _apply_asset_fields(session, transaction.asset, form, settings)
     _apply_lot_fields(transaction, form, envelope)
     session.commit()
@@ -70,6 +73,7 @@ def update_lot(
 def delete_lot(session: Session, transaction: Transaction) -> None:
     """Delete a purchase. The asset row is kept even when this was its last lot:
     it simply disappears from the positions and stays available for autocomplete."""
+    history.check_delete(session, transaction)
     session.delete(transaction)
     session.commit()
 

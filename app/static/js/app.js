@@ -4,7 +4,9 @@
      Par compte") live in an Alpine store, are mirrored on <html data-...>
      for the CSS, and are saved in localStorage.
    - `allocation` draws the donut with Chart.js.
-   - `lotForm` drives the purchase form, `envelopeForm` the new-envelope form.
+   - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
+     `tradeForm`), `envelopeForm` the new-envelope form.
+   - The menu of envelopes behind "Vendre" is a native popover, placed here.
    - Column sorting and error toasts are plain DOM code.
 
    This file must load before Alpine: it registers everything on "alpine:init". */
@@ -142,6 +144,22 @@
 
   // A refreshed table arrives sorted by value: put the user's order back.
   document.addEventListener("htmx:afterSwap", applySort);
+
+  /* ---- Menu of envelopes ("Vendre") ---- */
+
+  // A popover sits above the page, so the scrolling card of the table cannot clip it.
+  // It is placed under its button, or above it when there is no room below.
+  // "toggle" does not bubble: listen while it goes down.
+  document.addEventListener("toggle", function (event) {
+    const menu = event.target;
+    if (!menu.matches(".menu") || event.newState !== "open") return;
+    const button = document.querySelector('[popovertarget="' + menu.id + '"]').getBoundingClientRect();
+    const fitsBelow = button.bottom + menu.offsetHeight + 8 <= window.innerHeight;
+    const top = fitsBelow ? button.bottom + 4 : button.top - menu.offsetHeight - 4;
+    const left = Math.min(button.left, root.clientWidth - menu.offsetWidth - 8);
+    menu.style.top = window.scrollY + top + "px";
+    menu.style.left = Math.max(8, left) + "px";
+  }, true);
 
   /* ---- Error toast for failed HTMX requests ---- */
 
@@ -319,76 +337,43 @@
       };
     });
 
-    Alpine.data("lotForm", function (initial) {
-      return {
-        isin: initial.isin,
-        name: initial.name,
-        assetType: initial.assetType,
-        ticker: initial.ticker,
-        exchange: initial.exchange,
-        currency: initial.currency,
-        manualPrice: initial.manualPrice,
-        ongoingCharges: initial.ongoingCharges,
+    // What the purchase form and the Sale form have in common: date, quantity, price,
+    // fees and FX rate. `own` adds the rest; it must provide `priceCurrency` (currency of
+    // the price and the fees) and `feeSchedule` (of the envelope, undefined if unknown).
+    function tradeForm(initial, own) {
+      const shared = {
         tradeDate: initial.tradeDate,
         quantity: initial.quantity,
         unitPrice: initial.unitPrice,
-        origin: initial.origin,
-        marketPrice: initial.marketPrice,
-        esppDiscount: initial.esppDiscount,
-        marketPriceTyped: initial.marketPriceTyped,
-        marketPriceSuggested: false,
         fees: initial.fees,
         fxRate: initial.fxRate,
         fxSource: initial.fxSource,
-        isEdit: initial.isEdit,
-        knownAssets: initial.knownAssets,
-        envelopeId: initial.envelopeId,
-        envelopeFees: initial.envelopeFees,
         feesTyped: initial.feesTyped,
         feesSuggested: false,
         feesMinimumSkipped: false, // the € minimum could not be converted: no rate yet
 
-        init() {
-          // A rate belongs to one currency: always fetch a new one when it changes.
-          this.$watch("currency", () => {
-            if (this.isForeign) this.reloadFxRate();
-          });
+        watchTrade() {
           // A new date gets a new reference rate, unless the user typed their own.
           this.$watch("tradeDate", () => {
             const dateIsComplete = frenchToIsoDate(this.tradeDate) !== "";
             const typedByUser = this.fxSource === "manual" && String(this.fxRate).trim() !== "";
             if (this.isForeign && dateIsComplete && !typedByUser) this.reloadFxRate();
           });
-          ["quantity", "unitPrice", "fxRate", "currency", "envelopeId"].forEach((name) => {
+          ["quantity", "unitPrice", "fxRate", "priceCurrency", "feeSchedule"].forEach((name) => {
             this.$watch(name, () => this.suggestFees());
           });
-          ["origin", "unitPrice", "esppDiscount"].forEach((name) => {
-            this.$watch(name, () => this.suggestMarketPrice());
-          });
-          this.suggestMarketPrice();
+          // A form shown again after an error: restores what goes with a suggestion.
+          this.suggestFees();
         },
 
-        // Market price of an ESPP purchase from the price paid and the plan's discount,
-        // until the user types one: 360 paid with 10 % off -> 360 / 0.90 = 400.
-        suggestMarketPrice() {
-          if (this.marketPriceTyped) return;
-          const paid = parseFrenchNumber(this.unitPrice);
-          const discount = parseFrenchNumber(this.esppDiscount);
-          const applies =
-            this.origin === "espp" && paid > 0 && discount !== null && discount >= 0 && discount < 100;
-          // Number() drops the trailing zeros: "400.0000" -> 400.
-          const price = applies ? Number((paid / (1 - discount / 100)).toFixed(4)) : null;
-          this.marketPrice = applies ? String(price).replace(".", ",") : "";
-          this.marketPriceSuggested = applies;
-        },
-
-        // Fees of a new purchase from its envelope's schedule, until the user types some:
+        // Fees suggested from the envelope's schedule, until the user types some or clears
+        // the field (the hidden field fees_typed tells the server which it was):
         // max(order fee % x amount, minimum) + entry fee % x amount, in the asset currency
         // (the order fee is the same formula as calc.estimate_costs). The minimum is in
-        // EUR: converted with the purchase rate (units per 1 EUR), skipped without one.
+        // EUR: converted with the rate of the form (units per 1 EUR), skipped without one.
         suggestFees() {
           if (this.feesTyped) return;
-          const schedule = this.envelopeFees[this.envelopeId];
+          const schedule = this.feeSchedule;
           const quantity = parseFrenchNumber(this.quantity);
           const unitPrice = parseFrenchNumber(this.unitPrice);
           if (!schedule || quantity === null || unitPrice === null) {
@@ -411,6 +396,96 @@
           this.feesSuggested = fee > 0;
         },
 
+        get isForeign() {
+          return /^[A-Z]{3}$/.test(this.priceCurrency) && this.priceCurrency !== "EUR";
+        },
+
+        // Ask the server for the reference rate of (currency, date).
+        // $nextTick: let Alpine write the new values into the inputs first,
+        // because HTMX reads them from the DOM.
+        reloadFxRate() {
+          this.$nextTick(() => htmx.trigger("#fx-slot", "fx-refresh"));
+        },
+
+        // Open the browser's own date picker, positioned on the hidden date input.
+        openCalendar() {
+          const calendar = this.$refs.calendar;
+          calendar.value = frenchToIsoDate(this.tradeDate);
+          if (typeof calendar.showPicker === "function") calendar.showPicker();
+        },
+
+        maskDate: maskDate,
+        isoToFrenchDate: isoToFrenchDate,
+      };
+      // Not a spread: it would replace each getter by its current value.
+      return Object.defineProperties(shared, Object.getOwnPropertyDescriptors(own));
+    }
+
+    // `openQuantities`: the Open quantity of the Position from each date on which it
+    // changed, oldest first (see routers/sales.py).
+    Alpine.data("saleForm", function (initial) {
+      return tradeForm(initial, {
+        priceCurrency: initial.priceCurrency,
+        feeSchedule: initial.feeSchedule,
+
+        init() {
+          this.watchTrade();
+        },
+
+        // { quantity, label } at the date of the Sale, null while the date is incomplete.
+        get openQuantity() {
+          const day = frenchToIsoDate(this.tradeDate);
+          if (day === "") return null;
+          const known = initial.openQuantities.filter((step) => step.from <= day);
+          return known.length > 0 ? known[known.length - 1] : { quantity: "0", label: "0" };
+        },
+      });
+    });
+
+    Alpine.data("lotForm", function (initial) {
+      return tradeForm(initial, {
+        isin: initial.isin,
+        name: initial.name,
+        assetType: initial.assetType,
+        ticker: initial.ticker,
+        exchange: initial.exchange,
+        currency: initial.currency,
+        manualPrice: initial.manualPrice,
+        ongoingCharges: initial.ongoingCharges,
+        origin: initial.origin,
+        marketPrice: initial.marketPrice,
+        esppDiscount: initial.esppDiscount,
+        marketPriceTyped: initial.marketPriceTyped,
+        marketPriceSuggested: false,
+        knownAssets: initial.knownAssets,
+        envelopeId: initial.envelopeId,
+
+        init() {
+          // A rate belongs to one currency: always fetch a new one when it changes.
+          this.$watch("currency", () => {
+            if (this.isForeign) this.reloadFxRate();
+          });
+          this.watchTrade();
+          ["origin", "unitPrice", "esppDiscount"].forEach((name) => {
+            this.$watch(name, () => this.suggestMarketPrice());
+          });
+          this.suggestMarketPrice();
+        },
+
+        // Market price of an ESPP purchase from the price paid and the plan's discount,
+        // until the user types one: 360 paid with 10 % off -> 360 / 0.90 = 400.
+        suggestMarketPrice() {
+          if (this.marketPriceTyped) return;
+          const paid = parseFrenchNumber(this.unitPrice);
+          const discount = parseFrenchNumber(this.esppDiscount);
+          const applies =
+            this.origin === "espp" && paid > 0 && discount !== null && discount >= 0 && discount < 100;
+          // Number() drops the trailing zeros: "400.0000" -> 400.
+          const price = applies ? Number((paid / (1 - discount / 100)).toFixed(4)) : null;
+          this.marketPrice = applies ? String(price).replace(".", ",") : "";
+          this.marketPriceSuggested = applies;
+        },
+
         // Assets already known for the ISIN being typed (same ISIN, any exchange).
         get matchingAssets() {
           const isin = this.isin.replace(/\s/g, "").toUpperCase();
@@ -428,8 +503,8 @@
           return MINOR_UNITS[code] || MINOR_UNITS[code.toUpperCase()] || code.toUpperCase();
         },
 
-        get isForeign() {
-          return /^[A-Z]{3}$/.test(this.priceCurrency) && this.priceCurrency !== "EUR";
+        get feeSchedule() {
+          return initial.envelopeFees[this.envelopeId];
         },
 
         // quantity x unit price + fees, or null while the form is incomplete.
@@ -469,24 +544,8 @@
           this.esppDiscount = asset.espp_discount_pct;
         },
 
-        // Ask the server for the reference rate of (currency, purchase date).
-        // $nextTick: let Alpine write the new values into the inputs first,
-        // because HTMX reads them from the DOM.
-        reloadFxRate() {
-          this.$nextTick(() => htmx.trigger("#fx-slot", "fx-refresh"));
-        },
-
-        // Open the browser's own date picker, positioned on the hidden date input.
-        openCalendar() {
-          const calendar = this.$refs.calendar;
-          calendar.value = frenchToIsoDate(this.tradeDate);
-          if (typeof calendar.showPicker === "function") calendar.showPicker();
-        },
-
         formatMoney: formatMoney,
-        maskDate: maskDate,
-        isoToFrenchDate: isoToFrenchDate,
-      };
+      });
     });
   });
 })();

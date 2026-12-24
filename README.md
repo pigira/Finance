@@ -1,14 +1,19 @@
 # Pécule
 
 A single-user, local-first portfolio tracker: one page showing what you own,
-what it cost and what it is worth today, in EUR.
+what it cost, what it is worth today and what selling has already earned, in EUR.
 
 - **Purchases** ("lots") are entered by hand: ISIN, date, quantity, unit price, fees,
   and the **Envelope** they were bought in ("compte" in the interface: PEA, CTO,
   assurance-vie…). Envelopes are managed in Paramètres, with their fees and the
   tax due on their gains if they were emptied today (defaults per type, editable).
-- **Dashboard**: KPI cards, allocation donuts (by asset, type, currency) and a
-  positions table with one sub-row per purchase, grouped by asset or by
+- **Sales** are entered from the position they reduce ("Vendre"). They consume the
+  oldest purchases of the same asset in the same Envelope first (FIFO), and can
+  never exceed what was held on their date. The "Ventes" section lists them with
+  their realized P/L, including those of positions sold in full, which leave the
+  rest of the dashboard.
+- **Dashboard**: KPI cards, allocation donuts (by asset, type, currency, Envelope)
+  and a positions table with one sub-row per purchase, grouped by asset or by
   Envelope (with a subtotal per Envelope).
 - **Origin** of each purchase: standard, ESPP, RSU or DRIP, with a subtotal per
   origin inside each asset and a filter. The market price on the acquisition date
@@ -16,7 +21,7 @@ what it cost and what it is worth today, in EUR.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.
-- **Foreign currencies**: the P/L of a USD or GBP holding can be split into
+- **Foreign currencies**: the P/L of a USD or GBP Position or sale can be split into
   local performance and FX effect.
 - **Prices** come from Yahoo Finance, **FX rates** from the ECB (Frankfurter API).
   Both are cached in SQLite, so the page always renders, even offline.
@@ -78,9 +83,13 @@ and `$env:PRICE_PROVIDER="mock"` first, then the two commands without the prefix
 
 The demo holds Microsoft (USD, two purchases), an MSCI World ETF bought in
 Amsterdam (EUR), the same ETF bought in London where it is quoted in pence
-(GBX), and an unlisted fund whose price is typed by hand. They sit in three
-Envelopes: two CTOs at two brokers and a PER. The empty "Compte par défaut"
-that every database starts with is listed too; delete it in Paramètres if you like.
+(GBX), and an unlisted fund whose price is typed by hand. Two more ETFs show
+sales: one sold in part, over two purchases, and one bought and sold in USD, now
+a closed position. They sit in three Envelopes: two CTOs at two brokers and a PER.
+The empty "Compte par défaut" that every database starts with is listed too; delete
+it in Paramètres if you like.
+A demo database created by an older version keeps its old content: delete
+`data/demo.db` to get the current one.
 
 ## Configuration
 
@@ -148,7 +157,7 @@ faithful. Old copies are never deleted: remove them when you no longer want them
 To restore, stop the app and copy the backup over `data/portfolio.db`.
 
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
-every purchase (also available at `/export/transactions.csv`), and **Exporter les
+every purchase and sale (also available at `/export/transactions.csv`), and **Exporter les
 comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). The CSV holds
 what you typed; prices and rates are a cache and can always be fetched again.
 
@@ -190,7 +199,20 @@ local_perf = value_local / cost_local - 1    fx_effect = r_buy / r_now - 1
 
 Per asset, quantities and EUR amounts are summed and percentages are
 recomputed from the sums (never averaged). PRU = total EUR cost / total quantity.
-The figures are an unrealised gain, **excluding dividends**.
+These figures are an unrealised gain, **excluding dividends**.
+
+A sale takes its quantity from the oldest purchases first (FIFO), each with its
+share of the purchase fees, and the rules above then cover what is left. With
+`r_sale` the FX rate on the day of the sale:
+
+```
+proceeds_eur = (qty * unit_price - fees) / r_sale
+realized_pl  = proceeds_eur - cost_eur of the quantity sold
+total_pct    = (pl_eur + realized_pl) / cost_eur of everything ever bought
+```
+
+FIFO is a convention of this app: the realized P/L is a performance figure, not
+the taxable gain (see `docs/adr/0001-derived-fifo-allocation.md`).
 
 ## Project layout
 
@@ -201,13 +223,15 @@ app/
   db.py, models.py   SQLAlchemy engine and tables
   calc.py            portfolio maths (pure)
   isin.py            ISIN check digit
-  schemas.py         validation of the purchase and envelope forms
+  schemas.py         validation of the purchase, sale and envelope forms
   formatting.py      French number and date formatting
   security.py        Host and Origin checks
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py
-  services/          pricing.py (refresh), fx.py, portfolio.py, lots.py, envelopes.py,
-                     export.py
-  routers/           pages.py, lots.py, settings.py (Paramètres, Comptes),
+  web.py             helpers shared by the routers
+  timeutil.py        dates and time zone
+  services/          pricing.py (refresh), fx.py, portfolio.py, lots.py, sales.py,
+                     history.py (replays purchases and sales), envelopes.py, export.py
+  routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/
   refresh.py         python -m app.refresh
@@ -216,9 +240,12 @@ app/
 tests/
 ```
 
-`DECISIONS.md` lists the choices made where the specification left room.
+`DECISIONS.md` lists the choices made where the specification left room,
+`GLOSSARY.md` the vocabulary, `docs/adr/` the larger design decisions.
 
 ## Verification report (17 November 2026)
+
+This report describes the first version, before Envelopes, origins and sales.
 
 - `pytest`: 128 tests pass. They cover ISIN validation, the reference vectors,
   the FX decomposition identity (randomised), GBX scaling, the weekend FX
@@ -247,7 +274,10 @@ tests/
 
 ## Known limitations
 
-- Purchases only: no sales, no dividends, so the P/L is unrealised and excludes income.
+- No dividends: neither the unrealized nor the realized P/L includes income.
+- A purchase sold in full is not shown, even when its position is still open. To
+  correct one, delete the sales that consumed it, edit the purchase, then enter the
+  sales again.
 - "Rechercher la cotation" finds listings on other exchanges by name. They are
   flagged "même nom, ISIN à vérifier": Yahoo can return a different line of the
   same company (an ADR, for instance), so check the ticker before saving.
@@ -255,8 +285,8 @@ tests/
   answers. Prices are then kept and flagged as stale.
 - The ECB publishes rates for about 30 currencies, once per business day. Other
   currencies fall back to Yahoo.
-- ISIN, exchange and currency of an existing purchase cannot be edited: delete
-  the purchase and enter it again.
+- ISIN, exchange and currency of an existing purchase cannot be edited, nor the
+  asset and the Envelope of a sale: delete it and enter it again.
 - The reason of a failed refresh is kept in memory, so it is lost on restart
   and a failure in the cron command is not shown in the web page.
 - HTMX, Alpine.js and Chart.js load from a CDN: the first page view needs

@@ -25,7 +25,15 @@ from app.schemas import parse_date, parse_decimal
 from app.services import pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import build_portfolio, last_refresh_at
-from app.web import current_origin_filter, get_fx_provider, get_price_provider, get_settings, render
+from app.web import (
+    current_origin_filter,
+    fx_wording,
+    get_fx_provider,
+    get_price_provider,
+    get_settings,
+    render,
+    render_dashboard,
+)
 
 router = APIRouter()
 
@@ -102,20 +110,30 @@ def fx_rate_field(
     request: Request,
     currency: str = "",
     trade_date: str = "",
+    sale: bool = False,
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
     fx_provider: FxProvider = Depends(get_fx_provider),
 ) -> HTMLResponse:
-    """The FX rate field of the purchase form, prefilled for (currency, date)."""
+    """The FX rate field of the purchase and Sale forms, prefilled for (currency, date)."""
     iso_currency, _scale = parse_currency_input(currency)
     if not is_iso_currency(iso_currency) or iso_currency == EUR:
         return HTMLResponse("")  # no FX rate needed (or not answerable yet)
 
-    context = {"fx_currency": iso_currency, "fx_value": "", "fx_source": "manual", "errors": {}}
+    wording = fx_wording(sale)
+    context = {
+        "fx_currency": iso_currency,
+        "fx_value": "",
+        "fx_source": "manual",
+        **wording,
+        "errors": {},
+    }
     try:
         on_date: date = parse_date(trade_date)
     except ValueError:
-        context["fx_message"] = "Indiquez la date d'achat pour préremplir le taux."
+        context["fx_message"] = (
+            f"Indiquez la date {wording['fx_of_trade']} pour préremplir le taux."
+        )
         return render(request, "partials/fx_field.html", context)
 
     try:
@@ -161,6 +179,4 @@ def set_manual_price(
     else:
         pricing.set_manual_price(session, asset, value, settings)
 
-    view = build_portfolio(session, settings, origin=current_origin_filter(request))
-    context = {"view": view, "flash_error": flash_error}
-    return render(request, "partials/portfolio_content.html", context)
+    return render_dashboard(request, session, flash_error)

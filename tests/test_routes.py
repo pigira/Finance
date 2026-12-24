@@ -65,7 +65,7 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     html = client.get("/").text
 
     # KPI cards and labels.
-    for label in ("Valeur totale", "Total investi", "Effet de change total"):
+    for label in ("Valeur totale", "Investi", "Effet de change total"):
         assert label in html
     assert "Plus-value latente" in html and "(hors dividendes)" in html
 

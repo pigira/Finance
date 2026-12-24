@@ -33,11 +33,11 @@ What one share was worth on the market on the day a Lot was acquired. When it is
 _Avoid_: FMV, fair value, current price
 
 **Discount gain**:
-What a Lot gained at once by costing less than the market: (Market price - Purchase price) x quantity, fees excluded, at the FX rate of purchase. It is a part of the P/L, never an addition to it. Called "Gain de décote" in the interface.
+What a Lot gained at once by costing less than the market: (Market price - Purchase price) x quantity, fees excluded, at the FX rate of purchase. It is a part of the P/L, never an addition to it. On an open Lot it covers the remaining quantity; the discount on the quantity sold is part of the Realized P/L. Called "Gain de décote" in the interface.
 _Avoid_: Rebate, bonus, ESPP gain
 
 **Sale**:
-A disposal of part or all of an Asset's quantity held in one Envelope. It consumes remaining quantity from that Asset's Lots in the same Envelope, oldest purchase first (FIFO); it never touches Lots in another Envelope. It can never exceed the Position's Open quantity at its own date. On the same day, purchases count before sales.
+A disposal of part or all of an Asset's quantity held in one Envelope. It consumes remaining quantity from that Asset's Lots in the same Envelope, oldest purchase first (FIFO); it never touches Lots in another Envelope. It can never exceed the Position's Open quantity at its own date. On the same day, purchases count before sales. Called "Vente" in the interface.
 _Avoid_: Sell transaction, exit
 
 **Position**:
@@ -57,7 +57,7 @@ A Position whose Lots are all fully sold. It leaves the dashboard but keeps its 
 _Avoid_: Archived asset, deleted position
 
 **Realized P/L**:
-The gain or loss locked in by Sales, counting fees on both the purchase and the sale. The purchase fees of a partly sold Lot, and the fees of a Sale that spans several Lots, are shared in proportion to quantity. It follows FIFO, so it is a performance figure, not the taxable gain.
+The gain or loss locked in by Sales, counting fees on both the purchase and the sale. The purchase fees of a partly sold Lot, and the fees of a Sale that spans several Lots, are shared in proportion to quantity. It follows FIFO, so it is a performance figure, not the taxable gain. Dividends are not included.
 _Avoid_: Realized gain, profit taken
 
 **Unrealized P/L**:

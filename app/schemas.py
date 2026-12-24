@@ -1,4 +1,4 @@
-"""Pydantic schemas: validation of what the user types in the purchase form.
+"""Pydantic schemas: validation of what the user types in the forms.
 
 The form posts plain strings. `LotForm` turns them into typed, checked
 values, and reports problems as French messages that the template shows
@@ -74,6 +74,24 @@ def check_percentage(value: float | None) -> float | None:
     if value is not None and not 0 <= value <= 100:
         raise ValueError("Entre 0 et 100 %")
     return value
+
+
+def check_positive(value: float) -> float:
+    if value <= 0:
+        raise ValueError("Doit être supérieur à 0")
+    return value
+
+
+def check_not_negative(value: float) -> float:
+    if value < 0:
+        raise ValueError("Ne peut pas être négatif")
+    return value
+
+
+def is_in_future(value: date, info: ValidationInfo) -> bool:
+    """The caller may pass "today" in the display time zone through the validation
+    context; the server's own date is the fallback."""
+    return value > ((info.context or {}).get("today") or date.today())
 
 
 class LotForm(BaseModel):
@@ -156,19 +174,14 @@ class LotForm(BaseModel):
     @field_validator("trade_date")
     @classmethod
     def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
-        # The caller may pass "today" in the display time zone through the
-        # validation context; the server's own date is the fallback.
-        today = (info.context or {}).get("today") or date.today()
-        if value > today:
+        if is_in_future(value, info):
             raise ValueError("La date d'achat ne peut pas être dans le futur")
         return value
 
     @field_validator("quantity", "unit_price")
     @classmethod
     def _strictly_positive(cls, value: float) -> float:
-        if value <= 0:
-            raise ValueError("Doit être supérieur à 0")
-        return value
+        return check_positive(value)
 
     @field_validator("market_price", mode="before")
     @classmethod
@@ -201,9 +214,7 @@ class LotForm(BaseModel):
     @field_validator("fees")
     @classmethod
     def _not_negative(cls, value: float) -> float:
-        if value < 0:
-            raise ValueError("Ne peut pas être négatif")
-        return value
+        return check_not_negative(value)
 
     @field_validator("fx_rate")
     @classmethod
@@ -238,6 +249,35 @@ class LotForm(BaseModel):
         elif self.fx_source not in PROVIDER_FX_SOURCES:
             self.fx_source = "manual"
         return self
+
+
+class SaleForm(BaseModel):
+    """What can be typed about a Sale. Its Asset and Envelope are those of the Position it
+    is sold from; the service requires an FX rate when that Asset is foreign."""
+
+    trade_date: DateInput
+    quantity: RequiredDecimal
+    unit_price: RequiredDecimal
+    fees: DecimalOrZero = 0.0
+    fx_rate: OptionalDecimal = None
+    fx_source: str | None = None
+
+    @field_validator("trade_date")
+    @classmethod
+    def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
+        if is_in_future(value, info):
+            raise ValueError("La date de vente ne peut pas être dans le futur")
+        return value
+
+    @field_validator("quantity", "unit_price")
+    @classmethod
+    def _strictly_positive(cls, value: float) -> float:
+        return check_positive(value)
+
+    @field_validator("fees")
+    @classmethod
+    def _not_negative(cls, value: float) -> float:
+        return check_not_negative(value)
 
 
 class EnvelopeForm(BaseModel):
@@ -275,8 +315,7 @@ class EnvelopeForm(BaseModel):
     @field_validator("opening_date")
     @classmethod
     def _not_in_future(cls, value: date | None, info: ValidationInfo) -> date | None:
-        today = (info.context or {}).get("today") or date.today()
-        if value is not None and value > today:
+        if value is not None and is_in_future(value, info):
             raise ValueError("La date d'ouverture ne peut pas être dans le futur")
         return value
 

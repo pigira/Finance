@@ -1,20 +1,15 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon, field_error %}
+{% from "macros.html" import icon, date_field, describedby, fees_field, field_error %}
 {% set page_title = "Modifier un achat" if lot else "Ajouter un achat" %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block heading %}{{ page_title }}{% endblock %}
-
-{% macro describedby(name, hint=false) -%}
-{% if hint or errors.get(name) %}aria-describedby="{% if hint %}{{ name }}-hint{% endif %}{% if errors.get(name) %} {{ name }}-error{% endif %}"{% endif %}
-{% if errors.get(name) %} aria-invalid="true"{% endif %}
-{%- endmacro %}
 
 {% block content %}
 <form class="lot-form" method="post" action="{{ '/lots/%d' | format(lot.id) if lot else '/lots' }}" novalidate
       x-data='lotForm({{ form_state | tojson }})'>
 
   {% if errors %}
-  <p class="flash flash-error" role="alert">{{ icon("alert") }}L'achat n'a pas été enregistré : corrigez les champs signalés ci-dessous.</p>
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{% if errors.form %}{{ errors.form }}{% else %}L'achat n'a pas été enregistré : corrigez les champs signalés ci-dessous.{% endif %}</p>
   {% endif %}
 
   <section class="card form-section" aria-labelledby="asset-section-title">
@@ -30,7 +25,7 @@
           <input id="isin" name="isin" type="text" list="known-isins" maxlength="14" autocomplete="off"
                  autocapitalize="characters" spellcheck="false" placeholder="ex. IE00B4L5Y983"
                  x-model="isin" @input="isin = isin.toUpperCase()" {% if lot %}readonly{% endif %}
-                 {{ describedby("isin", hint=true) }}>
+                 {{ describedby(errors, "isin", hint=true) }}>
           {% if not lot %}
           <button type="button" class="btn" hx-get="/fragments/listings" hx-include="#isin"
                   hx-target="#listing-candidates" hx-indicator="#listing-search">
@@ -78,13 +73,13 @@
       <div class="field field-wide">
         <label for="name">Nom de l'actif</label>
         <input id="name" name="name" type="text" maxlength="200" autocomplete="off" x-model="name"
-               {{ describedby("name") }}>
+               {{ describedby(errors, "name") }}>
         {{ field_error(errors, "name") }}
       </div>
 
       <div class="field">
         <label for="asset_type">Type</label>
-        <select id="asset_type" name="asset_type" x-model="assetType" {{ describedby("asset_type") }}>
+        <select id="asset_type" name="asset_type" x-model="assetType" {{ describedby(errors, "asset_type") }}>
           <option value="etf">ETF</option>
           <option value="stock">Action</option>
           <option value="fund">Fonds</option>
@@ -96,7 +91,7 @@
         <label for="currency">Devise de cotation</label>
         <input id="currency" name="currency" type="text" maxlength="3" autocomplete="off" spellcheck="false"
                placeholder="EUR" x-model="currency" {% if lot %}readonly{% endif %}
-               {{ describedby("currency", hint=true) }}>
+               {{ describedby(errors, "currency", hint=true) }}>
         {{ field_error(errors, "currency") }}
         <p class="hint" id="currency-hint">
           <span x-show="!isMinorUnit">Code ISO : EUR, USD, GBP… Saisissez GBX pour une cotation en pence.</span>
@@ -108,14 +103,14 @@
         <label for="ticker">Ticker <span class="label-note">symbole Yahoo Finance</span></label>
         <input id="ticker" name="ticker" type="text" maxlength="30" autocomplete="off" spellcheck="false"
                placeholder="ex. IWDA.AS" x-model="ticker" :disabled="manualPrice"
-               {{ describedby("ticker") }}>
+               {{ describedby(errors, "ticker") }}>
         {{ field_error(errors, "ticker") }}
       </div>
 
       <div class="field">
         <label for="exchange">Place de cotation <span class="label-note">code, ex. AMS</span></label>
         <input id="exchange" name="exchange" type="text" maxlength="30" autocomplete="off" spellcheck="false"
-               x-model="exchange" {% if lot %}readonly{% endif %} {{ describedby("exchange") }}>
+               x-model="exchange" {% if lot %}readonly{% endif %} {{ describedby(errors, "exchange") }}>
         {{ field_error(errors, "exchange") }}
       </div>
 
@@ -123,7 +118,7 @@
         <label for="ongoing_charges_pct">Frais courants <span class="label-note">% par an, facultatif</span></label>
         <input id="ongoing_charges_pct" name="ongoing_charges_pct" type="text" inputmode="decimal"
                autocomplete="off" placeholder="ex. 0,20" x-model="ongoingCharges"
-               {{ describedby("ongoing_charges_pct", hint=true) }}>
+               {{ describedby(errors, "ongoing_charges_pct", hint=true) }}>
         {{ field_error(errors, "ongoing_charges_pct") }}
         <p class="hint" id="ongoing_charges_pct-hint">Les frais de l'ETF ou du fonds lui-même (TER), quel que soit le compte.</p>
       </div>
@@ -144,32 +139,18 @@
     </header>
 
     <div class="form-grid">
-      <div class="field">
-        <label for="trade_date">Date d'achat</label>
-        <div class="input-row date-row">
-          {# A text field, not <input type="date">: the latter follows the browser
-             language and would show mm/dd/yyyy in an English browser. #}
-          <input id="trade_date" name="trade_date" type="text" inputmode="numeric" maxlength="10"
-                 autocomplete="off" placeholder="jj/mm/aaaa" x-model="tradeDate"
-                 @input="tradeDate = maskDate(tradeDate)" {{ describedby("trade_date") }}>
-          <button type="button" class="btn btn-icon" title="Choisir dans un calendrier"
-                  aria-label="Choisir la date d'achat dans un calendrier" @click="openCalendar()">{{ icon("calendar") }}</button>
-          <input type="date" class="native-date" x-ref="calendar" tabindex="-1" aria-hidden="true"
-                 max="{{ today_iso }}" @change="tradeDate = isoToFrenchDate($event.target.value)">
-        </div>
-        {{ field_error(errors, "trade_date") }}
-      </div>
+      {{ date_field(errors, "Date d'achat", today_iso) }}
 
       <div class="field">
         <label for="quantity">Quantité</label>
         <input id="quantity" name="quantity" type="text" inputmode="decimal" autocomplete="off"
-               placeholder="ex. 10 ou 0,25" x-model="quantity" {{ describedby("quantity") }}>
+               placeholder="ex. 10 ou 0,25" x-model="quantity" {{ describedby(errors, "quantity") }}>
         {{ field_error(errors, "quantity") }}
       </div>
 
       <div class="field">
         <label for="origin">Origine</label>
-        <select id="origin" name="origin" x-model="origin" {{ describedby("origin") }}>
+        <select id="origin" name="origin" x-model="origin" {{ describedby(errors, "origin") }}>
           {% for code, label in origin_labels.items() %}
           <option value="{{ code }}" {% if values.get("origin", "standard") == code %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
@@ -180,7 +161,7 @@
       <div class="field">
         <label for="unit_price"><span x-text="origin === 'rsu' ? 'Cours à la date d\'acquisition' : 'Prix unitaire'">Prix unitaire</span> <span class="label-note" x-text="'en ' + priceCurrency"></span></label>
         <input id="unit_price" name="unit_price" type="text" inputmode="decimal" autocomplete="off"
-               placeholder="ex. 95,40" x-model="unitPrice" {{ describedby("unit_price") }}>
+               placeholder="ex. 95,40" x-model="unitPrice" {{ describedby(errors, "unit_price") }}>
         {{ field_error(errors, "unit_price") }}
       </div>
 
@@ -189,7 +170,7 @@
         <label for="espp_discount_pct">Décote ESPP <span class="label-note">%, facultatif</span></label>
         <input id="espp_discount_pct" name="espp_discount_pct" type="text" inputmode="decimal"
                autocomplete="off" placeholder="ex. 10" x-model="esppDiscount"
-               {{ describedby("espp_discount_pct", hint=true) }}>
+               {{ describedby(errors, "espp_discount_pct", hint=true) }}>
         {{ field_error(errors, "espp_discount_pct") }}
         <p class="hint" id="espp_discount_pct-hint">Retenue pour les prochains achats ESPP de cet actif. La modifier ne change pas les achats passés.</p>
       </div>
@@ -199,21 +180,13 @@
           <span class="label-note" x-show="marketPriceSuggested" x-cloak>· calculé d'après la décote</span></label>
         <input id="market_price" name="market_price" type="text" inputmode="decimal" autocomplete="off"
                x-model="marketPrice" @input="marketPriceTyped = true; marketPriceSuggested = false"
-               {{ describedby("market_price", hint=true) }}>
+               {{ describedby(errors, "market_price", hint=true) }}>
         <input type="hidden" name="market_price_suggested" :value="marketPriceSuggested ? '1' : ''">
         {{ field_error(errors, "market_price") }}
         <p class="hint" id="market_price-hint">Par action, à la date d'achat. Sert au gain de décote, jamais au prix de revient.</p>
       </div>
 
-      <div class="field">
-        <label for="fees">Frais <span class="label-note" x-text="'en ' + priceCurrency + ', facultatif'"></span>
-          <span class="label-note" x-show="feesSuggested" x-cloak>· calculés d'après le compte<span x-show="feesMinimumSkipped">, sans le minimum (taux de change manquant)</span></span></label>
-        <input id="fees" name="fees" type="text" inputmode="decimal" autocomplete="off"
-               placeholder="0" x-model="fees" @input="feesTyped = true; feesSuggested = false"
-               {{ describedby("fees") }}>
-        <input type="hidden" name="fees_suggested" :value="feesSuggested ? '1' : ''">
-        {{ field_error(errors, "fees") }}
-      </div>
+      {{ fees_field(errors) }}
 
       <div id="fx-slot" class="fx-slot" x-show="isForeign" {% if values.get("currency", "EUR") | upper == "EUR" %}x-cloak{% endif %}
            hx-get="/fragments/fx-rate" hx-trigger="fx-refresh delay:200ms"
@@ -223,7 +196,7 @@
 
       <div class="field">
         <label for="envelope_id">Compte</label>
-        <select id="envelope_id" name="envelope_id" x-model="envelopeId" {{ describedby("envelope_id") }}>
+        <select id="envelope_id" name="envelope_id" x-model="envelopeId" {{ describedby(errors, "envelope_id") }}>
           {% for envelope in envelopes %}
           <option value="{{ envelope.id }}" {% if values.get("envelope_id") == envelope.id | string %}selected{% endif %}>{{ envelope.name }}</option>
           {% endfor %}

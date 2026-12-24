@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, date_field, describedby, fees_field, field_error %}
+{% set page_title = "Modifier une vente" if sale else "Vendre" %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block heading %}{{ page_title }}{% endblock %}
+
+{% macro locked_field(id, label, value, wide=false) -%}
+<div class="field{% if wide %} field-wide{% endif %}">
+  <label for="{{ id }}">{{ label }}</label>
+  <input id="{{ id }}" type="text" value="{{ value }}" readonly>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<form class="lot-form" method="post" action="{{ '/sales/%d' | format(sale.id) if sale else '/sales?asset_id=%d&envelope_id=%d' | format(asset.id, envelope.id) }}" novalidate
+      x-data='saleForm({{ form_state | tojson }})'>
+
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{% if errors.form %}{{ errors.form }}{% else %}La vente n'a pas été enregistrée : corrigez les champs signalés ci-dessous.{% endif %}</p>
+  {% endif %}
+
+  <section class="card form-section" aria-labelledby="position-section-title">
+    <header class="card-header">
+      <h2 id="position-section-title" class="card-title">Position</h2>
+      {% if sale %}<p class="card-note">Pour changer d'actif ou de compte, supprimez cette vente et saisissez-la à nouveau.</p>{% endif %}
+    </header>
+    <div class="form-grid">
+      {{ locked_field("name", "Nom de l'actif", asset.name, wide=true) }}
+      {{ locked_field("isin", "ISIN", asset.isin) }}
+      {{ locked_field("exchange", "Place de cotation", asset.exchange or "Non coté") }}
+      {# Its name is the parameter of the FX rate request; the server ignores it on submit. #}
+      <div class="field">
+        <label for="currency">Devise de cotation</label>
+        <input id="currency" name="currency" type="text" value="{{ quoted_currency }}" readonly>
+        {% if quoted_currency != asset.currency %}
+        <p class="hint">Cotation en centièmes : saisissez quand même le prix unitaire et les frais dans l'unité principale{% if quoted_currency == "GBX" %} (en livres){% endif %}.</p>
+        {% endif %}
+      </div>
+      {{ locked_field("envelope", "Compte", envelope.name) }}
+    </div>
+  </section>
+
+  <section class="card form-section" aria-labelledby="sale-section-title">
+    <header class="card-header">
+      <h2 id="sale-section-title" class="card-title">Vente</h2>
+      <p class="card-note">Les achats les plus anciens sont vendus en premier (FIFO), quelle que soit leur origine.</p>
+    </header>
+
+    <div class="form-grid">
+      {{ date_field(errors, "Date de vente", today_iso) }}
+
+      <div class="field">
+        <label for="quantity">Quantité</label>
+        <input id="quantity" name="quantity" type="text" inputmode="decimal" autocomplete="off"
+               placeholder="ex. 10 ou 0,25" x-model="quantity" {{ describedby(errors, "quantity", hint=true) }}>
+        {{ field_error(errors, "quantity") }}
+        <p class="hint" id="quantity-hint" aria-live="polite">
+          <span x-show="openQuantity" x-cloak>Position ouverte : <strong x-text="openQuantity?.label"></strong></span>
+          <button type="button" class="link-btn" x-show="openQuantity && openQuantity.quantity !== '0'" x-cloak
+                  @click="quantity = openQuantity.quantity">Tout vendre</button>
+        </p>
+      </div>
+
+      <div class="field">
+        <label for="unit_price">Prix unitaire <span class="label-note" x-text="'en ' + priceCurrency"></span></label>
+        <input id="unit_price" name="unit_price" type="text" inputmode="decimal" autocomplete="off"
+               placeholder="ex. 95,40" x-model="unitPrice" {{ describedby(errors, "unit_price") }}>
+        {{ field_error(errors, "unit_price") }}
+      </div>
+
+      {{ fees_field(errors) }}
+
+      {% if fx_currency %}
+      <div id="fx-slot" class="fx-slot"
+           hx-get="/fragments/fx-rate?sale=true" hx-trigger="{% if not fx_value and not errors %}load, {% endif %}fx-refresh delay:200ms"
+           hx-include="#currency, #trade_date" hx-target="this" hx-swap="innerHTML" hx-indicator="this">
+        {% include "partials/fx_field.html" %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ "Enregistrer les modifications" if sale else "Enregistrer la vente" }}</button>
+    <a class="btn" href="/">Annuler</a>
+  </div>
+</form>
+{% endblock %}

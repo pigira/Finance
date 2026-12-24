@@ -15,23 +15,24 @@ from app.models import Asset, Transaction
 from app.providers.base import (
     FxProvider,
     PriceProvider,
-    is_iso_currency,
-    parse_currency_input,
     quoted_currency_code,
 )
 from app.schemas import LotForm, french_errors
 from app.services import envelopes, lots, pricing
 from app.services.errors import FormError
-from app.services.portfolio import build_portfolio
 from app.timeutil import local_today
 from app.web import (
-    current_origin_filter,
+    fee_schedule,
+    fx_field_context,
     get_fx_provider,
     get_price_provider,
     get_settings,
     page_context,
     read_form,
     render,
+    render_dashboard,
+    trade_form_state,
+    trade_values,
 )
 
 router = APIRouter()
@@ -122,12 +123,15 @@ def delete_lot(
     request: Request,
     lot_id: int,
     session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
     """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
-    lots.delete_lot(session, _get_lot_or_404(session, lot_id))
-    view = build_portfolio(session, settings, origin=current_origin_filter(request))
-    return render(request, "partials/portfolio_content.html", {"view": view})
+    lot = _get_lot_or_404(session, lot_id)
+    flash_error = None
+    try:
+        lots.delete_lot(session, lot)
+    except FormError as exc:
+        flash_error = exc.message
+    return render_dashboard(request, session, flash_error)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -141,7 +145,7 @@ def _validate(data: dict[str, str], settings: Settings) -> LotForm:
 
 def _get_lot_or_404(session: Session, lot_id: int) -> Transaction:
     lot = session.get(Transaction, lot_id)
-    if lot is None:
+    if lot is None or not lot.is_lot:
         raise HTTPException(status_code=404, detail="Achat introuvable")
     return lot
 
@@ -173,37 +177,10 @@ def _lot_values(lot: Transaction) -> dict[str, str]:
     """Form values of an existing lot (edit mode)."""
     return {
         **_asset_values(lot.asset),
-        "trade_date": format_date(lot.trade_date),
-        "quantity": format_input_number(lot.quantity),
-        "unit_price": format_input_number(lot.unit_price),
+        **trade_values(lot),
         "origin": lot.origin,
         "market_price": format_input_number(lot.market_price),
-        "fees": format_input_number(lot.fees),
-        "fx_rate": format_input_number(lot.fx_rate),
-        "fx_source": lot.fx_source or "",
         "envelope_id": str(lot.envelope_id),
-    }
-
-
-def _fx_field_context(values: dict[str, str]) -> dict[str, Any]:
-    """What partials/fx_field.html needs when it is rendered with the page."""
-    iso_currency, _scale = parse_currency_input(values.get("currency", EUR))
-    if not is_iso_currency(iso_currency) or iso_currency == EUR:
-        return {"fx_currency": None}
-
-    source = values.get("fx_source") or "manual"
-    if source == "manual":
-        message = "Indiquez le taux appliqué par votre courtier."
-    else:
-        message = (
-            "Taux de référence du jour d'achat. "
-            "Modifiable : indiquez le taux réel de votre courtier."
-        )
-    return {
-        "fx_currency": iso_currency,
-        "fx_value": values.get("fx_rate", ""),
-        "fx_source": source,
-        "fx_message": message,
     }
 
 
@@ -219,6 +196,7 @@ def _render_form(
     envelope_list = envelopes.all_envelopes(session)
     # Initial state of the Alpine component that drives the form (see app.js).
     form_state: dict[str, Any] = {
+        **trade_form_state(values, is_new=lot is None),
         "isin": values.get("isin", ""),
         "name": values.get("name", ""),
         "assetType": values.get("asset_type", "etf"),
@@ -227,34 +205,16 @@ def _render_form(
         "currency": values.get("currency", EUR),
         "manualPrice": values.get("manual_price") == "on",
         "ongoingCharges": values.get("ongoing_charges_pct", ""),
-        "tradeDate": values.get("trade_date", ""),
-        "quantity": values.get("quantity", ""),
-        "unitPrice": values.get("unit_price", ""),
         "origin": values.get("origin", "standard"),
         "marketPrice": values.get("market_price", ""),
         "esppDiscount": values.get("espp_discount_pct", ""),
-        # Same rule as feesTyped below; an existing lot without one can get a suggestion.
+        # Unlike the fees, an existing lot without one can get a suggestion, and a new one
+        # left empty gets it again: an ESPP lot cannot do without.
         "marketPriceTyped": values.get("market_price", "") != ""
         and values.get("market_price_suggested") != "1",
-        "fees": values.get("fees", ""),
-        "fxRate": values.get("fx_rate", ""),
-        "fxSource": values.get("fx_source", ""),
-        "isEdit": lot is not None,
         "knownAssets": known_assets,
-        # Fees are suggested from the envelope's schedule on a new purchase, until typed.
         "envelopeId": values.get("envelope_id", ""),
-        "envelopeFees": {
-            str(envelope.id): {
-                "orderPct": envelope.order_fee_pct or 0,
-                "orderMinEur": envelope.order_fee_min_eur or 0,
-                "entryPct": envelope.entry_fee_pct or 0,
-            }
-            for envelope in envelope_list
-        },
-        # A fee shown again after a validation error was typed, unless the form says
-        # it was the suggestion (hidden field fees_suggested).
-        "feesTyped": lot is not None
-        or (values.get("fees", "") != "" and values.get("fees_suggested") != "1"),
+        "envelopeFees": {str(envelope.id): fee_schedule(envelope) for envelope in envelope_list},
     }
     context = page_context(
         request,
@@ -267,6 +227,6 @@ def _render_form(
         envelopes=envelope_list,
         form_state=form_state,
         today_iso=local_today(request.app.state.settings.display_timezone).isoformat(),
-        **_fx_field_context(values),
+        **fx_field_context(values),
     )
     return render(request, "lot_form.html", context, status_code=422 if errors else 200)

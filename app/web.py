@@ -10,10 +10,18 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app import APP_NAME, formatting
+from app.calc import EUR
 from app.config import Settings
-from app.providers.base import FxProvider, PriceProvider
+from app.formatting import format_date, format_input_number
+from app.models import Envelope, Transaction
+from app.providers.base import (
+    FxProvider,
+    PriceProvider,
+    is_iso_currency,
+    parse_currency_input,
+)
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
-from app.services.portfolio import ORIGIN_LABELS, last_refresh_at
+from app.services.portfolio import ORIGIN_LABELS, build_portfolio, last_refresh_at
 from app.timeutil import utc_now
 
 APP_DIR = Path(__file__).parent
@@ -72,6 +80,88 @@ def page_context(
         "active_page": active_page,
         "last_refresh_at": last_refresh_at(session, settings.display_timezone),
         **extra,
+    }
+
+
+def render_dashboard(
+    request: Request, session: Session, flash_error: str | None = None
+) -> HTMLResponse:
+    """The dashboard alone, for the HTMX requests that change something in it."""
+    settings: Settings = request.app.state.settings
+    view = build_portfolio(session, settings, origin=current_origin_filter(request))
+    context = {"view": view, "flash_error": flash_error}
+    return render(request, "partials/portfolio_content.html", context)
+
+
+# ---- what the purchase form and the Sale form share ----------------------------
+# (as `tradeForm` in app.js and the field macros in macros.html)
+
+
+def trade_values(transaction: Transaction) -> dict[str, str]:
+    """Form values of an existing Lot or Sale (edit mode)."""
+    return {
+        "trade_date": format_date(transaction.trade_date),
+        "quantity": format_input_number(transaction.quantity),
+        "unit_price": format_input_number(transaction.unit_price),
+        "fees": format_input_number(transaction.fees),
+        "fx_rate": format_input_number(transaction.fx_rate),
+        "fx_source": transaction.fx_source or "",
+    }
+
+
+def trade_form_state(values: dict[str, str], *, is_new: bool) -> dict[str, Any]:
+    """The part of the Alpine state that `tradeForm` reads."""
+    return {
+        "tradeDate": values.get("trade_date", ""),
+        "quantity": values.get("quantity", ""),
+        "unitPrice": values.get("unit_price", ""),
+        "fees": values.get("fees", ""),
+        "fxRate": values.get("fx_rate", ""),
+        "fxSource": values.get("fx_source", ""),
+        # Fees are suggested on a new Lot or Sale, until typed. After a validation error
+        # the form says so itself (hidden field fees_typed): empty fees may have been
+        # cleared by the user, or still wait for a suggestion.
+        "feesTyped": not is_new or values.get("fees_typed") == "1",
+    }
+
+
+def fee_schedule(envelope: Envelope, *, sale: bool = False) -> dict[str, float]:
+    """What `tradeForm` suggests the fees from. The entry fee is for purchases only."""
+    return {
+        "orderPct": envelope.order_fee_pct or 0,
+        "orderMinEur": envelope.order_fee_min_eur or 0,
+        "entryPct": 0 if sale else envelope.entry_fee_pct or 0,
+    }
+
+
+def fx_wording(sale: bool) -> dict[str, str]:
+    """How the FX rate field names the trade: "Taux à la vente", "jour de vente"..."""
+    if sale:
+        return {"fx_at_trade": "à la vente", "fx_of_trade": "de vente"}
+    return {"fx_at_trade": "à l'achat", "fx_of_trade": "d'achat"}
+
+
+def fx_field_context(values: dict[str, str], sale: bool = False) -> dict[str, Any]:
+    """What partials/fx_field.html needs when it is rendered with a form."""
+    iso_currency, _scale = parse_currency_input(values.get("currency", EUR))
+    if not is_iso_currency(iso_currency) or iso_currency == EUR:
+        return {"fx_currency": None}
+
+    wording = fx_wording(sale)
+    source = values.get("fx_source") or "manual"
+    if source == "manual":
+        message = "Indiquez le taux appliqué par votre courtier."
+    else:
+        message = (
+            f"Taux de référence du jour {wording['fx_of_trade']}. "
+            "Modifiable : indiquez le taux réel de votre courtier."
+        )
+    return {
+        "fx_currency": iso_currency,
+        "fx_value": values.get("fx_rate", ""),
+        "fx_source": source,
+        "fx_message": message,
+        **wording,
     }
 
 

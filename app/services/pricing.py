@@ -23,6 +23,7 @@ from app.calc import EUR
 from app.config import Settings
 from app.models import Asset, FxRate, PriceHistory, Transaction
 from app.providers.base import FxProvider, PriceProvider, ProviderError, Quote
+from app.services import history
 from app.services.fx import (
     fetch_rate_with_lookback,
     is_fresh,
@@ -65,14 +66,15 @@ class RefreshReport:
 
 
 def held_assets(session: Session) -> list[Asset]:
-    """Assets with at least one lot (an asset whose lots were all deleted is hidden)."""
+    """Assets with an open Position in at least one Envelope (an asset whose lots were all
+    sold or deleted is hidden)."""
     statement = (
         select(Asset)
         .where(Asset.transactions.any())
         .options(selectinload(Asset.transactions).selectinload(Transaction.envelope))
         .order_by(Asset.id)
     )
-    return list(session.scalars(statement))
+    return [asset for asset in session.scalars(statement) if history.open_lots(asset)]
 
 
 def latest_prices(session: Session) -> dict[int, PriceHistory]:

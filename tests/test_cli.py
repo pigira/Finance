@@ -28,8 +28,8 @@ def test_seed_demo_then_refresh(cli_database: None, capsys: pytest.CaptureFixtur
 
     settings = get_settings()
     with make_session_factory(make_engine(settings.database_url))() as session:
-        assert session.scalar(select(func.count()).select_from(Asset)) == 4
-        assert session.scalar(select(func.count()).select_from(Transaction)) == 5
+        assert session.scalar(select(func.count()).select_from(Asset)) == 6
+        assert session.scalar(select(func.count()).select_from(Transaction)) == 10
 
         view = build_portfolio(session, settings)
         by_type = {position.asset.asset_type for position in view.consolidated_positions}
@@ -48,7 +48,30 @@ def test_seed_demo_then_refresh(cli_database: None, capsys: pytest.CaptureFixtur
     assert "nothing was changed" in capsys.readouterr().out
 
     assert refresh.main() == 0
-    assert "prices: 3 updated, 0 failed" in capsys.readouterr().out
+    # Four of the five listed assets: the Closed position is left out.
+    assert "prices: 4 updated, 0 failed" in capsys.readouterr().out
+
+
+def test_demo_shows_a_partial_sale_and_a_foreign_closed_position(cli_database: None) -> None:
+    assert seed_demo.main() == 0
+
+    settings = get_settings()
+    with make_session_factory(make_engine(settings.database_url))() as session:
+        view = build_portfolio(session, settings)
+        closed, partial = sorted(view.sales, key=lambda sale: sale.transaction.trade_date)
+
+        # In USD, everything sold: 1 611 / 1.0583 received, 1 383 / 1.0945 paid.
+        assert (closed.transaction.asset.ticker, closed.is_foreign) == ("VWRA.L", True)
+        assert closed.result.pl_eur == pytest.approx(258.66, abs=0.01)
+        assert closed.result.fx_effect_eur != 0
+
+        # 10 of 14 sold, over two purchases: 1 207.50 received, 790 + 225.47 paid.
+        assert partial.transaction.asset.ticker == "VWCE.DE"
+        assert partial.result.pl_eur == pytest.approx(192.03, abs=0.01)
+
+        held = {row.asset.ticker: row.result.quantity for row in view.consolidated_positions}
+        assert "VWRA.L" not in held
+        assert held["VWCE.DE"] == pytest.approx(4)
 
 
 def test_demo_fund_isin_is_valid() -> None:

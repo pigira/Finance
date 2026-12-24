@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -37,7 +38,7 @@ class SchemaVersion(Base):
 
 
 class Envelope(Base):
-    """A named tax wrapper ("compte": PEA, CTO...) opened at one broker. Holds lots."""
+    """A named tax wrapper ("compte": PEA, CTO...) opened at one broker. Holds Lots and Sales."""
 
     __tablename__ = "envelopes"
     __table_args__ = (
@@ -113,7 +114,8 @@ class Asset(Base):
 
 
 class Transaction(Base):
-    """One acquisition ("lot"). The 'sell' type exists in the schema but not in v1."""
+    """One acquisition ("lot", type 'buy') or one Sale (type 'sell', quantity positive).
+    Which Lots a Sale consumes is derived, never stored (docs/adr/0001)."""
 
     __tablename__ = "transactions"
     __table_args__ = (
@@ -133,7 +135,7 @@ class Transaction(Base):
     quantity: Mapped[float] = mapped_column(Float)
     unit_price: Mapped[float] = mapped_column(Float)  # asset currency
     fees: Mapped[float] = mapped_column(Float, default=0.0)  # asset currency
-    # Asset-currency units per 1 EUR at purchase. NULL for EUR assets.
+    # Asset-currency units per 1 EUR on trade_date. NULL for EUR assets.
     fx_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Where fx_rate came from: provider label ('ecb', ...) or 'manual'.
     fx_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -145,6 +147,15 @@ class Transaction(Base):
 
     asset: Mapped[Asset] = relationship(back_populates="transactions")
     envelope: Mapped[Envelope] = relationship(back_populates="transactions")
+
+    # Hybrids: they also work in a query, as in select(...).where(Transaction.is_lot).
+    @hybrid_property
+    def is_lot(self) -> bool:
+        return self.type == "buy"
+
+    @hybrid_property
+    def is_sale(self) -> bool:
+        return self.type == "sell"
 
 
 class PriceHistory(Base):

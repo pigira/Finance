@@ -47,7 +47,7 @@
 <span class="when-pct">{{ delta(ratio | pct(signed=true), ratio | pct_trend) }}</span>
 {%- endmacro %}
 
-{# P/L cell of a row. `result` is a calc.LotResult or a calc.AssetResult.
+{# P/L cell of a row. `result` is a calc.LotResult, AssetResult or SaleResult.
    Foreign-currency rows also carry the three-way split shown by "Effet de change". #}
 {% macro pl_cell(result, is_foreign) -%}
 {% if is_foreign %}
@@ -62,7 +62,44 @@
 {% endif %}
 {%- endmacro %}
 
+{# Links a form field to its hint and its error message. #}
+{% macro describedby(errors, name, hint=false) -%}
+{% if hint or errors.get(name) %}aria-describedby="{% if hint %}{{ name }}-hint{% endif %}{% if errors.get(name) %} {{ name }}-error{% endif %}"{% endif %}
+{% if errors.get(name) %} aria-invalid="true"{% endif %}
+{%- endmacro %}
+
 {# Error message under a form field. #}
 {% macro field_error(errors, name) -%}
 {% if errors.get(name) %}<p class="field-error" id="{{ name }}-error">{{ icon("alert") }}{{ errors[name] }}</p>{% endif %}
+{%- endmacro %}
+
+{# Fields shared by the purchase form and the Sale form (both built on tradeForm in app.js). #}
+{% macro date_field(errors, label, today_iso) -%}
+<div class="field">
+  <label for="trade_date">{{ label }}</label>
+  <div class="input-row date-row">
+    {# A text field, not <input type="date">: the latter follows the browser
+       language and would show mm/dd/yyyy in an English browser. #}
+    <input id="trade_date" name="trade_date" type="text" inputmode="numeric" maxlength="10"
+           autocomplete="off" placeholder="jj/mm/aaaa" x-model="tradeDate"
+           @input="tradeDate = maskDate(tradeDate)" {{ describedby(errors, "trade_date") }}>
+    <button type="button" class="btn btn-icon" title="Choisir dans un calendrier"
+            aria-label="Choisir la {{ label | lower }} dans un calendrier" @click="openCalendar()">{{ icon("calendar") }}</button>
+    <input type="date" class="native-date" x-ref="calendar" tabindex="-1" aria-hidden="true"
+           max="{{ today_iso }}" @change="tradeDate = isoToFrenchDate($event.target.value)">
+  </div>
+  {{ field_error(errors, "trade_date") }}
+</div>
+{%- endmacro %}
+
+{% macro fees_field(errors) -%}
+<div class="field">
+  <label for="fees">Frais <span class="label-note" x-text="'en ' + priceCurrency + ', facultatif'"></span>
+    <span class="label-note" x-show="feesSuggested" x-cloak>· calculés d'après le compte<span x-show="feesMinimumSkipped">, sans le minimum (taux de change manquant)</span></span></label>
+  <input id="fees" name="fees" type="text" inputmode="decimal" autocomplete="off"
+         placeholder="0" x-model="fees" @input="feesTyped = true; feesSuggested = false"
+         {{ describedby(errors, "fees") }}>
+  <input type="hidden" name="fees_typed" :value="feesTyped ? '1' : ''">
+  {{ field_error(errors, "fees") }}
+</div>
 {%- endmacro %}
