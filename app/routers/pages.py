@@ -1,4 +1,4 @@
-"""Full pages: portfolio dashboard, CSV export. Paramètres lives in settings.py."""
+"""Full pages: dashboard, page of an Asset, CSV export. Paramètres lives in settings.py."""
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
@@ -8,7 +8,7 @@ from app.config import Settings
 from app.db import get_session
 from app.services.export import envelopes_csv, transactions_csv
 from app.timeutil import local_today
-from app.web import get_settings, page_context, render, view_of
+from app.web import asset_content, get_settings, page_context, render, view_of
 
 router = APIRouter()
 
@@ -21,6 +21,19 @@ def portfolio_page(
     """The parameters say what is selected: see `dashboard_url`."""
     view = view_of(request, session, request.query_params)
     return render(request, "portfolio.html", page_context(request, session, "portfolio", view=view))
+
+
+@router.get("/assets/{asset_id}", response_class=HTMLResponse)
+def asset_page(
+    request: Request, asset_id: str, session: Session = Depends(get_session)
+) -> HTMLResponse:
+    """ "La fiche": everything about one Asset, even sold in full. `asset_id` is a text, so
+    that a malformed one gives the same 404 page as an unknown one."""
+    content = asset_content(request, session, asset_id)
+    if content is None:
+        context = page_context(request, session, "portfolio")
+        return render(request, "asset_missing.html", context, status_code=404)
+    return render(request, "asset.html", page_context(request, session, "portfolio", **content))
 
 
 @router.get("/export/transactions.csv")

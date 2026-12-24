@@ -81,7 +81,7 @@ def test_every_row_expands_even_with_a_single_lot(client: TestClient, demo_portf
     table = positions_table(home(client))
     rows = table.count('<tr class="position-row">')
     assert rows == 4
-    assert table.count('class="chevron"') == table.count('class="lots"') == rows
+    assert table.count('class="chevron"') == table.count('class="details-row"') == rows
     # Collapsed by default, with `hidden`: HTMX would undo x-show after a refresh.
     openings = re.findall(r'<tr class="details-row".*?>', table)
     assert len(openings) == rows
@@ -91,7 +91,7 @@ def test_every_row_expands_even_with_a_single_lot(client: TestClient, demo_portf
         assert f'id="{controlled}"' in table
 
 
-def test_the_expanded_area_holds_what_left_the_row(
+def test_the_expanded_area_is_a_summary_with_a_link_to_the_page(
     client: TestClient, demo_portfolio: None
 ) -> None:
     html = home(client)
@@ -102,15 +102,14 @@ def test_the_expanded_area_holds_what_left_the_row(
     assert f"500,00{NBSP}$" in facts["Dernier cours"] and "<time" in facts["Dernier cours"]
     assert f"0,00{NBSP}€" in facts["Coût annuel"]
     assert "Courtage à la vente" in facts["Coût de sortie"]
-    assert (facts["ISIN"], facts["Ticker"], facts["Devise"]) == ("US5949181045", "MSFT", "USD")
-    # The FX split, always there: both parts, in € and in %.
-    for part in ("Perf. devise locale", "Effet de change"):
-        assert "€" in facts[part] and "%" in facts[part]
-    assert "15/03/2024" in area and "02/06/2025" in area
+    assert len(facts) == 5
+    assert 'href="/assets/1"' in area
+    # Everything else is on that page: see test_asset_page.py.
+    for moved in ("ISIN", "Effet de change", "15/03/2024", "/edit", "hx-delete"):
+        assert moved not in area
 
     fund = details(position(html, "Fonds de pension"))
-    assert "Effet de change" not in fund and "Ticker" not in fund  # EUR, unlisted
-    assert "manuel" in fund
+    assert "manuel" in fund and 'hx-post="/assets/4/price"' in fund
 
 
 def test_the_discount_gain_is_given_in_the_asset_currency_too(
@@ -121,7 +120,7 @@ def test_the_discount_gain_is_given_in_the_asset_currency_too(
         settings,
         {**MSFT_LOT_A, "origin": "espp", "unit_price": "360", "market_price": "400"},
     )
-    facts = details(position(home(client), "Microsoft")).split('class="lots"')[0]
+    facts = home(client, "/assets/1").split('id="facts-title"')[1]
     # 10 x (400 - 360) = 400 USD, at 1.09 USD per EUR.
     assert f"+366,97{NBSP}€" in facts and f"+400,00{NBSP}$" in facts
 
@@ -178,9 +177,8 @@ def test_the_origin_filter_waits_in_a_menu_and_shows_when_active(
     label, choices = filter_control(filtered)
     assert label == "Filtrer : RSU"
     assert 'id="origin-filter-rsu" aria-pressed="true"' in choices
-    # A row reduced to one origin names it, and has no costs of its own.
+    # A row reduced to one origin has no costs of its own.
     area = details(position(filtered, "Microsoft")).split('class="filtered-total"')[0]
-    assert "<dt>Origine</dt><dd>RSU</dd>" in area
     assert area.count("non calculé par origine") == 2
 
 

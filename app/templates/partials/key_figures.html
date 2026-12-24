@@ -1,0 +1,79 @@
+{# The key figures of `view`: those of its selection, on the dashboard as on the page of an
+   Asset. #}
+{% from "macros.html" import icon, delta, pl, by_period, gain_label, period_gain %}
+{% from "portfolio_macros.html" import annual_cost_tip, exit_cost_text, exit_cost_tip, discount_note, realized_fx_note with context %}
+{% set totals = view.totals %}
+{% set selection = view.selection %}
+{% set performance = view.total_performance %}
+<section class="key-figures" aria-label="Indicateurs clés" x-data>
+  <div class="kpis kpis-main">
+    <article class="card kpi">
+      <h2 class="kpi-label">Valeur totale</h2>
+      <p class="kpi-value">{{ totals.value_eur | money }}</p>
+      <p class="kpi-sub">
+        {%- if view.selected_position %}Quantité : {{ view.selected_position.result.quantity | qty }}
+        {%- elif selection.asset %}Position soldée
+        {%- else %}{{ view.positions | length }} position{{ "s" if view.positions | length > 1 }}
+        {%- if selection.envelope %} · {{ view.share_of_portfolio | pct }} du portefeuille{% endif %}{% endif -%}
+      </p>
+    </article>
+    <article class="card kpi" id="period-gain">
+      <h2 class="kpi-label">{{ gain_label() }}</h2>
+      <p class="kpi-value">{{ period_gain(view.progress) }}</p>
+      <p class="kpi-sub">hors achats et ventes{% if view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
+    </article>
+    <article class="card kpi">
+      <h2 class="kpi-label">Gain total</h2>
+      <p class="kpi-value">{{ delta(performance.pl_eur | money(signed=true), performance.pl_eur | trend) }}</p>
+      <p class="kpi-sub">latent et réalisé, hors dividendes</p>
+    </article>
+  </div>
+  <button type="button" class="btn btn-quiet more-button" id="more-figures-button" aria-controls="more-figures"
+          @click="$store.ui.toggle('more-figures')"
+          :aria-expanded="$store.ui.isOpen('more-figures')" aria-expanded="false">Plus de chiffres{{ icon("chevron") }}</button>
+  {# `hidden`, not x-show: see the details of a position. #}
+  <div class="kpis kpis-more" id="more-figures" :hidden="!$store.ui.isOpen('more-figures')" hidden>
+    <article class="card kpi">
+      <h2 class="kpi-label">Investi</h2>
+      <p class="kpi-value">{{ totals.cost_eur | money }}</p>
+      <p class="kpi-sub">Positions ouvertes, frais d'achat inclus</p>
+    </article>
+    <article class="card kpi">
+      <h2 class="kpi-label">Plus-value latente</h2>
+      <p class="kpi-value">{{ pl(totals.pl_eur, totals.pl_pct) }}</p>
+      {% if totals.discount_gain_eur %}<p class="kpi-sub">{{ discount_note(totals) }}</p>{% endif %}
+    </article>
+    {% if view.sales %}
+    {% set realized = view.realized %}
+    <article class="card kpi">
+      <h2 class="kpi-label">Plus-value réalisée</h2>
+      <p class="kpi-value">{{ pl(realized.pl_eur, realized.pl_pct) }}</p>
+      <p class="kpi-sub">
+        {% set tip = "Calculée en FIFO, ce n'est pas la plus-value imposable" -%}
+        <span class="has-tip" tabindex="0" data-tip="{{ tip }}">méthode FIFO<span class="sr-only"> : {{ tip }}</span></span>
+        {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
+      </p>
+    </article>
+    <article class="card kpi">
+      <h2 class="kpi-label">Performance totale</h2>
+      <p class="kpi-value">{{ pl(performance.pl_eur, performance.pl_pct) }}</p>
+      <p class="kpi-sub">latente et réalisée, sur tous les achats, vendus compris</p>
+    </article>
+    {% endif %}
+    {% if view.has_foreign %}
+    <article class="card kpi">
+      <h2 class="kpi-label">Effet de change total</h2>
+      <p class="kpi-value">{{ pl(totals.fx_effect_eur, totals.fx_effect_pct) }}</p>
+      <p class="kpi-sub">inclus dans la plus-value latente</p>
+    </article>
+    {% endif %}
+    <article class="card kpi">
+      <h2 class="kpi-label">Coûts estimés</h2>
+      <p class="kpi-value"><span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(view.costs) }}">{{ view.costs.annual_cost_eur | money }} / an<span class="sr-only"> : {{ annual_cost_tip(view.costs) }}</span></span></p>
+      <p class="kpi-sub">
+        <span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(view.costs, view.envelopes_without_exit_tax) }}">sortie {{ exit_cost_text(view.costs) }}<span class="sr-only"> : {{ exit_cost_tip(view.costs, view.envelopes_without_exit_tax) }}</span></span>
+        · non déduits de la plus-value
+      </p>
+    </article>
+  </div>
+</section>

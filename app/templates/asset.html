@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ page.label }}{% endblock %}
+{% block heading %}Fiche{% endblock %}
+
+{% block content %}
+{% include "partials/auto_refresh.html" %}
+{% include "partials/asset_content.html" %}
+{% endblock %}

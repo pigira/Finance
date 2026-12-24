@@ -1,7 +1,6 @@
 """HTMX endpoints. Each one answers with an HTML fragment, never a full page."""
 
 from datetime import date
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -26,13 +25,13 @@ from app.services import backfill, pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import last_refresh_at
 from app.web import (
-    current_view,
+    current_content,
     fx_wording,
     get_fx_provider,
     get_price_provider,
     get_settings,
     render,
-    render_dashboard,
+    render_current_content,
 )
 
 router = APIRouter()
@@ -50,8 +49,8 @@ def refresh(
     fx_provider: FxProvider = Depends(get_fx_provider),
 ) -> HTMLResponse:
     """Refresh stale prices, then answer with the new "last refresh" label and,
-    when the request comes from the portfolio page, the portfolio itself
-    (as an out-of-band swap).
+    when the request comes from the dashboard or from the page of an Asset, that page
+    itself (as an out-of-band swap).
 
     `auto=1` is sent by the automatic refresh on page load: it does not retry
     tickers that have just failed. The "Actualiser" button does.
@@ -60,11 +59,9 @@ def refresh(
         backfill.retry_failed()  # the dashboard then asks for them: see load_history
     pricing.refresh_all(session, price_provider, fx_provider, settings, retry_failed=not auto)
 
-    # HTMX sends the address of the page the request comes from.
-    current_path = urlsplit(request.headers.get("HX-Current-URL", "/")).path
-    view = current_view(request, session) if current_path == "/" else None
+    content = current_content(request, session) or {"content_template": None}
     refreshed_at = last_refresh_at(session, settings.display_timezone)
-    context = {"last_refresh_at": refreshed_at, "view": view, "oob": True}
+    context = {"last_refresh_at": refreshed_at, "oob": True, **content}
     return render(request, "partials/refresh_response.html", context)
 
 
@@ -180,7 +177,7 @@ def set_manual_price(
     price: str = Form(""),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
-) -> HTMLResponse:
+) -> Response:
     """Inline edit of the current price of a manual-price asset."""
     asset = session.get(Asset, asset_id)
     if asset is None or not asset.manual_price:
@@ -196,4 +193,4 @@ def set_manual_price(
     else:
         pricing.set_manual_price(session, asset, value, settings)
 
-    return render_dashboard(request, session, flash_error)
+    return render_current_content(request, session, flash_error)

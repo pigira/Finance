@@ -376,5 +376,6 @@ def test_pages_count_purchases_and_show_what_is_left_of_a_lot(
     add_lot(session, settings, MSFT_LOT_B)
     sell(session, lot_a, {**MSFT_SALE, "quantity": "7"})
     assert "2 achats, 1 vente, 1 actif" in client.get("/settings").text
-    lots_table = client.get("/").text.split('class="lots"')[1]
-    assert '<td data-label="Quantité">3</td>' in lots_table
+    lots_table = client.get("/assets/1").text.split('id="lots-title"')[1]
+    assert '<td data-label="Quantité achetée">10</td>' in lots_table
+    assert '<td data-label="Restante">3</td>' in lots_table

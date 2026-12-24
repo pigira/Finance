@@ -1,4 +1,4 @@
-{# Answer to POST /refresh: the new top bar label, plus the portfolio itself as
-   an out-of-band swap when the request came from the portfolio page. #}
+{# Answer to POST /refresh: the new top bar label, plus the content of the page as an
+   out-of-band swap when the request came from the dashboard or the page of an Asset. #}
 {% include "partials/last_refresh.html" %}
-{% if view %}{% include "partials/portfolio_content.html" %}{% endif %}
+{% if content_template %}{% include content_template %}{% endif %}

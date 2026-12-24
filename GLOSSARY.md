@@ -56,6 +56,10 @@ _Avoid_: Total position, aggregate, holding
 A Position whose Lots are all fully sold. It leaves the dashboard but keeps its Lots and Sales, so its Realized P/L stays visible. An Asset leaves the dashboard only when all its Positions are closed.
 _Avoid_: Archived asset, deleted position
 
+**Asset page**:
+The page about one Asset, whatever the Envelope: its figures, its Positions, all its Lots and all its Sales. It lasts as long as the Asset has a transaction, even once every Position is closed. Called "Fiche" in the interface.
+_Avoid_: Detail page, product page
+
 **Realized P/L**:
 The gain or loss locked in by Sales, counting fees on both the purchase and the sale. The purchase fees of a partly sold Lot, and the fees of a Sale that spans several Lots, are shared in proportion to quantity. It follows FIFO, so it is a performance figure, not the taxable gain. Dividends are not included.
 _Avoid_: Realized gain, profit taken

@@ -12,6 +12,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   never exceed what was held on their date. The "Ventes" section lists them with
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
+- **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
+  "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
+  its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
+  Purchases and sales are edited and deleted there. It also exists for an asset sold in full.
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
@@ -31,12 +35,12 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
   average capital: buying more is never a gain.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
-  top, then one asset by clicking its row, which also expands its details and its
-  purchases. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app
-  starts at "Tous".
+  top, then one asset by clicking its row, which also expands a summary. A breadcrumb
+  ("Tous › PEA › Microsoft") goes back up. Opening the app starts at "Tous".
 - **Origin** of each purchase: standard, ESPP, RSU or DRIP, with a subtotal per
-  origin inside each asset and a filter ("Filtrer") that combines with the selection. The market price on the acquisition date
-  gives the discount gain of an ESPP, shown as a part of the P/L.
+  origin on the page of the asset and a filter ("Filtrer") that combines with the selection.
+  The market price on the acquisition date gives the discount gain of an ESPP, shown as a
+  part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.
@@ -145,7 +149,7 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 
 ### Past prices, for the curves
 
-- The dashboard, once displayed, fetches in the background the past closes and rates it
+- The dashboard or the page of an asset, once displayed, fetches in the background the past closes and rates it
   misses: one request per asset (from its first purchase to yesterday) and one per
   foreign currency. An earlier purchase, or days without the app, are filled the same way.
 - They are stored in the same two tables, marked `…-history` in `source`: daily for the last
@@ -335,9 +339,6 @@ This report describes the first version, before Envelopes, origins and sales.
 - The percentage of a period follows the average capital: after selling almost everything early
   in the period, or buying again late in it, that capital is small and the percentage very large.
 - No dividends: neither the unrealized nor the realized P/L includes income.
-- A purchase sold in full is not shown, even when its position is still open. To
-  correct one, delete the sales that consumed it, edit the purchase, then enter the
-  sales again.
 - "Rechercher la cotation" finds listings on other exchanges by name. They are
   flagged "même nom, ISIN à vérifier": Yahoo can return a different line of the
   same company (an ADR, for instance), so check the ticker before saving.

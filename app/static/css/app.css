@@ -3,7 +3,8 @@
    2. Base elements
    3. Layout: sidebar, top bar, content
    4. Components: cards, buttons, badges, menus, forms
-   5. Dashboard: Envelope bar, key figures, value chart, positions table, Ventes, allocation donut
+   5. Dashboard: Envelope bar, key figures, value chart, positions table, Ventes, allocation donut;
+      page of an Asset
    6. Responsive rules (tablet, then phone)                                  */
 
 /* ---------- 1. Design tokens ---------- */
@@ -809,6 +810,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   font-size: 0.75rem;
 }
 .price-form { display: flex; align-items: center; gap: 4px; }
+.price-form[hidden] { display: none; }
 .price-form input { width: 96px; min-height: 32px; padding: 4px 8px; }
 
 .actions { display: flex; justify-content: flex-end; gap: 2px; margin: -5px 0; }
@@ -819,7 +821,8 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .fx-breakdown dt { color: var(--muted); white-space: nowrap; }
 .fx-breakdown .pl { flex-wrap: nowrap; gap: 0 8px; }
 
-/* What a closed row leaves out: figures, then one line per purchase. */
+/* What a closed row leaves out: a summary. The figures are laid out like the "Détails" of the
+   page of an Asset. */
 .details-row[hidden] { display: none !important; } /* the mobile layout sets display on every row */
 .positions .details-row > td { padding: 0 0 18px 36px; text-align: left; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 14px 20px; margin-bottom: 14px; }
@@ -827,27 +830,30 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .facts dd { overflow-wrap: anywhere; }
 .facts .cell-note { white-space: normal; }
 
-.lots {
-  width: 100%;
-  border-collapse: collapse;
-  border-radius: var(--radius-small);
-  background: var(--surface-raised);
-  font-size: 0.8125rem;
-}
-.lots th { padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.lots td { padding: 9px 12px; border-top: 1px solid var(--border); vertical-align: middle; }
+.lots { font-size: 0.8125rem; }
+.lots th { padding: 8px; }
+.lots td { padding: 9px 8px; border-top: 1px solid var(--border); }
 .lots tbody tr:first-child td { border-top: 0; }
 .lots td.col-pl .pl { justify-content: flex-end; }
-.positions .lots th:first-child, .positions .lots td:first-child { padding-left: 14px; }
-.positions .lots th:last-child, .positions .lots td:last-child { padding-right: 10px; }
-.lots .col-pl { vertical-align: top; }
 .lots .actions { margin: -4px 0; }
 /* Lots of several origins: each origin has a header row and a subtotal row. */
-.positions .lots .origin-head th { padding-top: 14px; text-align: left; font-weight: 650; color: var(--text); }
-.positions .lots .origin-total th { border-bottom: 0; color: var(--text-2); font-size: 0.8125rem; text-align: left; vertical-align: top; }
+.lots .origin-head th { padding-top: 14px; text-align: left; font-weight: 650; color: var(--text); }
+.lots .origin-total th { border-bottom: 0; color: var(--text-2); font-size: 0.8125rem; text-align: left; vertical-align: top; }
 .lots .origin-total th, .lots .origin-total td { border-top: 1px solid var(--border-strong); font-weight: 650; }
 .lots .origin-total td { vertical-align: top; }
 .lot-envelope { display: block; color: var(--muted); font-size: 0.6875rem; }
+
+.asset-link { margin-bottom: 14px; }
+a.asset-name { color: inherit; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+a.asset-name:hover { color: var(--link); }
+
+/* Page of an Asset */
+.asset-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.by-envelope .envelope-name .badge { margin-left: 6px; }
+.by-envelope .col-costs .cell-note { white-space: normal; }
+.by-envelope .col-pl .pl { justify-content: flex-end; }
+.positions td.col-actions { white-space: nowrap; }
+.by-envelope .col-actions .btn { margin: -8px 0; }
 
 /* Empty state */
 .empty-state {
@@ -864,9 +870,9 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
 /* ---------- 6. Responsive ---------- */
 
-/* Below a certain width, a Lot and a Sale have too many columns. Each becomes a grid of
-   labelled values: a small card for a Lot, a plain block for a Sale. The Lots switch
-   first: they are indented in the expanded row, with one more column. */
+/* Below a certain width, a Lot, a Sale and a Position by Envelope have too many columns. Each
+   becomes a grid of labelled values: a small card for a Lot, a plain block for the others.
+   The Lots switch first: they have the most columns. */
 @media (max-width: 1400px) {
   .lots, .lots tbody, .lots td { display: block; }
   .lots thead {
@@ -880,7 +886,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
     gap: 10px 16px;
   }
-  .positions .lots td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  .lots td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
   .lots td[data-label]::before {
     content: attr(data-label);
     display: block;
@@ -893,29 +899,28 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .lots .col-pl .pl, .lots .fx-breakdown > div { justify-content: flex-start; }
   .lots .actions { margin: 0; justify-content: flex-start; }
 
-  .lots { background: none; }
   .lots tbody tr { margin-top: 10px; padding: 12px; border-radius: var(--radius-small); background: var(--surface-raised); }
   .lots tbody tr.origin-head { display: block; padding: 0; background: none; }
-  .positions .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
-  .positions .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
+  .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
+  .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
   .lots .origin-total .subtotal-empty, .lots .origin-total .col-actions { display: none; }
 }
 
 @media (max-width: 1240px) {
-  .sales, .sales tbody, .sales td, .sales th { display: block; }
-  .sales thead {
+  .sales, .by-envelope, :is(.sales, .by-envelope) :is(tbody, td, th) { display: block; }
+  :is(.sales, .by-envelope) thead {
     position: absolute;
     width: 1px; height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .sales .position-row {
+  :is(.sales, .by-envelope) .position-row {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
     gap: 10px 16px;
   }
-  .sales .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
-  .sales td[data-label]::before {
+  :is(.sales, .by-envelope) .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  :is(.sales, .by-envelope) td[data-label]::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
@@ -923,13 +928,17 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     font-size: 0.6875rem;
     font-weight: 600;
   }
-  .sales .position-row > .col-pl { grid-column: span 2; }
-  .sales .fx-breakdown > div { justify-content: flex-start; }
-  .sales .actions { margin: 0; justify-content: flex-start; }
+  :is(.sales, .by-envelope) .position-row > .col-pl { grid-column: span 2; }
+  .by-envelope .position-row > .col-gain { grid-column: span 2; }
+  .positions.by-envelope .col-gain .pl { justify-content: flex-start; }
+  .by-envelope .col-actions .btn { margin: 0; }
+  .by-envelope .col-gain .cell-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
+  :is(.sales, .by-envelope) :is(.pl, .fx-breakdown > div) { justify-content: flex-start; }
+  :is(.sales, .by-envelope) .actions { margin: 0; justify-content: flex-start; }
 
-  .sales .position { padding: 14px 0; }
-  .sales .position + .position { border-top: 1px solid var(--border); }
-  .sales .position-row > .col-asset { grid-column: 1 / -1; order: -1; }  /* before the date */
+  :is(.sales, .by-envelope) .position { padding: 14px 0; }
+  :is(.sales, .by-envelope) .position + .position { border-top: 1px solid var(--border); }
+  :is(.sales, .by-envelope) .position-row > :is(.col-asset, .envelope-name) { grid-column: 1 / -1; order: -1; }  /* before the date */
 }
 
 /* Narrow content: the legend moves under the donut. */
@@ -1036,9 +1045,10 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .position-row:has(> .col-menu) > .col-asset { grid-column: 1 / 3; }
   .position-row > .col-menu { grid-area: 1 / 3; width: auto; }
   .position-row:has(> .col-menu) > .col-pl { grid-column: 2 / -1; }
-  .sales .position-row > .col-pl, .sales .position-row > .col-actions { grid-column: 1 / -1; }
-  .sales .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sales .position { padding: 14px; }
+  :is(.sales, .by-envelope) .position-row > :is(.col-pl, .col-actions) { grid-column: 1 / -1; }
+  :is(.sales, .by-envelope) .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.sales, .by-envelope) .position { padding: 14px; }
+  .by-envelope .position-row > .col-gain { grid-column: auto; }
   .actions { justify-content: flex-start; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   .details-row { margin-top: 14px; }
@@ -1052,7 +1062,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .positions .subtotal-row th { display: block; grid-column: 1 / -1; }
   .subtotal-row .col-menu { display: none !important; }
   .lots tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .positions .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
+  .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
 }
 
 /* ---- Paramètres > Comptes ---- */

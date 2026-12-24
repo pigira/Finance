@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -23,14 +23,16 @@ from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
     fee_schedule,
+    from_asset,
     fx_field_context,
     get_fx_provider,
     get_price_provider,
     get_settings,
     page_context,
     read_form,
+    redirect_after_save,
     render,
-    render_dashboard,
+    render_current_content,
     trade_form_state,
     trade_values,
 )
@@ -80,7 +82,7 @@ def create_lot(
     fx_provider: FxProvider = Depends(get_fx_provider),
 ):
     try:
-        lots.create_lot(session, _validate(data, settings), settings)
+        lot = lots.create_lot(session, _validate(data, settings), settings)
     except ValidationError as exc:
         return _render_form(request, session, values=data, errors=french_errors(exc))
     except FormError as exc:
@@ -90,7 +92,7 @@ def create_lot(
     # Fetch the price (and FX rate) of a newly added asset right away. Assets
     # refreshed recently are skipped, and a provider failure is not an error here.
     pricing.refresh_all(session, price_provider, fx_provider, settings)
-    return RedirectResponse("/", status_code=303)
+    return redirect_after_save(request, lot.asset)
 
 
 @router.post("/lots/{lot_id}", response_class=HTMLResponse)
@@ -115,7 +117,7 @@ def update_lot(
         return _render_form(request, session, values=data, errors={exc.field: exc.message}, lot=lot)
 
     pricing.refresh_all(session, price_provider, fx_provider, settings)
-    return RedirectResponse("/", status_code=303)
+    return redirect_after_save(request, lot.asset)
 
 
 @router.delete("/lots/{lot_id}", response_class=HTMLResponse)
@@ -123,15 +125,15 @@ def delete_lot(
     request: Request,
     lot_id: int,
     session: Session = Depends(get_session),
-) -> HTMLResponse:
-    """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
+) -> Response:
+    """HTMX: delete the lot and answer with the page it was asked from."""
     lot = _get_lot_or_404(session, lot_id)
     flash_error = None
     try:
         lots.delete_lot(session, lot)
     except FormError as exc:
         flash_error = exc.message
-    return render_dashboard(request, session, flash_error)
+    return render_current_content(request, session, flash_error)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -222,6 +224,7 @@ def _render_form(
         "portfolio" if lot else "add",  # which sidebar entry is highlighted
         values=values,
         errors=errors or {},
+        from_asset=from_asset(request),
         lot=lot,
         known_assets=known_assets,
         envelopes=envelope_list,

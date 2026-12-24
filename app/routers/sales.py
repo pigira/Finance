@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -18,12 +18,14 @@ from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
     fee_schedule,
+    from_asset,
     fx_field_context,
     get_settings,
     page_context,
     read_form,
+    redirect_after_save,
     render,
-    render_dashboard,
+    render_current_content,
     trade_form_state,
     trade_values,
 )
@@ -74,7 +76,7 @@ def create_sale(
         sales.create_sale(session, asset, envelope, _validate(data, settings))
     except (ValidationError, FormError) as exc:
         return _render_form(request, session, asset, envelope, values=data, errors=_messages(exc))
-    return RedirectResponse("/", status_code=303)
+    return redirect_after_save(request, asset)
 
 
 @router.post("/sales/{sale_id}", response_class=HTMLResponse)
@@ -98,21 +100,21 @@ def update_sale(
             errors=_messages(exc),
             sale=sale,
         )
-    return RedirectResponse("/", status_code=303)
+    return redirect_after_save(request, sale.asset)
 
 
 @router.delete("/sales/{sale_id}", response_class=HTMLResponse)
 def delete_sale(
     request: Request, sale_id: int, session: Session = Depends(get_session)
-) -> HTMLResponse:
-    """HTMX: delete the Sale and answer with the refreshed portfolio fragment."""
+) -> Response:
+    """HTMX: delete the Sale and answer with the page it was asked from."""
     sale = _get_sale_or_404(session, sale_id)
     flash_error = None
     try:
         sales.delete_sale(session, sale)
     except FormError as exc:
         flash_error = exc.message
-    return render_dashboard(request, session, flash_error)
+    return render_current_content(request, session, flash_error)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -177,6 +179,7 @@ def _render_form(
         session,
         "portfolio",
         errors=errors or {},
+        from_asset=from_asset(request),
         sale=sale,
         asset=asset,
         envelope=envelope,
