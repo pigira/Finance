@@ -28,6 +28,8 @@ ORIGIN_LABELS = {"standard": "Standard", "espp": "ESPP", "rsu": "RSU", "drip": "
 # distinguishable, including for colour-blind readers (see DECISIONS.md).
 MAX_NAMED_SLICES = 6
 OTHER_SLICE_COLOR = 0  # colour slot of the neutral "Autres" slice
+# "Détailler" shows one curve less: they cross and stack, which a donut does not.
+MAX_NAMED_PARTS = 5
 
 
 @dataclass(frozen=True)
@@ -321,7 +323,10 @@ def build_portfolio(
         total_performance=calc.compute_total_performance(totals, realized),
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),
-        curve=histories.curve(**selected),
+        curve=histories.curve(
+            **selected,
+            parts=[] if asset else _build_parts(envelope, level_positions, level_sales, bar),
+        ),
         progress=histories.progress(**selected),
         exit_tax_ignores_sales=bool(level_sales),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
@@ -596,6 +601,38 @@ def _build_allocations(positions: list[PositionView]) -> dict[str, list[Allocati
         "type": _slices_by_type(positions, total),
         "currency": _slices_by_currency(positions, total),
     }
+
+
+def _build_parts(
+    envelope: Envelope | None,
+    positions: list[PositionView],
+    sales: list[SaleView],
+    bar: list[EnvelopeValue],
+) -> list[curves.Part]:
+    """What "Détailler" splits the curve into: the portfolio by Envelope, an Envelope by
+    Asset. The largest ones have the colours of "Par actif"; what is worth nothing any more
+    is always in "Autres". Empty when there is nothing to tell apart."""
+    held: list[tuple[str, tuple[int | None, int | None]]]
+    sold: list[tuple[int | None, int | None]]
+    if envelope is None:
+        held_ids = {e.id for position in positions for e in position.envelopes}
+        held = [(e.envelope.name, (e.envelope.id, None)) for e in bar if e.envelope.id in held_ids]
+        sold = [(e.envelope.id, None) for e in bar if e.envelope.id not in held_ids]
+    else:
+        held = [(p.label, (envelope.id, p.asset.id)) for p in positions]
+        held_ids = {position.asset.id for position in positions}
+        sold_ids = {sale.transaction.asset_id for sale in sales} - held_ids
+        sold = [(envelope.id, asset_id) for asset_id in sorted(sold_ids)]
+
+    parts = [
+        curves.Part(label, slot, [member])
+        for slot, (label, member) in enumerate(held[:MAX_NAMED_PARTS], start=1)
+    ]
+    others = [member for _label, member in held[MAX_NAMED_PARTS:]] + sold
+    if others:
+        label = f"Autres ({len(others)})"
+        parts.append(curves.Part(label, OTHER_SLICE_COLOR, others, sold_count=len(sold)))
+    return parts if len(parts) > 1 else []
 
 
 def _slices_by_asset(positions: list[PositionView], total: float) -> list[AllocationSlice]:

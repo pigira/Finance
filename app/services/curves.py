@@ -52,11 +52,34 @@ class Period:
 
 
 @dataclass(frozen=True)
+class Part:
+    """What one curve of "Détailler" is about: an Envelope, an Asset, or several ("Autres")."""
+
+    label: str
+    color_slot: int  # as in the allocation
+    members: list[tuple[int | None, int | None]]  # (envelope_id, asset_id), as for `curve`
+    sold_count: int = 0  # how many of the members have no open Position left
+
+
+@dataclass(frozen=True)
+class PartCurve:
+    label: str
+    color_slot: int
+    sold_count: int
+    first: date  # its first purchase
+    points: list[calc.HistoryPoint]  # on the same days as the whole selection
+    # By code of Period, for each of its points: the Period performance of these members as
+    # one group. 0 the day before the first purchase, None before that.
+    performances: dict[str, list[float | None]]
+
+
+@dataclass(frozen=True)
 class CurveView:
     points: list[calc.HistoryPoint]  # from the first purchase to today
     periods: list[Period]
     # By code of Period: what was gained from its start to each of its points.
     gains: dict[str, list[calc.PeriodGain]]
+    parts: list[PartCurve]  # one level down; at every point they add up to the selection
     # Up to this day, some price or rate is an estimate: no quote is known. None: never.
     estimated_until: date | None
     is_loading: bool  # some past price or rate is being fetched
@@ -83,6 +106,22 @@ class CurveView:
                 code: [[round(gain.gain_eur, 4), gain.performance] for gain in gains]
                 for code, gains in self.gains.items()
             },
+            "parts": [
+                {
+                    "label": part.label,
+                    "color": part.color_slot,
+                    "first": part.first.isoformat(),
+                    "points": [
+                        [round(point.value_eur, 4), round(point.contributions_eur, 4)]
+                        for point in part.points
+                    ],
+                    "performances": {
+                        code: [None if ratio is None else round(ratio, 6) for ratio in ratios]
+                        for code, ratios in part.performances.items()
+                    },
+                }
+                for part in self.parts
+            ],
             "estimatedUntil": self.estimated_until.isoformat() if self.estimated_until else None,
         }
 
@@ -130,9 +169,12 @@ class Histories:
         # estimated from them must be the same in an Envelope and in the whole portfolio.
         self._known = {asset.id: self._known_values(asset) for asset in self._assets}
 
-    def curve(self, *, envelope_id: int | None, asset_id: int | None) -> CurveView | None:
+    def curve(
+        self, *, envelope_id: int | None, asset_id: int | None, parts: Sequence[Part] = ()
+    ) -> CurveView | None:
         """Of everything, of one Envelope or of one Asset (in that Envelope, or in all of
-        them). None without any transaction."""
+        them). None without any transaction. `parts` splits it: together they must hold all
+        of its Positions, each once."""
         selected = self._select(envelope_id, asset_id)
         if selected is None:
             return None
@@ -154,10 +196,34 @@ class Histories:
             points=points,
             periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
             gains={code: calc.period_gains(points, start) for code, start in starts.items()},
+            parts=[self._part_curve(part, days, starts) for part in parts],
             estimated_until=selected.estimated_until,
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),
             is_ready=selected.is_ready,
+        )
+
+    def _part_curve(self, part: Part, days: Sequence[date], starts: dict[str, date]) -> PartCurve:
+        """`days` and `starts`: those of the whole selection."""
+        members = [self._select(*member) for member in part.members]
+        points = calc.value_history([p for member in members for p in member.positions], days)
+        first = min(day for member in members for day in member.trade_days)
+        day_before = first - timedelta(days=1)
+        # From its own first purchase, like the figure of its row: its last point is that figure.
+        own_points = [point for point in points if point.day >= first]
+        performances: dict[str, list[float | None]] = {}
+        for code, start in starts.items():
+            gains = calc.period_gains(own_points, max(start, day_before))
+            known: dict[date, float | None] = {day_before: 0.0}
+            known |= {gain.day: gain.performance for gain in gains}
+            performances[code] = [known.get(day) for day in days if day >= start]
+        return PartCurve(
+            label=part.label,
+            color_slot=part.color_slot,
+            sold_count=part.sold_count,
+            first=first,
+            points=points,
+            performances=performances,
         )
 
     def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress | None:
