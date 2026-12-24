@@ -10,7 +10,7 @@ _Avoid_: Security, instrument, ticker
 
 **Envelope**:
 A named tax wrapper of one Envelope type, opened at one broker, that holds Lots and Sales. Called "Compte" in the interface.
-_Avoid_: Account, wrapper, broker
+_Avoid_: Account, contract, wrapper, broker
 
 **Envelope type**:
 The legal kind of an Envelope (PEA, PEA-PME, CTO, Assurance-vie, PER, …). It suggests default cost properties; the Envelope's own values are the ones that count.
@@ -71,6 +71,26 @@ _Avoid_: Total invested, capital
 **Total performance**:
 Unrealized P/L plus Realized P/L, as a percentage of everything ever bought: the cost of all Lots, sold quantities included. Dividends are not included.
 _Avoid_: Overall return, total return
+
+**Total gain**:
+Unrealized P/L plus Realized P/L, in EUR. It is the current value minus the Net contributions. Dividends are not included.
+_Avoid_: Overall gain, total P/L
+
+**Net contributions**:
+Everything ever bought minus everything ever sold, fees counted: reinvesting the proceeds of a Sale adds nothing. An RSU Lot counts as capital like any other, at its Purchase price. Called "Versements" in the interface. Not the cash wired to a broker, which is not tracked, and not Invested, which ignores Sales proceeds.
+_Avoid_: Deposits, payments
+
+**Period**:
+The span over which progress is measured, ending today: 1 week, 1 month, 3 months, YTD (since 1 January of the current year), 1 year, 5 years, or since purchase (since the first purchase of whatever is shown: everything, one Envelope or one Asset).
+_Avoid_: Range, timeframe
+
+**Period gain**:
+What the holdings gained over a Period: the change in their value, minus what was bought and plus what was sold in between, fees counted. Buying more is never a gain. Dividends are not included.
+_Avoid_: Value change, growth
+
+**Period performance**:
+The Period gain as a percentage of the average capital held over the Period, each purchase or sale weighted by how long it counted.
+_Avoid_: Return, yield
 
 ## Estimated costs
 
