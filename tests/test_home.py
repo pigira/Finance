@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.formatting import NBSP, NNBSP
 from app.models import Envelope
-from tests.conftest import ETF_SALE, EUR_ETF_LOT, MSFT_LOT_A, MSFT_LOT_B, add_lot, sell
+from tests.conftest import ETF_SALE, EUR_ETF_LOT, MSFT_LOT_A, MSFT_LOT_B, add_lot, sell, shown
 
 
 def home(client: TestClient, url: str = "/") -> str:
@@ -44,22 +44,22 @@ def menu(body: str) -> str:
 # ---- positions: the row -------------------------------------------------------------
 
 
-def test_the_table_has_three_columns_and_a_menu(client: TestClient, demo_portfolio: None) -> None:
+def test_the_table_has_four_columns_and_a_menu(client: TestClient, demo_portfolio: None) -> None:
     head = positions_table(home(client)).split("</thead>")[0]
-    headers = [re.sub(r"<.*?>", "", cell) for cell in re.findall(r"<th.*?</th>", head)]
-    assert headers == ["Actif", "Valeur", "Plus-value latente", "Actions"]
+    headers = [shown(cell) for cell in re.findall(r"<th.*?</th>", head)]
+    assert headers == ["Actif", "Valeur", "Gain YTD", "Plus-value latente", "Actions"]
 
 
 def test_a_closed_row_shows_the_essentials_only(client: TestClient, demo_portfolio: None) -> None:
     row = collapsed(position(home(client), "Microsoft"))
-    for shown in (
+    for figure in (
         "Microsoft Corporation",
         "Compte par défaut",
         f"6{NNBSP}818,18{NBSP}€",
         f"+1{NNBSP}172,98{NBSP}€",
         f"+20,78{NBSP}%",
     ):
-        assert shown in row
+        assert figure in row
     for moved in ("US5949181045", "MSFT", "USD", f"376,35{NBSP}€", f"500,00{NBSP}$"):
         assert moved not in row
 
@@ -179,7 +179,7 @@ def test_the_origin_filter_waits_in_a_menu_and_shows_when_active(
     assert label == "Filtrer : RSU"
     assert 'id="origin-filter-rsu" aria-pressed="true"' in choices
     # A row reduced to one origin names it, and has no costs of its own.
-    area = details(position(filtered, "Microsoft"))
+    area = details(position(filtered, "Microsoft")).split('class="filtered-total"')[0]
     assert "<dt>Origine</dt><dd>RSU</dd>" in area
     assert area.count("non calculé par origine") == 2
 
@@ -202,14 +202,14 @@ def test_nothing_is_left_of_the_two_toggles(
 # ---- key figures and order of the page ----------------------------------------------
 
 
-def test_two_key_figures_and_the_rest_on_demand(
+def test_three_key_figures_and_the_rest_on_demand(
     client: TestClient, session: Session, settings: Settings, demo_portfolio: None
 ) -> None:
     def labels(html: str) -> list[str]:
-        return re.findall(r'kpi-label">(.*?)</h2>', html)
+        return [shown(label) for label in re.findall(r'kpi-label">(.*?)</h2>', html)]
 
     first, more = home(client).split('id="more-figures"')
-    assert labels(first) == ["Valeur totale", "Gain total"]
+    assert labels(first) == ["Valeur totale", "Gain YTD", "Gain total"]
     assert labels(more) == [
         "Investi",
         "Plus-value latente",
@@ -221,7 +221,7 @@ def test_two_key_figures_and_the_rest_on_demand(
 
     sell(session, 1, {**ETF_SALE, "trade_date": "01/09/2025", "fx_rate": "1,1"})
     first, more = home(client).split('id="more-figures"')
-    assert labels(first) == ["Valeur totale", "Gain total"]
+    assert labels(first) == ["Valeur totale", "Gain YTD", "Gain total"]
     assert labels(more) == [
         "Investi",
         "Plus-value latente",

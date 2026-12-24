@@ -1,14 +1,18 @@
 """Period gain and Period performance: the maths, then those of a selection."""
 
+import re
 from datetime import date, datetime
+from html import unescape
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import calc
 from app.calc import HistoryPoint
 from app.config import Settings
+from app.formatting import format_money, format_percent
 from app.models import Envelope
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import backfill, pricing
@@ -245,3 +249,74 @@ def test_a_gain_waits_for_the_history(session: Session, settings: Settings, etf_
 def test_a_row_reduced_to_one_origin_has_no_gain_of_its_own(view, etf_lot: int) -> None:
     (row,) = view(origin="standard").table.positions
     assert row.progress is None
+
+
+# ---- the page ----------------------------------------------------------------------------------
+
+
+def page(client: TestClient, url: str = "/") -> str:
+    return unescape(client.get(url).text)
+
+
+def element(html: str, element_id: str, closing: str) -> str:
+    return html.split(f'id="{element_id}"')[1].split(closing)[0]
+
+
+def by_period(markup: str) -> list[str]:
+    """The text of what depends on the Period, for each of them in order."""
+    parts = re.split(r"<span :hidden=\"\$store\.ui\.period !== '\w+'\"[^>]*>", markup)[1:]
+    return [" ".join(re.sub(r"<.*?>", " ", part).split()) for part in parts]
+
+
+def test_each_period_has_its_gain_in_the_key_figure_the_row_and_the_bar(
+    client: TestClient, session: Session, settings: Settings, etf_lot: int
+) -> None:
+    client.post("/refresh")
+    client.post("/history")
+    session.expire_all()
+    gains = build_portfolio(session, settings).progress.gains
+    html = page(client)
+
+    key_figure = by_period(element(html, "period-gain", '<p class="kpi-sub">'))
+    labels, figures = key_figure[:7], key_figure[7:]
+    assert labels == [
+        "Gain 1 semaine",
+        "Gain 1 mois",
+        "Gain 3 mois",
+        "Gain YTD",
+        "Gain 1 an",
+        "Gain 5 ans",
+        "Gain depuis l'achat",
+    ]
+    row = by_period(element(html, "gain-1", "</td>"))
+    assert row == labels + figures  # a single Asset: the same figures
+    bar = by_period(element(html, "envelope-performance-1", "</button>"))
+    for code, figure, performance in zip(PERIODS, figures, bar, strict=True):
+        amount = format_money(gains[code].gain_eur, signed=True)
+        percent = format_percent(gains[code].performance, signed=True)
+        amount, percent = " ".join(amount.split()), " ".join(percent.split())
+        assert amount in figure and percent in figure and percent in performance
+
+
+def test_the_gains_wait_for_the_history_then_replace_themselves(
+    client: TestClient, etf_lot: int
+) -> None:
+    html = page(client)
+    waiting = ["period-gain", "envelope-performance-all", "envelope-performance-1", "gain-1"]
+    for element_id in waiting:
+        assert "chargement de l'historique" in element(html, element_id, "</p>")
+    section = element(html, "history", ">")
+    assert "hx-select-oob=" in section
+    asked = re.search(r'hx-select-oob="(.*?)"', section)[1].split(",")
+    assert asked == [f"#{element_id}" for element_id in waiting]
+
+    client.post("/history")
+    assert "chargement de l'historique" not in page(client)
+
+
+def test_a_row_reduced_to_one_origin_says_that_it_has_no_gain(
+    client: TestClient, etf_lot: int
+) -> None:
+    client.post("/history")
+    cell = element(page(client, "/?origin=standard"), "gain-1", "</td>")
+    assert "non calculé par origine" in cell and "data-gain" not in cell

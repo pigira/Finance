@@ -158,7 +158,7 @@ def bar(html: str) -> list[tuple[str, str, str]]:
     return [
         (
             re.search(r'aria-pressed="(.*?)"', entry)[1],
-            *re.findall(r"<span.*?>(.*?)</span>", entry, re.S),
+            *re.findall(r'"envelope-tab-(?:name|value)">(.*?)</span>', entry),
         )
         for entry in entries
     ]

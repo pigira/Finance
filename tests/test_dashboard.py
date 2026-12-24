@@ -23,6 +23,7 @@ from tests.conftest import (
     MSFT_SALE,
     add_lot,
     sell,
+    shown,
 )
 
 NEW_CARDS = ("Plus-value réalisée", "Performance totale")
@@ -57,7 +58,7 @@ def kpi_cards(client: TestClient, url: str = "/") -> dict[str, str]:
     """Label -> HTML of each card, in the order shown."""
     section = unescape(client.get(url).text).split('class="key-figures"')[1].split("</section>")[0]
     cards = section.split("<article")[1:]
-    return {re.search(r'kpi-label">(.*?)\s*<', card)[1]: card for card in cards}
+    return {shown(re.search(r'kpi-label">(.*?)</h2>', card)[1]): card for card in cards}
 
 
 # ---- figures ----------------------------------------------------------------------
@@ -108,6 +109,7 @@ def test_the_new_cards_appear_with_the_first_sale(
 ) -> None:
     assert list(kpi_cards(client)) == [
         "Valeur totale",
+        "Gain YTD",
         "Gain total",
         "Investi",
         "Plus-value latente",
@@ -119,6 +121,7 @@ def test_the_new_cards_appear_with_the_first_sale(
     cards = kpi_cards(client)
     assert list(cards) == [
         "Valeur totale",
+        "Gain YTD",
         "Gain total",
         "Investi",
         "Plus-value latente",

@@ -12,13 +12,16 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   never exceed what was held on their date. The "Ventes" section lists them with
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
-- **Dashboard**: the total value and the total gain first, the other figures behind
-  "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
+- **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
+  gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines is the total gain. An asset without past prices is
   drawn from the prices you typed, and the chart then says "historique estimé".
+- **Period gain**: what each asset, each account and the whole portfolio gained over the
+  period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
+  average capital: buying more is never a gain.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands its details and its
   purchases. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app

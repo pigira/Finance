@@ -117,6 +117,11 @@
 
   function sortValue(position, key) {
     if (key === "name") return position.dataset.name;
+    if (key === "gain") {
+      // One value per Period; none on a row reduced to one origin, or while loading.
+      const gain = position.querySelector(".col-gain").getAttribute("data-gain-" + Alpine.store("ui").period);
+      return gain === null ? -Infinity : Number(gain);
+    }
     return Number(position.dataset[key]);
   }
 
@@ -294,6 +299,9 @@
 
   /* ---- Alpine store and components ---- */
 
+  const PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]; // see calc.period_starts
+  const savedPeriod = readPreference("period");
+
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
@@ -303,12 +311,13 @@
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.
       pricedRow: null,
-      // Period of the value chart, by code (see calc.period_starts).
-      period: readPreference("period") || "ytd",
+      // Period of the chart and of every Period gain.
+      period: PERIODS.includes(savedPeriod) ? savedPeriod : "ytd",
 
       choosePeriod(code) {
         this.period = code;
         savePreference("period", code);
+        if (sortState.key === "gain") applySort();
       },
 
       toggleTheme() {
@@ -379,7 +388,7 @@
         },
 
         get points() {
-          const start = data.periods[this.$store.ui.period] || data.periods.ytd;
+          const start = data.periods[this.$store.ui.period];
           return data.points.filter((point) => point.time >= Date.parse(start));
         },
 

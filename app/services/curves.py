@@ -24,6 +24,16 @@ PERIOD_LABELS = {
     "5y": "5A",
     "all": "Depuis l'achat",
 }
+# Name of the Period gain, by code of Period.
+GAIN_LABELS = {
+    "1w": "Gain 1 semaine",
+    "1m": "Gain 1 mois",
+    "3m": "Gain 3 mois",
+    "ytd": "Gain YTD",
+    "1y": "Gain 1 an",
+    "5y": "Gain 5 ans",
+    "all": "Gain depuis l'achat",
+}
 
 
 @dataclass(frozen=True)
