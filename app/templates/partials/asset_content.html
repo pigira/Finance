@@ -114,6 +114,7 @@
     <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), asset.id) }}">{{ icon("plus") }}Ajouter un achat</a>
   </header>
   <table class="positions lots">
+    <caption class="sr-only">Achats de {{ page.label }}</caption>
     <thead>
       <tr>
         <th scope="col" class="col-date">Date d'achat</th>

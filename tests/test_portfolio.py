@@ -13,7 +13,7 @@ from app.config import Settings
 from app.formatting import NBSP, NNBSP
 from app.schemas import EnvelopeForm
 from app.services import envelopes, lots, pricing
-from app.services.portfolio import build_portfolio
+from app.services.portfolio import build_asset_page, build_portfolio
 from tests.conftest import EUR_ETF_LOT, MSFT_LOT_A, MSFT_LOT_B, add_lot
 
 CTO_A, CTO_B = 2, 3  # ids of the Envelopes of two_ctos
@@ -278,7 +278,7 @@ def test_subtotals_by_origin_add_up_to_the_consolidated_position(
     msft_by_origin: None, session: Session, settings: Settings
 ) -> None:
     msft = build_portfolio(session, settings).consolidated_positions[0]
-    groups = msft.origin_groups
+    groups = build_asset_page(session, settings, msft.asset.id).origin_groups
     assert [(g.origin, g.result.quantity) for g in groups] == [
         ("standard", 10),
         ("espp", 10),
@@ -327,7 +327,6 @@ def test_the_page_shows_origins_and_keeps_its_filter_on_redraw(
     msft_by_origin: None, client: TestClient
 ) -> None:
     html = unescape(client.get("/").text)
-    assert "Sous-total : ESPP" in html and "Sous-total : RSU" in html
     assert f"dont décote +366,97{NBSP}€" in html
     assert "Total filtré" not in html
 

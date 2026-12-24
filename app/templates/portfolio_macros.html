@@ -73,12 +73,13 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {%- endmacro %}
 
 {# "Dernier cours", with the form that types a manual one. Around it: an x-data with
-   `editing`, and x-ref="menu" on what gets the focus back. #}
+   `editing`, and x-ref="menu" on what gets the focus back. `hidden`, not x-show, which shows
+   the form one frame later: too late to give it the focus. #}
 {% macro last_price(position, key) -%}
 {% set asset = position.asset %}
               {% if asset.manual_price %}
               <span x-show="!editing">{{ position.last_price | money(asset.currency) }}</span>
-              <form class="price-form" x-show="editing" x-cloak
+              <form class="price-form" :hidden="!editing" hidden
                     hx-post="/assets/{{ asset.id }}/price" hx-target="#portfolio-content" hx-swap="outerHTML"
                     @keydown.escape="editing = false; $refs.menu.focus()" @submit="$refs.menu.focus()">
                 <label class="sr-only" for="price-{{ key }}">Prix actuel de {{ asset.name }} en {{ asset.currency }}</label>

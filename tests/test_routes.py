@@ -74,6 +74,14 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     assert f"388,24{NBSP}€" in html
     assert f"+148,00{NBSP}€" in html and f"+18,45{NBSP}%" in html
 
+    # Manual asset: inline price form and badge.
+    assert 'hx-post="/assets/4/price"' in html
+    assert "manuel" in html
+    assert "périmé" not in html
+
+
+def test_asset_page_rendering(client: TestClient, demo_portfolio: None) -> None:
+    html = client.get("/assets/1").text
     # Gains and losses carry a sign and an arrow, not only a colour.
     assert "▲" in html and "▼" in html
     assert f"{MINUS}0,91{NBSP}%" in html  # FX effect of MSFT lot A
@@ -84,19 +92,15 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     assert "Effet de change" in html
     assert "Perf. devise locale" in html
 
-    # Manual asset: inline price form and badge.
-    assert 'hx-post="/assets/4/price"' in html
-    assert "manuel" in html
-    assert "périmé" not in html
-
 
 def test_no_fx_split_without_foreign_assets(
     client: TestClient, session: Session, settings: Settings
 ) -> None:
     add_lot(session, settings, EUR_ETF_LOT)
-    html = client.get("/").text
-    assert "Effet de change" not in html
-    assert "Perf. devise locale" not in html
+    for url in ("/", "/assets/1"):
+        html = client.get(url).text
+        assert "Effet de change" not in html
+        assert "Perf. devise locale" not in html
 
 
 def test_settings_page_and_csv_export(client: TestClient, demo_portfolio: None) -> None:
@@ -142,7 +146,7 @@ def test_create_lot(client: TestClient, session: Session) -> None:
     assert f"4{NNBSP}545,45{NBSP}€" in client.get("/").text
 
 
-def test_second_lot_reuses_the_asset_and_shows_sub_rows(
+def test_second_lot_reuses_the_asset_and_shows_on_its_page(
     client: TestClient, session: Session
 ) -> None:
     client.post("/lots", data=MSFT_LOT_A)
@@ -150,8 +154,8 @@ def test_second_lot_reuses_the_asset_and_shows_sub_rows(
     assert count(session, Asset) == 1
     assert count(session, Transaction) == 2
 
-    html = client.get("/").text
-    assert html.count('class="chevron"') == 1
+    assert client.get("/").text.count('class="chevron"') == 1
+    html = client.get("/assets/1").text
     assert "15/03/2024" in html and "02/06/2025" in html
 
 

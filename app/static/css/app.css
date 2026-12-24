@@ -810,6 +810,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   font-size: 0.75rem;
 }
 .price-form { display: flex; align-items: center; gap: 4px; }
+.price-form[hidden] { display: none; }
 .price-form input { width: 96px; min-height: 32px; padding: 4px 8px; }
 
 .actions { display: flex; justify-content: flex-end; gap: 2px; margin: -5px 0; }
@@ -820,7 +821,8 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .fx-breakdown dt { color: var(--muted); white-space: nowrap; }
 .fx-breakdown .pl { flex-wrap: nowrap; gap: 0 8px; }
 
-/* What a closed row leaves out: figures, then one line per purchase. */
+/* What a closed row leaves out: a summary. The figures are laid out like the "Détails" of the
+   page of an Asset. */
 .details-row[hidden] { display: none !important; } /* the mobile layout sets display on every row */
 .positions .details-row > td { padding: 0 0 18px 36px; text-align: left; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 14px 20px; margin-bottom: 14px; }
@@ -868,9 +870,9 @@ a.asset-name:hover { color: var(--link); }
 
 /* ---------- 6. Responsive ---------- */
 
-/* Below a certain width, a Lot and a Sale have too many columns. Each becomes a grid of
-   labelled values: a small card for a Lot, a plain block for a Sale. The Lots switch
-   first: they are indented in the expanded row, with one more column. */
+/* Below a certain width, a Lot, a Sale and a Position by Envelope have too many columns. Each
+   becomes a grid of labelled values: a small card for a Lot, a plain block for the others.
+   The Lots switch first: they have the most columns. */
 @media (max-width: 1400px) {
   .lots, .lots tbody, .lots td { display: block; }
   .lots thead {
@@ -927,6 +929,9 @@ a.asset-name:hover { color: var(--link); }
     font-weight: 600;
   }
   :is(.sales, .holdings) .position-row > .col-pl { grid-column: span 2; }
+  .holdings .position-row > .col-gain { grid-column: span 2; }
+  .positions.holdings .col-gain .pl { justify-content: flex-start; }
+  .holdings .col-actions .btn { margin: 0; }
   .holdings .col-gain .cell-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
   :is(.sales, .holdings) :is(.pl, .fx-breakdown > div) { justify-content: flex-start; }
   :is(.sales, .holdings) .actions { margin: 0; justify-content: flex-start; }
@@ -1043,6 +1048,7 @@ a.asset-name:hover { color: var(--link); }
   :is(.sales, .holdings) .position-row > :is(.col-pl, .col-actions) { grid-column: 1 / -1; }
   :is(.sales, .holdings) .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(.sales, .holdings) .position { padding: 14px; }
+  .holdings .position-row > .col-gain { grid-column: auto; }
   .actions { justify-content: flex-start; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   .details-row { margin-top: 14px; }

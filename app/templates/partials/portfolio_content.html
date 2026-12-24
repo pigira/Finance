@@ -2,8 +2,8 @@
    Rendered inside the portfolio page and returned as a fragment by the HTMX
    endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
 {% set selection = view.selection %}
-{% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, period_performance, local_perf_title, fx_effect_title %}
-{% from "portfolio_macros.html" import delete_attributes, discount_tip, discount_note, not_by_origin, position_summary, row_actions, sales_table with context %}
+{% from "macros.html" import icon, pl, gain_label, period_gain, period_performance %}
+{% from "portfolio_macros.html" import delete_attributes, discount_note, not_by_origin, position_summary, sales_table with context %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
@@ -14,7 +14,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 
 {# "⋯": the actions of a row. The popover closes on the choice of an entry that stays on
    the page (popovertargetaction), which gives the focus back to the button. `open`,
-   `editing` and $refs.price come from position_body and position_facts. #}
+   `editing` and $refs.price come from position_body and last_price. #}
 {% macro row_menu(position, row_key) -%}
 {% set asset = position.asset %}
 {% set menu_id = "menu-%s" | format(row_key) %}
@@ -59,57 +59,6 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
       <th scope="col" class="col-menu"><span class="sr-only">Actions</span></th>
     </tr>
   </thead>
-{%- endmacro %}
-
-{% macro lot_row(lot, position) -%}
-            {% set transaction = lot.transaction %}
-            {% set asset = position.asset %}
-            <tr>
-              <td data-label="Date d'achat" class="col-date">
-                {{ transaction.trade_date | date_fr }}
-                {% if not selection.envelope %}<span class="lot-envelope">{{ transaction.envelope.name }}</span>{% endif %}
-              </td>
-              <td data-label="Quantité">{{ lot.result.quantity | qty }}</td>
-              <td data-label="Prix unitaire">
-                {{ transaction.unit_price | money(asset.currency) }}
-                {% if lot.result.discount_gain_local %}<span class="cell-note" title="Cours du marché à la date d'achat">marché {{ transaction.market_price | money(asset.currency) }}</span>{% endif %}
-              </td>
-              <td data-label="Taux à l'achat">
-                {% if position.is_foreign and transaction.fx_rate %}
-                <span title="1 EUR = {{ transaction.fx_rate | rate }} {{ asset.currency }}{% if transaction.fx_source == 'manual' %} (taux saisi){% endif %}">{{ transaction.fx_rate | rate }}</span>
-                {% else %}
-                <span aria-hidden="true">—</span><span class="sr-only">sans objet</span>
-                {% endif %}
-              </td>
-              <td data-label="Coût (EUR)">{{ lot.result.cost_eur | money }}</td>
-              <td data-label="Valeur (EUR)">{{ lot.result.value_eur | money }}</td>
-              <td data-label="Plus-value latente" class="col-pl">{{ pl_cell(lot.result, position.is_foreign) }}{{ discount_note(lot.result, asset.currency) }}</td>
-              <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset) }}</div></td>
-            </tr>
-{%- endmacro %}
-
-{# What a closed row leaves out. #}
-{% macro position_facts(position, row_key) -%}
-  {% set asset = position.asset %}
-  {% set result = position.result %}
-        {{ position_summary(position, row_key, own_envelope=selection.envelope is not none) }}
-        <dl class="facts">
-          {% if position.is_foreign %}
-          <div><dt title="{{ local_perf_title }}">Perf. devise locale</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
-          <div><dt title="{{ fx_effect_title }}">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
-          {% endif %}
-          {% if result.discount_gain_eur %}
-          <div><dt title="{{ discount_tip(result, asset.currency) }}">Gain de décote</dt><dd>{{ result.discount_gain_eur | money(signed=true) }}<span class="cell-note">déjà compris dans la plus-value</span></dd></div>
-          {% endif %}
-        </dl>
-        <dl class="facts">
-          <div><dt>ISIN</dt><dd>{{ asset.isin }}</dd></div>
-          {% if asset.ticker %}<div><dt>Ticker</dt><dd>{{ asset.ticker }}</dd></div>{% endif %}
-          <div><dt title="Devise de cotation">Devise</dt><dd>{{ asset.currency }}</dd></div>
-          {% if position.origin_groups | length == 1 and position.origin_groups[0].origin != "standard" %}
-          <div><dt>Origine</dt><dd>{{ origin_labels[position.origin_groups[0].origin] }}</dd></div>
-          {% endif %}
-        </dl>
 {%- endmacro %}
 
 {# One <tbody> per row: the row itself plus its details. The row of the selected Asset is
@@ -160,45 +109,9 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
        keep their id, which would undo x-show and leave every row expanded. #}
     <tr class="details-row" id="details-{{ row_key }}" :hidden="!open"{% if not is_selected %} hidden{% endif %}>
       <td colspan="5">
-        {{ position_facts(position, row_key) }}
-        <p class="asset-link"><a href="{{ asset_url(asset) }}">Ouvrir la fiche<span class="sr-only"> : {{ position.label }}</span></a></p>
-        <table class="lots">
-          <caption class="sr-only">Achats de {{ asset.name }}</caption>
-          <thead>
-            <tr>
-              <th scope="col" class="col-date">Date d'achat</th>
-              <th scope="col">Quantité</th>
-              <th scope="col">Prix unitaire</th>
-              <th scope="col" title="Unités de devise pour 1 EUR, au moment de l'achat">Taux à l'achat</th>
-              <th scope="col">Coût (EUR)</th>
-              <th scope="col">Valeur (EUR)</th>
-              <th scope="col">Plus-value latente</th>
-              <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {% set origin_groups = position.origin_groups %}
-            {% for origin_group in origin_groups %}
-            {% if origin_groups | length > 1 %}
-            <tr class="origin-head"><th scope="rowgroup" colspan="8">{{ origin_labels[origin_group.origin] }}</th></tr>
-            {% endif %}
-            {% for lot in origin_group.lots %}
-            {{ lot_row(lot, position) }}
-            {% endfor %}
-            {% if origin_groups | length > 1 %}
-            <tr class="origin-total">
-              <th scope="row" class="col-date">Sous-total : {{ origin_labels[origin_group.origin] }}</th>
-              <td data-label="Quantité">{{ origin_group.result.quantity | qty }}</td>
-              <td class="subtotal-empty" colspan="2"></td>
-              <td data-label="Coût (EUR)">{{ origin_group.result.cost_eur | money }}</td>
-              <td data-label="Valeur (EUR)">{{ origin_group.result.value_eur | money }}</td>
-              <td data-label="Plus-value latente" class="col-pl">{{ pl_cell(origin_group.result, position.is_foreign) }}{{ discount_note(origin_group.result, asset.currency) }}</td>
-              <td class="col-actions"></td>
-            </tr>
-            {% endif %}
-            {% endfor %}
-          </tbody>
-        </table>
+        {# A summary: everything else about the Asset is on its own page. #}
+        {{ position_summary(position, row_key, own_envelope=selection.envelope is not none) }}
+        <p class="asset-link"><a class="btn btn-quiet" href="{{ asset_url(asset) }}">Ouvrir la fiche<span class="sr-only"> : {{ position.label }}</span></a></p>
       </td>
     </tr>
   </tbody>

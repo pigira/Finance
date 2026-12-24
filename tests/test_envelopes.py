@@ -259,9 +259,9 @@ def test_a_purchase_goes_into_the_chosen_envelope(client: TestClient, session: S
 
     assert session.get(Transaction, 1).envelope.name == "PEA Boursorama"
 
-    # With a second lot the position gets sub-rows, each naming its envelope under the date.
+    # The page of the Asset names the Envelope of each Lot under its date.
     client.post("/lots", data={**EUR_ETF_LOT, "trade_date": "05/01/2024", "envelope_id": "1"})
-    html = client.get("/").text
+    html = client.get("/assets/1").text
     assert '<span class="lot-envelope">PEA Boursorama</span>' in html
     assert '<span class="lot-envelope">Compte par défaut</span>' in html
 

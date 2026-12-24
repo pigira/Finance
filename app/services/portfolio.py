@@ -85,10 +85,6 @@ class PositionView:
         return len(self.lots) > 1
 
     @property
-    def origin_groups(self) -> list[OriginGroupView]:
-        return _by_origin(self.lots)
-
-    @property
     def envelopes_without_exit_tax(self) -> list[str]:
         """Names of its Envelopes whose exit tax is not filled in (its exit cost is then
         a lower bound)."""
