@@ -15,6 +15,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Dashboard**: the total value and the total gain first, the other figures behind
   "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
+- **Value over time**: the value of the selection and its net contributions ("Versements":
+  purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
+  purchase. The gap between the two lines is the total gain. An asset without past prices is
+  drawn from the prices you typed, and the chart then says "historique estimé".
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands its details and its
   purchases. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app
@@ -127,10 +131,22 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 - An FX rate is "units of foreign currency per 1 EUR" (EUR/USD = 1.09). For a
   weekend or holiday, the rate of the last previous business day is used.
 
+### Past prices, for the curves
+
+- The dashboard, once displayed, fetches in the background the past closes and rates it
+  misses: one request per asset (from its first purchase to yesterday) and one per
+  foreign currency. An earlier purchase, or days without the app, are filled the same way.
+- They are stored in the same two tables, marked `…-history` in `source`: daily for the last
+  3 months, before that one per week, plus the last of each year and those of the days
+  you traded.
+- They never replace an existing row, and never count as the current price: "Dernier
+  cours" and the "périmé" badge ignore them.
+- A failure is retried by a later refresh. Once stored, no request is needed to draw a curve.
+
 ### Refresh from cron
 
-`python -m app.refresh` refreshes everything once, ignoring the cache. It
-exits with code 1 if a price or a rate could not be fetched.
+`python -m app.refresh` refreshes everything once, ignoring the cache, and fetches the
+missing past prices. It exits with code 1 if a current price or rate could not be fetched.
 
 ```bash
 crontab -e
@@ -218,6 +234,14 @@ total_pct    = (pl_eur + realized_pl) / cost_eur of everything ever bought
 FIFO is a convention of this app: the realized P/L is a performance figure, not
 the taxable gain (see `docs/adr/0001-derived-fifo-allocation.md`).
 
+Over time, for the curves, quantities come from the purchases and sales up to each day:
+
+```
+value(day)             = sum of quantity * price / fx_rate, all three on that day
+net_contributions(day) = cost_eur of everything bought - proceeds_eur of everything sold
+value - net_contributions = total gain
+```
+
 ## Project layout
 
 ```
@@ -233,8 +257,9 @@ app/
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
-  services/          pricing.py (refresh), fx.py, portfolio.py, lots.py, sales.py,
-                     history.py (replays purchases and sales), envelopes.py, export.py
+  services/          pricing.py (refresh), backfill.py (past prices), fx.py, portfolio.py, lots.py, sales.py,
+                     history.py (replays purchases and sales),
+                     curves.py (value over time), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/
@@ -278,6 +303,8 @@ This report describes the first version, before Envelopes, origins and sales.
 
 ## Known limitations
 
+- Stock splits: Yahoo's past closes are adjusted for them, quantities are used as typed. The
+  curve of an asset is wrong before a split.
 - No dividends: neither the unrealized nor the realized P/L includes income.
 - A purchase sold in full is not shown, even when its position is still open. To
   correct one, delete the sales that consumed it, edit the purchase, then enter the

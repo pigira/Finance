@@ -1,8 +1,9 @@
 """Deterministic, offline providers (PRICE_PROVIDER=mock).
 
 Used by the tests, by the demo data and whenever you want to run the app
-without network access. The numbers are made up but stable: the same input
-always gives the same output.
+without network access. The numbers are made up but stable: on a given day, the same
+input always gives the same output. Past prices and rates lead smoothly to today's, so
+that a curve drawn from them has no step at its end.
 """
 
 import math
@@ -14,6 +15,7 @@ from app.providers.base import (
     Listing,
     PricePoint,
     PriceProvider,
+    PriceSeries,
     ProviderError,
     Quote,
     normalize_currency,
@@ -82,8 +84,20 @@ def _wiggle(day: date, amplitude: float) -> float:
     return 1.0 + amplitude * math.sin(day.toordinal() / 58.0)
 
 
+def _past_price_factor(ticker: str, day: date) -> float:
+    """The shape of the past prices of a ticker: a rise of about 7 % a year, close to what
+    the purchase prices of the demo data suppose, with slow and fast waves of its own."""
+    phase = sum(map(ord, ticker)) % 60
+    day_number = day.toordinal() + phase
+    waves = 0.04 * math.sin(day_number / 58.0) + 0.012 * math.sin(day_number / 4.0)
+    return 1.07 ** (day.toordinal() / 365.25 - 2000) * (1.0 + waves)
+
+
 class MockProvider(PriceProvider):
     name = "mock"
+
+    def __init__(self, today: date | None = None) -> None:
+        self._today = today  # the day of the quotes; see MockFxProvider
 
     def search(self, isin: str) -> list[Listing]:
         rows = _LISTINGS.get(isin)
@@ -102,15 +116,18 @@ class MockProvider(PriceProvider):
         currency, price_scale = normalize_currency(quote_currency)
         return Quote(ticker=ticker, price=price, currency=currency, price_scale=price_scale)
 
-    def get_history(self, ticker: str, start: date, end: date) -> list[PricePoint]:
-        latest = self.get_quote(ticker).price
+    def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
+        quote = self.get_quote(ticker)
+        today = self._today or utc_now().date()
+        factor_today = _past_price_factor(ticker, today)
         points = []
         day = start
-        while day <= end:
+        while day <= min(end, today):
             if _is_business_day(day):
-                points.append(PricePoint(day=day, close=round(latest * _wiggle(day, 0.10), 4)))
+                close = quote.price * _past_price_factor(ticker, day) / factor_today
+                points.append(PricePoint(day=day, close=round(close, 4)))
             day += timedelta(days=1)
-        return points
+        return PriceSeries(points, quote.currency, quote.price_scale)
 
     @staticmethod
     def _to_listing(row: tuple[str, str, str, str, str, str]) -> Listing:
@@ -155,5 +172,10 @@ class MockFxProvider(FxProvider):
         effective_day = _last_business_day(min(on_date, today))
         rate = _FX_NOW[currency]
         if (today - effective_day).days > 4:
-            rate = round(rate * _wiggle(effective_day, 0.04), 4)
+            rate = round(rate * _wiggle(effective_day, 0.04) / _wiggle(today, 0.04), 4)
         return FxQuote(currency=currency, rate_date=effective_day, rate=rate, source=self.name)
+
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        days = [start + timedelta(days=n) for n in range((end - start).days + 1)]
+        quotes = [self.get_rate(currency, day) for day in days if _is_business_day(day)]
+        return [quote for quote in quotes if quote is not None and quote.rate_date >= start]

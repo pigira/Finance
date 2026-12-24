@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.models import Asset, FxRate, PriceHistory
-from app.providers.base import Listing, PricePoint, PriceProvider, ProviderError, Quote
+from app.providers.base import Listing, PriceProvider, PriceSeries, ProviderError, Quote
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import pricing
 from app.services.fx import get_rate_for_date
@@ -40,8 +40,8 @@ class ScriptedProvider(PriceProvider):
             raise self.failing[ticker]
         return self.quotes[ticker]
 
-    def get_history(self, ticker: str, start: date, end: date) -> list[PricePoint]:
-        return []
+    def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
+        return PriceSeries([], "", 1.0)
 
 
 def usd_quote(price: float) -> Quote:

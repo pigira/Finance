@@ -383,7 +383,7 @@ def test_stale_cache_triggers_an_automatic_refresh_on_load(
     assert 'hx-post="/refresh?auto=1" hx-trigger="load"' in html
 
     client.post("/refresh?auto=1")
-    assert 'hx-trigger="load"' not in client.get("/").text
+    assert 'hx-post="/refresh?auto=1"' not in client.get("/").text
 
 
 # ---- resilience ---------------------------------------------------------------------

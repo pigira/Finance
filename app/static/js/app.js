@@ -4,7 +4,8 @@
      CSS, and is saved in localStorage.
    - What is selected (Tous › Compte › Actif) lives in the address: the server renders
      it. Here: clicks on a whole row, and keeping one's place across a redraw.
-   - `allocation` draws the donut with Chart.js.
+   - `valueChart` draws the value over time, `allocation` the donut, both with Chart.js.
+     The Period is saved in localStorage.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
@@ -24,6 +25,14 @@
     }
   }
 
+  function readPreference(key) {
+    try {
+      return localStorage.getItem("pecule." + key);
+    } catch (error) {
+      return null;
+    }
+  }
+
   /* ---- French number helpers ---- */
 
   // "1 234,56" -> 1234.56. Returns null for an empty or invalid text.
@@ -40,6 +49,13 @@
   // Same output as the server-side `money` filter: "1 234,56 €", "500,00 $", "12,00 CHF".
   function formatMoney(value, currency) {
     return twoDecimals.format(value) + "\u00a0" + (CURRENCY_SYMBOLS[currency] || currency);
+  }
+
+  // As the server does: "+12,00 €", "−12,00 €", "0,00 €".
+  function formatSignedMoney(value) {
+    const rounded = Math.round(value * 100) / 100;
+    const sign = rounded > 0 ? "+" : rounded < 0 ? "\u2212" : "";
+    return sign + formatMoney(Math.abs(rounded), "EUR");
   }
 
   /* ---- French date helpers (jj/mm/aaaa) ---- */
@@ -64,6 +80,34 @@
   function formatPercent(ratio) {
     const options = { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 };
     return new Intl.NumberFormat("fr-FR", options).format(ratio);
+  }
+
+  /* ---- Time axis of the value chart ---- */
+
+  // Days are UTC timestamps here: Chart.js has no time axis without an extra library.
+  const DAY = 24 * 3600 * 1000;
+  const dayFormat = (options) => new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", ...options });
+
+  // Round dates between two days, at most `count` of them, and how to write them.
+  function dateTicks(start, end, count) {
+    const days = Math.round((end - start) / DAY);
+    if (days <= 45) {
+      const step = Math.max(1, Math.ceil(days / count));
+      const values = [];
+      for (let day = start; day <= end; day += step * DAY) values.push(day);
+      return { values, format: dayFormat({ day: "numeric", month: "short" }) };
+    }
+    const monthOf = (time) => new Date(time).getUTCFullYear() * 12 + new Date(time).getUTCMonth();
+    const [first, last] = [monthOf(start) + 1, monthOf(end)];
+    // "2026" is shorter than "janv. 26": more of them fit.
+    const fits = (n) => (last - first + 1) / n <= (n >= 12 ? count * 1.5 : count);
+    const step = [1, 2, 3, 6, 12, 24, 60].find(fits) || 120;
+    const values = [];
+    for (let month = first; month <= last; month++) {
+      if (month % step === 0) values.push(Date.UTC(Math.floor(month / 12), month % 12, 1));
+    }
+    const options = step >= 12 ? { year: "numeric" } : { month: "short", year: "2-digit" };
+    return { values, format: dayFormat(options) };
   }
 
   /* ---- Sorting of the positions table ---- */
@@ -259,12 +303,19 @@
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.
       pricedRow: null,
+      // Period of the value chart, by code (see calc.period_starts).
+      period: readPreference("period") || "ytd",
+
+      choosePeriod(code) {
+        this.period = code;
+        savePreference("period", code);
+      },
 
       toggleTheme() {
         this.theme = this.theme === "dark" ? "light" : "dark";
         root.dataset.theme = this.theme;
         savePreference("theme", this.theme);
-        // The donut reads its colours from CSS variables: it must redraw.
+        // The charts read their colours from CSS variables: they must redraw.
         document.dispatchEvent(new CustomEvent("pecule:theme-changed"));
       },
 
@@ -275,6 +326,185 @@
       toggle(key) {
         this.opened[key] = !this.isOpen(key);
       },
+    });
+
+    Alpine.data("valueChart", function () {
+      // Not reactive, for the same reason as in `allocation` below.
+      let chart = null;
+      let data = null;
+      let onThemeChanged = null;
+      const TABLE_ROWS = 12;
+
+      // A vertical line under the pointer: one reads a date, not a line.
+      const crosshair = {
+        id: "crosshair",
+        afterDatasetsDraw(target) {
+          const active = target.tooltip ? target.tooltip.getActiveElements() : [];
+          if (active.length === 0) return;
+          const { ctx, chartArea } = target;
+          ctx.save();
+          ctx.strokeStyle = getComputedStyle(root).getPropertyValue("--border-strong").trim();
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(active[0].element.x, chartArea.top);
+          ctx.lineTo(active[0].element.x, chartArea.bottom);
+          ctx.stroke();
+          ctx.restore();
+        },
+      };
+
+      return {
+        canDraw: typeof Chart !== "undefined", // false: CDN unreachable, the table remains
+        summary: "",
+        isEstimated: false,
+        rows: [], // the text equivalent: some points of the Period
+
+        init() {
+          if (!this.$refs.data) return; // the history is still loading
+          data = JSON.parse(this.$refs.data.textContent);
+          data.points = data.points.map(([day, value, contributions]) => ({
+            time: Date.parse(day), value, contributions,
+          }));
+          onThemeChanged = () => this.draw();
+          document.addEventListener("pecule:theme-changed", onThemeChanged);
+          this.$watch("$store.ui.period", () => this.show());
+          this.show();
+        },
+
+        // Called by Alpine when HTMX replaces the section.
+        destroy() {
+          document.removeEventListener("pecule:theme-changed", onThemeChanged);
+          if (chart) chart.destroy();
+          chart = null;
+        },
+
+        get points() {
+          const start = data.periods[this.$store.ui.period] || data.periods.ytd;
+          return data.points.filter((point) => point.time >= Date.parse(start));
+        },
+
+        show() {
+          const points = this.points;
+          const [first, last] = [points[0], points[points.length - 1]];
+          const long = dayFormat({ day: "2-digit", month: "2-digit", year: "numeric" });
+          this.isEstimated = data.estimatedUntil !== null && Date.parse(data.estimatedUntil) > first.time;
+          this.summary =
+            "Du " + long.format(first.time) + " au " + long.format(last.time) +
+            " : valeur de " + formatMoney(first.value, "EUR") + " à " + formatMoney(last.value, "EUR") +
+            ", versements de " + formatMoney(first.contributions, "EUR") + " à " +
+            formatMoney(last.contributions, "EUR") + ". Le détail figure sous le graphique.";
+
+          // Evenly spread in time: the points themselves are closer together lately.
+          const chosen = new Set();
+          for (let n = 0; n < TABLE_ROWS; n++) {
+            const time = first.time + ((last.time - first.time) * n) / (TABLE_ROWS - 1);
+            chosen.add(points.filter((point) => point.time <= time).pop() || first);
+          }
+          chosen.add(last);
+          this.rows = Array.from(chosen, (point) => ({
+            date: long.format(point.time),
+            value: formatMoney(point.value, "EUR"),
+            contributions: formatMoney(point.contributions, "EUR"),
+            gain: formatSignedMoney(point.value - point.contributions),
+          }));
+          this.draw();
+        },
+
+        draw() {
+          if (!this.canDraw) return;
+          const points = this.points;
+          const styles = getComputedStyle(root);
+          const color = (name) => styles.getPropertyValue(name).trim();
+          const [start, end] = [points[0].time, points[points.length - 1].time];
+          const alone = points.length === 1; // bought today: a line would be invisible
+          const amounts = points.flatMap((point) => [point.value, point.contributions]);
+          const isNarrowRange = Math.max(...amounts) - Math.min(...amounts) < 10;
+          const amountFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: isNarrowRange ? 2 : 0 });
+          let ticks = null;
+
+          const line = (label, key, name) => ({
+            label,
+            data: points.map((point) => ({ x: point.time, y: point[key] })),
+            borderColor: color(name),
+            backgroundColor: color(name),
+            borderWidth: 2,
+            borderJoinStyle: "round",
+            pointRadius: alone ? 4 : 0,
+            pointHoverRadius: 4,
+            pointHoverBorderColor: color("--surface"),
+            pointHoverBorderWidth: 2,
+          });
+          const value = line("Valeur", "value", "--series-1");
+          const wash = color("--series-1") + "1a"; // 10 % opaque: the Total gain
+          value.fill = { target: 1, above: wash, below: wash };
+
+          if (chart) chart.destroy();
+          chart = new Chart(this.$refs.canvas, {
+            type: "line",
+            data: { datasets: [value, line("Versements", "contributions", "--series-2")] },
+            plugins: [crosshair],
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: false,
+              interaction: { mode: "index", intersect: false },
+              scales: {
+                x: {
+                  type: "linear",
+                  min: alone ? start - DAY : start,
+                  max: alone ? end + DAY : end,
+                  grid: { display: false },
+                  border: { color: color("--border-strong") },
+                  afterBuildTicks: (axis) => {
+                    ticks = dateTicks(start, end, Math.max(2, Math.floor(axis.chart.width / 95)));
+                    axis.ticks = ticks.values.map((time) => ({ value: time }));
+                  },
+                  ticks: {
+                    color: color("--muted"),
+                    autoSkip: false,
+                    maxRotation: 0,
+                    callback: (time) => ticks.format.format(time),
+                  },
+                },
+                y: {
+                  grace: "8%",
+                  grid: { color: color("--border") },
+                  border: { display: false },
+                  ticks: {
+                    color: color("--muted"),
+                    maxTicksLimit: 6,
+                    callback: (amount) => amountFormat.format(amount) + "\u00a0€",
+                  },
+                },
+              },
+              plugins: {
+                legend: { display: false }, // in HTML, under the chart
+                tooltip: {
+                  backgroundColor: color("--surface-raised"),
+                  borderColor: color("--border-strong"),
+                  borderWidth: 1,
+                  titleColor: color("--text-2"),
+                  bodyColor: color("--text"),
+                  footerColor: color("--text"),
+                  padding: 10,
+                  boxWidth: 12,
+                  boxHeight: 2,
+                  boxPadding: 6,
+                  callbacks: {
+                    title: (items) =>
+                      dayFormat({ day: "numeric", month: "long", year: "numeric" }).format(items[0].parsed.x),
+                    label: (item) => formatMoney(item.parsed.y, "EUR") + "  " + item.dataset.label,
+                    footer: (items) => {
+                      const point = points[items[0].dataIndex];
+                      return formatSignedMoney(point.value - point.contributions) + "  Gain total";
+                    },
+                  },
+                },
+              },
+            },
+          });
+        },
+      };
     });
 
     Alpine.data("allocation", function () {

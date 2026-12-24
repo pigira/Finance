@@ -27,6 +27,14 @@ class FallbackFxProvider(FxProvider):
             return quote
         return self._fallback.get_rate(currency, on_date)
 
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        try:
+            quotes = self._primary.get_rates(currency, start, end)
+        except ProviderError as exc:
+            logger.warning("FX provider %s failed (%s), using fallback", self._primary.name, exc)
+            quotes = []
+        return quotes or self._fallback.get_rates(currency, start, end)
+
 
 def build_price_provider(settings: Settings) -> PriceProvider:
     if settings.price_provider == "mock":

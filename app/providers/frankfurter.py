@@ -10,9 +10,15 @@ day, around 16:00 CET. Frankfurter exposes them as, for instance:
 business day and says so in "date". We keep that effective date in
 `FxQuote.rate_date`. The service layer additionally walks back day by day when
 a provider returns nothing, so the app does not depend on this behaviour.
+
+A range of dates is one request, whatever its length:
+
+    GET {base}/2024-03-14..2024-03-18?base=EUR&symbols=USD
+    -> {..., "rates": {"2024-03-14": {"USD": 1.0925}, "2024-03-15": {"USD": 1.0892}, ...}}
 """
 
 from datetime import date
+from typing import Any
 
 import httpx
 
@@ -32,24 +38,46 @@ class FrankfurterProvider(FxProvider):
         self._client = http_client or httpx.Client(timeout=timeout)
 
     def get_rate(self, currency: str, on_date: date) -> FxQuote | None:
-        url = f"{self._base_url}/{on_date.isoformat()}"
+        payload = self._get(on_date.isoformat(), currency)
+        if payload is None:
+            return None  # nothing published on or before that date
+        try:
+            return self._quote(currency, payload["date"], payload["rates"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ProviderError(f"Frankfurter: unexpected answer for {currency}") from exc
+
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        payload = self._get(f"{start.isoformat()}..{end.isoformat()}", currency)
+        if payload is None:
+            return []
+        try:
+            quotes = [
+                self._quote(currency, day, rates) for day, rates in sorted(payload["rates"].items())
+            ]
+        except (AttributeError, ValueError, KeyError, TypeError) as exc:
+            raise ProviderError(f"Frankfurter: unexpected answer for {currency}") from exc
+        # A range that starts on a weekend is answered from the Friday before it.
+        return [quote for quote in quotes if start <= quote.rate_date <= end]
+
+    def _get(self, dates: str, currency: str) -> Any:
+        """The JSON answer for one date or a range; None when there is no rate."""
+        url = f"{self._base_url}/{dates}"
         try:
             response = self._client.get(url, params={"base": "EUR", "symbols": currency})
         except httpx.HTTPError as exc:
             raise ProviderError(f"Frankfurter unreachable: {exc}") from exc
 
         if response.status_code == 404:
-            return None  # nothing published on or before that date
+            return None
         if response.status_code != 200:
             raise ProviderError(f"Frankfurter answered HTTP {response.status_code} for {currency}")
-
         try:
-            payload = response.json()
-            rate = float(payload["rates"][currency])
-            rate_date = date.fromisoformat(payload["date"])
-        except (ValueError, KeyError, TypeError) as exc:
+            return response.json()
+        except ValueError as exc:
             raise ProviderError(f"Frankfurter: unexpected answer for {currency}") from exc
 
+    def _quote(self, currency: str, day: str, rates: dict[str, float]) -> FxQuote:
+        rate = float(rates[currency])
         if rate <= 0:
             raise ProviderError(f"Frankfurter: invalid rate {rate} for {currency}")
-        return FxQuote(currency=currency, rate_date=rate_date, rate=rate, source=self.name)
+        return FxQuote(currency, date.fromisoformat(day), rate, self.name)

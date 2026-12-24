@@ -4,7 +4,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.orm import Session
 
 from app.calc import EUR
@@ -22,7 +22,7 @@ from app.providers.base import (
     quoted_currency_code,
 )
 from app.schemas import parse_date, parse_decimal
-from app.services import pricing
+from app.services import backfill, pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import last_refresh_at
 from app.web import (
@@ -56,6 +56,8 @@ def refresh(
     `auto=1` is sent by the automatic refresh on page load: it does not retry
     tickers that have just failed. The "Actualiser" button does.
     """
+    if not auto:
+        backfill.retry_failed()  # the dashboard then asks for them: see load_history
     pricing.refresh_all(session, price_provider, fx_provider, settings, retry_failed=not auto)
 
     # HTMX sends the address of the page the request comes from.
@@ -64,6 +66,19 @@ def refresh(
     refreshed_at = last_refresh_at(session, settings.display_timezone)
     context = {"last_refresh_at": refreshed_at, "view": view, "oob": True}
     return render(request, "partials/refresh_response.html", context)
+
+
+@router.post("/history")
+def load_history(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    price_provider: PriceProvider = Depends(get_price_provider),
+    fx_provider: FxProvider = Depends(get_fx_provider),
+) -> Response:
+    """Fetch the past prices and rates that the curves miss. The dashboard asks for it once
+    displayed, and shows its chart again on "history-loaded"."""
+    backfill.run(request.app.state.session_factory, price_provider, fx_provider, settings)
+    return Response(status_code=204, headers={"HX-Trigger": "history-loaded"})
 
 
 @router.get("/fragments/listings", response_class=HTMLResponse)

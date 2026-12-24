@@ -24,7 +24,7 @@ def replay(transactions: Iterable[Transaction], fallback_rate: float = 1.0) -> c
     A foreign transaction always has a rate (the forms require it). `fallback_rate`
     stands in for it should one be missing anyway.
     """
-    return calc.allocate(_movements(transactions, fallback_rate))
+    return calc.allocate(movements(transactions, fallback_rate))
 
 
 def open_lots(asset: Asset, fallback_rate: float = 1.0) -> list[tuple[Transaction, calc.Lot]]:
@@ -61,7 +61,7 @@ def open_quantities(
     rows = [
         row for row in asset.transactions if row.envelope_id == envelope.id and row is not without
     ]
-    return calc.open_quantities(_movements(rows))
+    return calc.open_quantities(movements(rows))
 
 
 # ---- checking a change ------------------------------------------------------------
@@ -129,7 +129,7 @@ def _refuse_oversold(entries: _Entries, envelope_ids: set[int], changed: int | N
     )
 
 
-def _movements(
+def movements(
     transactions: Iterable[Transaction], fallback_rate: float = 1.0
 ) -> list[calc.Movement]:
     """In order of entry, as calc.py expects them."""

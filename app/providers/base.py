@@ -93,6 +93,15 @@ class PricePoint:
 
 
 @dataclass(frozen=True)
+class PriceSeries:
+    """Past daily closes of a ticker, with the unit they are quoted in."""
+
+    points: list[PricePoint]  # oldest first
+    currency: str  # ISO code of the major unit; "" when unknown
+    price_scale: float
+
+
+@dataclass(frozen=True)
 class FxQuote:
     """An EUR-based FX rate: `rate` units of `currency` per 1 EUR."""
 
@@ -116,8 +125,9 @@ class PriceProvider(ABC):
         """Return the latest price. Raises ProviderError when unavailable."""
 
     @abstractmethod
-    def get_history(self, ticker: str, start: date, end: date) -> list[PricePoint]:
-        """Return daily closes from `start` to `end`, both included, oldest first."""
+    def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
+        """Return daily closes from `start` to `end`, both included. Raises ProviderError
+        when unavailable; no close in that range is not an error."""
 
 
 class FxProvider(ABC):
@@ -133,4 +143,10 @@ class FxProvider(ABC):
         when nothing was published on `on_date`. Return None when the provider
         has no rate on or just before that date. Raise ProviderError when the
         provider cannot be reached or does not know the currency.
+        """
+
+    @abstractmethod
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        """Return the rates published from `start` to `end`, both included, oldest first,
+        in as few requests as possible. Raises ProviderError like `get_rate`.
         """

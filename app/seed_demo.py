@@ -27,7 +27,7 @@ from app.db import init_db, make_engine, make_session_factory
 from app.models import Envelope, Transaction
 from app.providers import build_fx_provider, build_price_provider
 from app.schemas import EnvelopeForm, LotForm, SaleForm
-from app.services import envelopes, lots, pricing, sales
+from app.services import backfill, envelopes, lots, pricing, sales
 
 DEMO_FUND_ISIN = "ZZ000PECULE5"  # made-up ISIN ("ZZ" is not a country) with a valid check digit
 
@@ -187,7 +187,11 @@ def main() -> int:
     engine = make_engine(settings.database_url)
     init_db(engine)
 
-    with make_session_factory(engine)() as session:
+    session_factory = make_session_factory(engine)
+    price_provider = build_price_provider(settings)
+    fx_provider = build_fx_provider(settings)
+
+    with session_factory() as session:
         existing = session.scalar(select(func.count()).select_from(Transaction))
         if existing:
             print(f"The database already contains {existing} transaction(s): nothing was changed.")
@@ -221,9 +225,8 @@ def main() -> int:
             sales.create_sale(session, asset, envelope, SaleForm.model_validate(values))
 
         asset_count = len(lots.all_assets(session))
-        report = pricing.refresh_all(
-            session, build_price_provider(settings), build_fx_provider(settings), settings
-        )
+        report = pricing.refresh_all(session, price_provider, fx_provider, settings)
+    backfill.run(session_factory, price_provider, fx_provider, settings)
 
     print(
         f"Demo data created in {settings.database_url}: {len(DEMO_LOTS)} purchases, "

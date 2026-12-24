@@ -57,11 +57,22 @@ GLOSSARY.md). Percentages are given as typed (0.5 means 0.5 %), amounts in EUR.
 
 An Envelope whose exit tax is not filled in has an unknown tax (None), never 0. A
 total over several Envelopes keeps the part that is known, flagged as incomplete.
+
+Value over time
+---------------
+    value(day)             = sum of Open quantity x price x 1 / FX rate, all three on that day
+    Net contributions(day) = cost of the Lots bought so far - proceeds of the Sales so far
+    value - Net contributions = Total gain (Unrealized + Realized P/L) on that day
+
+Purchases and Sales count from their own day on. A published price or rate holds until the
+next one; where none is published, the known prices are joined by straight lines.
 """
 
-from collections.abc import Hashable, Sequence
+from bisect import bisect_right
+from collections.abc import Collection, Hashable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
+from functools import cached_property
 
 EUR = "EUR"
 
@@ -437,6 +448,156 @@ def compute_total_performance(
     # A Lot is either still open or sold, part by part: together, all that was ever bought.
     cost_eur = open_positions.cost_eur + realized.cost_eur
     return TotalPerformance(pl_eur=pl_eur, pl_pct=safe_ratio(pl_eur, cost_eur))
+
+
+# ---- history --------------------------------------------------------------------
+
+DAILY_MONTHS = 3  # recent enough for one point per day
+
+
+def months_before(day: date, months: int) -> date:
+    """Same day `months` earlier, or the last day of that month when it is shorter."""
+    month_index = day.year * 12 + day.month - 1 - months
+    first = date(month_index // 12, month_index % 12 + 1, 1)
+    next_month = (first + timedelta(days=31)).replace(day=1)
+    return min(first + timedelta(days=day.day - 1), next_month - timedelta(days=1))
+
+
+def days_to_keep(days: Iterable[date], today: date, also: Collection[date] = ()) -> list[date]:
+    """The days worth a point on a curve, among `days`: all of them for the last 3 months;
+    before that the last one of each week and of each year. The first one is kept, and so
+    are those of `also`."""
+    ordered = sorted(set(days))
+    daily_from = months_before(today, DAILY_MONTHS)
+    kept = []
+    for index, day in enumerate(ordered):
+        following = ordered[index + 1] if index + 1 < len(ordered) else None
+        ends_a_span = (
+            following is None
+            or following.year != day.year
+            or following.isocalendar()[:2] != day.isocalendar()[:2]
+        )
+        if index == 0 or day >= daily_from or ends_a_span or day in also:
+            kept.append(day)
+    return kept
+
+
+# (day, value), oldest first.
+Series = Sequence[tuple[date, float]]
+
+
+def _last_at(series: Series, day: date) -> float | None:
+    """The value on `day`, or the last one before it."""
+    index = bisect_right(series, day, key=lambda known: known[0])
+    return series[index - 1][1] if index else None
+
+
+@dataclass(frozen=True)
+class KnownValues:
+    """What is known over time of a price (in the asset currency) or of an FX rate."""
+
+    published: Series  # quotes: each holds until the next one
+    # Prices of the purchases and Sales, and typed prices: they stand in for the quotes
+    # before the first one.
+    others: Series = ()
+    # False: no longer quoted, `others` take over after the last quote too.
+    is_quoted: bool = True
+
+    def on(self, day: date) -> float | None:
+        """None only when nothing is known at all."""
+        if self.published and self.published[0][0] <= day:
+            last_day = self.published[-1][0]
+            if self.is_quoted or day <= last_day:
+                return _last_at(self.published, day)
+        return self._on_straight_lines(day)
+
+    @cached_property
+    def _all(self) -> Series:
+        return sorted((dict(self.others) | dict(self.published)).items())
+
+    def _on_straight_lines(self, day: date) -> float | None:
+        """Flat before the first known value and after the last one."""
+        known = self._all
+        if not known:
+            return None
+        index = bisect_right(known, day, key=lambda value: value[0])
+        if index == 0:
+            return known[0][1]
+        if index == len(known):
+            return known[-1][1]
+        (before, low), (after, high) = known[index - 1], known[index]
+        return low + (high - low) * (day - before).days / (after - before).days
+
+
+@dataclass(frozen=True)
+class PositionHistory:
+    """One Position over time: one Asset in one Envelope, still open or not."""
+
+    movements: Sequence[Movement]  # in order of entry, as for `allocate`
+    prices: KnownValues
+    rates: KnownValues | None  # None for an EUR asset
+
+
+@dataclass(frozen=True)
+class HistoryPoint:
+    """At the end of `day`."""
+
+    day: date
+    value_eur: float
+    contributions_eur: float  # Net contributions since the first purchase
+
+    @property
+    def gain_eur(self) -> float:
+        return self.value_eur - self.contributions_eur
+
+
+def value_history(positions: Sequence[PositionHistory], days: Sequence[date]) -> list[HistoryPoint]:
+    """Value and Net contributions of several Positions together, on each of `days`."""
+    values = [0.0] * len(days)
+    contributions = [0.0] * len(days)
+    for position in positions:
+        quantities = open_quantities(position.movements)
+        paid_in = net_contributions(position.movements)
+        for index, day in enumerate(days):
+            contributions[index] += _last_at(paid_in, day) or 0.0
+            quantity = _last_at(quantities, day)
+            if quantity:
+                price = position.prices.on(day) or 0.0
+                rate = position.rates.on(day) if position.rates else None
+                values[index] += quantity * price / (rate or 1.0)
+    return [HistoryPoint(*point) for point in zip(days, values, contributions, strict=True)]
+
+
+def net_contributions(history: Sequence[Movement]) -> list[tuple[date, float]]:
+    """Net contributions of a Position in EUR, at the end of each day on which they changed:
+    fees counted, each purchase and Sale at its own FX rate."""
+    realized = allocate(history).realized
+    by_date: dict[date, float] = {}
+    total = 0.0
+    for movement in _in_fifo_order(history):
+        content = movement.content
+        if isinstance(content, Lot):
+            total += (content.quantity * content.unit_price + content.fees) / content.fx_rate_buy
+        else:
+            # Not from the Sale itself: only the quantity that was held counts as sold.
+            total -= realized[movement.key].proceeds_eur
+        by_date[movement.trade_date] = total
+    return list(by_date.items())
+
+
+def period_starts(today: date, first: date) -> dict[str, date]:
+    """The day whose closing value each Period starts from, by code; never before `first`,
+    the first purchase. YTD starts from the last close of the previous year."""
+    starts = {
+        "1w": today - timedelta(days=7),
+        "1m": months_before(today, 1),
+        "3m": months_before(today, 3),
+        "ytd": date(today.year - 1, 12, 31),
+        "1y": months_before(today, 12),
+        "5y": months_before(today, 60),
+        "all": first,
+    }
+    return {code: max(start, first) for code, start in starts.items()}
 
 
 # ---- estimated costs ------------------------------------------------------------
