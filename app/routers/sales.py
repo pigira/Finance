@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -18,10 +18,12 @@ from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
     fee_schedule,
+    from_asset,
     fx_field_context,
     get_settings,
     page_context,
     read_form,
+    redirect_after_save,
     render,
     render_current_content,
     trade_form_state,
@@ -74,7 +76,7 @@ def create_sale(
         sales.create_sale(session, asset, envelope, _validate(data, settings))
     except (ValidationError, FormError) as exc:
         return _render_form(request, session, asset, envelope, values=data, errors=_messages(exc))
-    return RedirectResponse("/", status_code=303)
+    return redirect_after_save(request, asset)
 
 
 @router.post("/sales/{sale_id}", response_class=HTMLResponse)
@@ -98,7 +100,7 @@ def update_sale(
             errors=_messages(exc),
             sale=sale,
         )
-    return RedirectResponse("/", status_code=303)
+    return redirect_after_save(request, sale.asset)
 
 
 @router.delete("/sales/{sale_id}", response_class=HTMLResponse)
@@ -177,6 +179,7 @@ def _render_form(
         session,
         "portfolio",
         errors=errors or {},
+        from_asset=from_asset(request),
         sale=sale,
         asset=asset,
         envelope=envelope,

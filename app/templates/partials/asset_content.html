@@ -2,7 +2,7 @@
    with the Asset selected from "Tous". Like the dashboard, it is the #portfolio-content that
    the HTMX endpoints answer with when something changes. #}
 {% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, local_perf_title, fx_effect_title %}
-{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, position_summary with context %}
+{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, position_summary, row_actions, sales_table with context %}
 {% set asset = page.asset %}
 {% set position = page.position %}
 {% set page_url = asset_url(asset) %}
@@ -29,8 +29,35 @@
         <span class="cell-note">sortie {{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=true) }}</span>
         {%- else %}{{ nothing_left }}{% endif -%}
       </td>
+      <td class="col-actions">
+        {%- if position %}<a class="btn btn-quiet" href="{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, holding.envelope.id), asset.id) }}">Vendre<span class="sr-only"> depuis {{ holding.envelope.name }}</span></a>{% endif -%}
+      </td>
     </tr>
   </tbody>
+{%- endmacro %}
+
+{# A Lot, even sold in full: what it cost and is worth is about what is left of it. #}
+{% macro lot_row(lot) -%}
+{% set transaction = lot.transaction %}
+{% set is_foreign = asset.currency != "EUR" %}
+    <tr>
+      <td data-label="Date d'achat" class="col-date">{{ transaction.trade_date | date_fr }}<span class="lot-envelope">{{ transaction.envelope.name }}</span></td>
+      <td data-label="Quantité achetée">{{ transaction.quantity | qty }}</td>
+      <td data-label="Restante">{{ (lot.result.quantity if lot.result else 0) | qty }}{% if not lot.result %} <span class="badge" title="Vendu en totalité">vendu</span>{% endif %}</td>
+      <td data-label="Prix unitaire">
+        {{ transaction.unit_price | money(asset.currency) }}
+        {% if transaction.market_price is not none and transaction.market_price != transaction.unit_price %}<span class="cell-note" title="Cours du marché à la date d'achat">marché {{ transaction.market_price | money(asset.currency) }}</span>{% endif %}
+      </td>
+      <td data-label="Taux à l'achat">
+        {% if is_foreign and transaction.fx_rate %}
+        <span title="1 EUR = {{ transaction.fx_rate | rate }} {{ asset.currency }}{% if transaction.fx_source == 'manual' %} (taux saisi){% endif %}">{{ transaction.fx_rate | rate }}</span>
+        {% else %}{{ nothing_left }}{% endif %}
+      </td>
+      <td data-label="Coût (EUR)">{% if lot.result %}{{ lot.result.cost_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
+      <td data-label="Valeur (EUR)">{% if lot.result %}{{ lot.result.value_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
+      <td data-label="Plus-value latente" class="col-pl">{% if lot.result %}{{ pl_cell(lot.result, is_foreign) }}{{ discount_note(lot.result, asset.currency) }}{% else %}{{ nothing_left }}{% endif %}</td>
+      <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset, from_asset=asset.id, is_last=page.has_single_transaction) }}</div></td>
+    </tr>
 {%- endmacro %}
 {% set nothing_left %}<span aria-hidden="true">—</span><span class="sr-only">sans objet</span>{% endset %}
 
@@ -72,6 +99,7 @@
         <th scope="col">{{ gain_label() }}</th>
         <th scope="col">Plus-value latente</th>
         <th scope="col">Coûts estimés</th>
+        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     {% for holding in page.holdings %}
@@ -79,6 +107,60 @@
     {% endfor %}
   </table>
 </section>
+
+<section class="card positions-card lots-card" aria-labelledby="lots-title">
+  <header class="card-header">
+    <h2 id="lots-title" class="card-title">Achats</h2>
+    <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), asset.id) }}">{{ icon("plus") }}Ajouter un achat</a>
+  </header>
+  <table class="positions lots">
+    <thead>
+      <tr>
+        <th scope="col" class="col-date">Date d'achat</th>
+        <th scope="col" title="Quantité achetée">Achetée</th>
+        <th scope="col" title="Quantité pas encore vendue">Restante</th>
+        <th scope="col">Prix unitaire</th>
+        <th scope="col" title="Unités de devise pour 1 EUR, au moment de l'achat">Taux à l'achat</th>
+        <th scope="col" title="De la quantité restante, frais d'achat inclus">Coût (EUR)</th>
+        <th scope="col" title="De la quantité restante">Valeur (EUR)</th>
+        <th scope="col">Plus-value latente</th>
+        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set origin_groups = page.origin_groups %}
+      {% for group in origin_groups %}
+      {% if origin_groups | length > 1 or group.origin != "standard" %}
+      <tr class="origin-head"><th scope="rowgroup" colspan="9">{{ origin_labels[group.origin] }}</th></tr>
+      {% endif %}
+      {% for lot in group.lots %}
+      {{ lot_row(lot) }}
+      {% endfor %}
+      {% if origin_groups | length > 1 %}
+      <tr class="origin-total">
+        <th scope="row" class="col-date">Sous-total : {{ origin_labels[group.origin] }}</th>
+        <td class="subtotal-empty"></td>
+        <td data-label="Restante">{{ group.result.quantity | qty }}</td>
+        <td class="subtotal-empty" colspan="2"></td>
+        <td data-label="Coût (EUR)">{{ group.result.cost_eur | money }}</td>
+        <td data-label="Valeur (EUR)">{{ group.result.value_eur | money }}</td>
+        <td data-label="Plus-value latente" class="col-pl">{{ pl_cell(group.result, asset.currency != "EUR") }}{{ discount_note(group.result, asset.currency) }}</td>
+        <td class="col-actions"></td>
+      </tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% if view.sales %}
+<section class="card sales-card positions-card" aria-labelledby="sales-title">
+  <header class="card-header">
+    <h2 id="sales-title" class="card-title">Ventes</h2>
+  </header>
+  {{ sales_table(view.sales, names_asset=false, from_asset=asset.id) }}
+</section>
+{% endif %}
 
 <section class="card" aria-labelledby="facts-title"{% if position %} x-data="{ editing: false }"{% endif %}>
   <header class="card-header">

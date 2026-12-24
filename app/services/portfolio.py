@@ -34,15 +34,14 @@ MAX_NAMED_PARTS = 5
 
 @dataclass(frozen=True)
 class LotView:
-    """A Lot not sold in full."""
-
     transaction: Transaction  # as entered: its quantity is the original one
-    result: calc.LotResult  # on the remaining quantity
+    # On the remaining quantity. None: sold in full (only the page of an Asset shows it).
+    result: calc.LotResult | None
 
 
 @dataclass(frozen=True)
 class OriginGroupView:
-    """The lots of one row that share an origin, with their subtotal."""
+    """The lots of an Asset that share an origin, with the subtotal of what is left."""
 
     origin: str
     lots: list[LotView]
@@ -87,14 +86,7 @@ class PositionView:
 
     @property
     def origin_groups(self) -> list[OriginGroupView]:
-        """Its lots by origin, in the order of ORIGINS."""
-        groups = []
-        for origin in ORIGINS:
-            lots = [lot for lot in self.lots if lot.transaction.origin == origin]
-            if lots:
-                result = calc.compute_asset([lot.result for lot in lots])
-                groups.append(OriginGroupView(origin, lots, result))
-        return groups
+        return _by_origin(self.lots)
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
@@ -256,6 +248,18 @@ class AssetPageView:
     def position(self) -> PositionView | None:
         """The Consolidated position; None once everything is sold."""
         return self.view.selected_position
+
+    @property
+    def origin_groups(self) -> list[OriginGroupView]:
+        """All its Lots, those sold in full included, the oldest first in each Origin."""
+        open_lots = {lot.transaction.id: lot for lot in self.position.lots} if self.position else {}
+        lots = [row for row in self.asset.transactions if row.is_lot]
+        return _by_origin([open_lots.get(row.id) or LotView(row, None) for row in lots])
+
+    @property
+    def has_single_transaction(self) -> bool:
+        """Deleting it is the end of this page."""
+        return len(self.asset.transactions) == 1
 
 
 def build_asset_page(
@@ -632,6 +636,20 @@ def _taxed_discount_eur(position: PositionView) -> float:
         for lot in position.lots
         if lot.transaction.origin == "espp"
     )
+
+
+# ---- lots by origin ---------------------------------------------------------
+
+
+def _by_origin(lots: list[LotView]) -> list[OriginGroupView]:
+    """In the order of ORIGINS."""
+    groups = []
+    for origin in ORIGINS:
+        own_lots = [lot for lot in lots if lot.transaction.origin == origin]
+        if own_lots:
+            result = calc.compute_asset([lot.result for lot in own_lots if lot.result])
+            groups.append(OriginGroupView(origin, own_lots, result))
+    return groups
 
 
 # ---- filter by origin -------------------------------------------------------

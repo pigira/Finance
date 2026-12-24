@@ -5,7 +5,7 @@
 {% block heading %}{{ page_title }}{% endblock %}
 
 {% block content %}
-<form class="lot-form" method="post" action="{{ '/lots/%d' | format(lot.id) if lot else '/lots' }}" novalidate
+<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id) if lot else '/lots', from_asset) }}" novalidate
       x-data='lotForm({{ form_state | tojson }})'>
 
   {% if errors %}
@@ -216,7 +216,7 @@
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ "Enregistrer les modifications" if lot else "Enregistrer l'achat" }}</button>
-    <a class="btn" href="/">Annuler</a>
+    <a class="btn" href="{{ '/assets/%d' | format(from_asset) if from_asset else '/' }}">Annuler</a>
   </div>
 </form>
 {% endblock %}

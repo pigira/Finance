@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -64,6 +64,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         gain_labels=GAIN_LABELS,
         dashboard_url=dashboard_url,
         asset_url=asset_url,
+        coming_from=coming_from,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
     )
@@ -133,6 +134,30 @@ def asset_content(request: Request, session: Session, asset_id: str) -> dict[str
 
 def asset_url(asset: Asset) -> str:
     return f"/assets/{asset.id}"
+
+
+# ---- forms opened from the page of an Asset: /lots/3/edit?from_asset=1 ------------------
+# They go back there once saved or cancelled. An id, not an address: nobody can make a
+# form lead to another site.
+
+
+def coming_from(url: str, asset_id: int | None) -> str:
+    """`url`, of a form or of what it posts to, opened from the page of that Asset (None:
+    from the dashboard)."""
+    if asset_id is None:
+        return url
+    return f"{url}{'&' if '?' in url else '?'}from_asset={asset_id}"
+
+
+def from_asset(request: Request) -> int | None:
+    return id_or_none(request.query_params.get("from_asset"))
+
+
+def redirect_after_save(request: Request, asset: Asset) -> RedirectResponse:
+    """`asset`: of the Lot or the Sale just saved. It may be another one than the page the
+    purchase form was opened from."""
+    url = "/" if from_asset(request) is None else asset_url(asset)
+    return RedirectResponse(url, status_code=303)
 
 
 # ---- the selection, kept in the address: /?envelope=2&asset=1&origin=rsu ---------------

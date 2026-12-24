@@ -238,3 +238,143 @@ def test_the_chart_is_asked_for_again_on_the_same_page(
     # Every place it replaces is on the page.
     for target in re.search(r'hx-select-oob="(.*?)"', chart)[1].split(","):
         assert f'id="{target.removeprefix("#")}"' in html
+
+
+# ---- its Lots and its Sales -----------------------------------------------------------
+
+
+def lots_of(html: str) -> list[str]:
+    """The rows of the "Achats" table: headings, Lots and subtotals by Origin."""
+    return re.findall(r"<tr.*?</tr>", section(html, "lots-title").split("<tbody>")[1], re.S)
+
+
+def cells(row: str) -> dict[str, str]:
+    """The text of each labelled cell."""
+    found = re.findall(r'<td data-label="(.*?)"[^>]*>(.*?)</td>', row, re.S)
+    # Not str.split(): it would also replace the no-break spaces of the numbers.
+    return {
+        label: re.sub(r"[ \n]+", " ", re.sub(r"<.*?>", " ", cell)).strip(" \n")
+        for label, cell in found
+    }
+
+
+def test_the_lots_of_every_envelope_are_there_by_origin_with_subtotals(
+    three_assets: None, client: TestClient, session: Session, settings: Settings
+) -> None:
+    standard, first, standard_total, rsu, second, rsu_total = lots_of(
+        page(client, f"/assets/{MSFT}")
+    )
+    assert "Standard" in standard and "RSU" in rsu
+    assert "Sous-total : Standard" in standard_total and "Sous-total : RSU" in rsu_total
+    assert "Compte par défaut" in first and "PEA" in second
+    # 10 bought, 2 sold since.
+    assert cells(first)["Quantité achetée"] == "10"
+    assert cells(first)["Restante"] == cells(standard_total)["Restante"] == "8"
+    assert cells(second)["Restante"] == "5"
+    assert cells(first)["Valeur (EUR)"] == f"3{NNBSP}636,36{NBSP}€"
+
+    # The subtotals add up to the key figures.
+    asset_page = build_asset_page(session, settings, MSFT)
+    for name in ("quantity", "cost_eur", "value_eur", "pl_eur"):
+        assert sum(getattr(g.result, name) for g in asset_page.origin_groups) == pytest.approx(
+            getattr(asset_page.position.result, name)
+        )
+
+
+def test_lots_sold_in_full_are_there_too(
+    three_assets: None, client: TestClient, session: Session
+) -> None:
+    sold = lots_of(page(client, f"/assets/{SOLD}"))
+    assert len(sold) == 2
+    for row, lot_id in zip(sold, (3, 4), strict=True):
+        assert cells(row)["Quantité achetée"] == "10"
+        assert cells(row)["Restante"] == "0 vendu"
+        assert "12/09/2023" in row and f'href="/lots/{lot_id}/edit?from_asset={SOLD}"' in row
+
+    # Also when the Position is still open: 10 + 5 bought, 12 sold.
+    add_lot_b = {**MSFT_LOT_B, "envelope_id": str(DEFAULT)}
+    client.post("/lots", data=add_lot_b)
+    client.post(
+        f"/sales?asset_id={MSFT}&envelope_id={DEFAULT}",
+        data={**MSFT_SALE, "trade_date": "02/09/2025", "quantity": "10"},
+    )
+    remaining = [cells(row).get("Restante") for row in lots_of(page(client, f"/assets/{MSFT}"))]
+    assert "0 vendu" in remaining and "3" in remaining
+
+
+def test_the_sales_are_there_with_their_realized_pl(three_assets: None, client: TestClient) -> None:
+    sales = section(page(client, f"/assets/{SOLD}"), "sales-title")
+    assert f"+147,00{NBSP}€" in sales and f"−103,00{NBSP}€" in sales
+    assert "Compte par défaut" in sales and "PEA" in sales
+    assert sales.count("hx-delete=") == 2
+    fund = page(client, f"/assets/{FUND}")
+    assert 'id="sales-title"' not in fund
+
+
+# ---- actions, and coming back ------------------------------------------------------------
+
+
+def test_forms_opened_from_the_page_come_back_to_it(three_assets: None, client: TestClient) -> None:
+    html = page(client, f"/assets/{MSFT}")
+    back = f"/assets/{MSFT}"
+    forms = {
+        f"/lots/new?asset_id={MSFT}&from_asset={MSFT}": {**MSFT_LOT_B, "quantity": "1"},
+        f"/lots/1/edit?from_asset={MSFT}": {**MSFT_LOT_A, "fees": "2"},
+        f"/sales/new?asset_id={MSFT}&envelope_id={PEA}&from_asset={MSFT}": {
+            **MSFT_SALE,
+            "quantity": "1",
+        },
+        f"/sales/6/edit?from_asset={MSFT}": {**MSFT_SALE, "quantity": "1"},
+    }
+    for url, values in forms.items():
+        assert f'href="{url}"' in html, url
+        form = page(client, url)
+        assert f'<a class="btn" href="{back}">Annuler</a>' in form
+        action = re.search(r'<form class="lot-form" method="post" action="(.*?)"', form)[1]
+        # An error shows the form again, which still knows where it comes from.
+        refused = client.post(action, data={**values, "quantity": "0"})
+        assert refused.status_code == 422
+        assert f'action="{action}"' in unescape(refused.text)
+        saved = client.post(action, data=values, follow_redirects=False)
+        assert (saved.status_code, saved.headers["location"]) == (303, back), url
+
+
+def test_forms_opened_elsewhere_go_to_the_dashboard(three_assets: None, client: TestClient) -> None:
+    for query in ("", "?from_asset=", "?from_asset=https://example.com", "?from_asset=//x"):
+        assert '<a class="btn" href="/">Annuler</a>' in page(client, f"/lots/1/edit{query}")
+        saved = client.post(f"/lots/1{query}", data=MSFT_LOT_A, follow_redirects=False)
+        assert saved.headers["location"] == "/"
+
+
+def test_a_purchase_of_another_asset_goes_to_the_page_of_that_one(
+    three_assets: None, client: TestClient
+) -> None:
+    saved = client.post(f"/lots?from_asset={MSFT}", data=MANUAL_FUND_LOT, follow_redirects=False)
+    assert saved.headers["location"] == f"/assets/{FUND}"
+
+
+def test_a_deletion_stays_on_the_page(three_assets: None, client: TestClient) -> None:
+    headers = {"HX-Current-URL": f"{BASE_URL}/assets/{SOLD}"}
+    # A Lot behind a Sale cannot go: the page says why, and changes nothing.
+    refused = unescape(client.delete("/lots/3", headers=headers).text)
+    assert "Modification refusée" in refused and f'data-url="/assets/{SOLD}"' in refused
+    assert len(lots_of(refused)) == 2
+
+    deleted = unescape(client.delete("/sales/7", headers=headers).text)
+    assert f'data-url="/assets/{SOLD}"' in deleted
+    assert "Quantité : 10" in key_figures(deleted)  # open again
+
+
+def test_deleting_the_last_transaction_goes_back_to_the_dashboard(
+    three_assets: None, client: TestClient
+) -> None:
+    html = page(client, f"/assets/{FUND}")
+    assert "C'est la dernière opération de cet actif" in html
+    assert "dernière opération" not in page(client, f"/assets/{SOLD}")
+
+    headers = {"HX-Current-URL": f"{BASE_URL}/assets/{FUND}"}
+    response = client.delete("/lots/5", headers=headers)
+    assert (response.status_code, response.headers["HX-Redirect"]) == (200, "/")
+    assert client.get(f"/assets/{FUND}").status_code == 404
+    # A refresh still running in another tab has nothing to redraw there.
+    assert "portfolio-content" not in client.post("/refresh", headers=headers).text

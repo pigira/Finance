@@ -3,31 +3,13 @@
    endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
 {% set selection = view.selection %}
 {% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, period_performance, local_perf_title, fx_effect_title %}
-{% from "portfolio_macros.html" import discount_tip, discount_note, not_by_origin, position_summary with context %}
+{% from "portfolio_macros.html" import delete_attributes, discount_tip, discount_note, not_by_origin, position_summary, row_actions, sales_table with context %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
 {% macro select_attributes(url) -%}
 hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content" hx-swap="outerHTML"
         hx-replace-url="true" hx-sync="#portfolio-content:replace"
-{%- endmacro %}
-
-{# Delete a Lot or a Sale, after a confirmation. #}
-{% macro delete_attributes(transaction, asset) -%}
-{% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) -%}
-hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
-        hx-confirm="Supprimer {{ "la vente" if transaction.is_sale else "l'achat" }} du {{ transaction.trade_date | date_fr }} ({{ transaction.quantity | qty }} × {{ asset.name }}) ?"
-{%- endmacro %}
-
-{# Edit and delete a Lot or a Sale. #}
-{% macro row_actions(transaction, asset) -%}
-{% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) %}
-{% set this_one, the_one = ("cette vente", "la vente") if transaction.is_sale else ("cet achat", "l'achat") %}
-<a class="icon-btn" href="{{ url }}/edit" title="Modifier {{ this_one }}"
-   aria-label="Modifier {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
-<button type="button" class="icon-btn icon-btn-danger" title="Supprimer {{ this_one }}"
-        aria-label="Supprimer {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})"
-        {{ delete_attributes(transaction, asset) }}>{{ icon("trash") }}</button>
 {%- endmacro %}
 
 {# "⋯": the actions of a row. The popover closes on the choice of an entry that stays on
@@ -240,40 +222,6 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 {% endif %}
 {%- endmacro %}
 
-{# The "Ventes" table shares the look of the positions. It names the Envelope of each
-   Sale, unless one is selected. #}
-{% macro sales_head() -%}
-  <thead>
-    <tr>
-      <th scope="col" class="col-date">Date</th>
-      <th scope="col" class="col-asset">Actif</th>
-      {% if not selection.envelope %}<th scope="col" class="col-envelope">Compte</th>{% endif %}
-      <th scope="col">Quantité</th>
-      <th scope="col">Prix unitaire</th>
-      <th scope="col">Plus-value réalisée</th>
-      <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
-    </tr>
-  </thead>
-{%- endmacro %}
-
-{% macro sale_body(sale) -%}
-  {% set transaction = sale.transaction %}
-  {% set asset = transaction.asset %}
-  <tbody class="position">
-    <tr class="position-row">
-      <td data-label="Date" class="col-date">{{ transaction.trade_date | date_fr }}</td>
-      <td class="col-asset">
-        <a class="asset-name" href="{{ asset_url(asset) }}" title="Ouvrir la fiche">{{ asset.name }}</a>
-      </td>
-      {% if not selection.envelope %}<td data-label="Compte" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
-      <td data-label="Quantité">{{ transaction.quantity | qty }}</td>
-      <td data-label="Prix unitaire">{{ transaction.unit_price | money(asset.currency) }}</td>
-      <td data-label="Plus-value réalisée" class="col-pl">{{ pl_cell(sale.result, sale.is_foreign) }}</td>
-      <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset) }}</div></td>
-    </tr>
-  </tbody>
-{%- endmacro %}
-
 {# data-url: what this content is about. app.js drops a refresh that is about something else. #}
 <div id="portfolio-content" class="portfolio" {% if oob %}hx-swap-oob="true" {% endif %}data-url="{{ dashboard_url(selection) }}">
 {% if flash_error %}
@@ -381,12 +329,7 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
   <header class="card-header">
     <h2 id="sales-title" class="card-title">Ventes</h2>
   </header>
-  <table class="positions sales">
-    {{ sales_head() }}
-    {% for sale in view.sales %}
-    {{ sale_body(sale) }}
-    {% endfor %}
-  </table>
+  {{ sales_table(view.sales, names_envelope=not selection.envelope) }}
 </section>
 {% endif %}
 
