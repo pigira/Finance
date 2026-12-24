@@ -28,11 +28,6 @@ def count(session: Session, model: type) -> int:
     return session.scalar(select(func.count()).select_from(model))
 
 
-def by_asset_view(html: str) -> str:
-    """The page up to the "Par compte" table, which repeats every row per envelope."""
-    return html.split('id="positions-by-envelope"')[0]
-
-
 # ---- pages --------------------------------------------------------------------
 
 
@@ -155,7 +150,7 @@ def test_second_lot_reuses_the_asset_and_shows_sub_rows(
     assert count(session, Asset) == 1
     assert count(session, Transaction) == 2
 
-    html = by_asset_view(client.get("/").text)
+    html = client.get("/").text
     assert html.count('class="chevron"') == 1
     assert "15/03/2024" in html and "02/06/2025" in html
 

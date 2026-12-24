@@ -7,9 +7,8 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.services.export import envelopes_csv, transactions_csv
-from app.services.portfolio import build_portfolio
 from app.timeutil import local_today
-from app.web import get_settings, page_context, render, valid_origin
+from app.web import get_settings, page_context, render, view_of
 
 router = APIRouter()
 
@@ -17,12 +16,10 @@ router = APIRouter()
 @router.get("/", response_class=HTMLResponse)
 def portfolio_page(
     request: Request,
-    origin: str | None = None,
     session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
-    """`origin` filters the positions table: /?origin=espp."""
-    view = build_portfolio(session, settings, origin=valid_origin(origin))
+    """The parameters say what is selected: see `dashboard_url`."""
+    view = view_of(request, session, request.query_params)
     return render(request, "portfolio.html", page_context(request, session, "portfolio", view=view))
 
 

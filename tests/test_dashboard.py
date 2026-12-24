@@ -1,4 +1,4 @@
-"""The dashboard once something was sold: KPI cards, subtotals of Realized P/L, estimated costs."""
+"""The dashboard once something was sold: KPI cards, Realized P/L, estimated costs."""
 
 import re
 from html import unescape
@@ -53,9 +53,9 @@ def partly_sold(session: Session, msft_lot: int, etf_lot: int) -> None:
     session.expire_all()
 
 
-def kpi_cards(client: TestClient) -> dict[str, str]:
+def kpi_cards(client: TestClient, url: str = "/") -> dict[str, str]:
     """Label -> HTML of each card, in the order shown."""
-    section = unescape(client.get("/").text).split('class="key-figures"')[1].split("</section>")[0]
+    section = unescape(client.get(url).text).split('class="key-figures"')[1].split("</section>")[0]
     cards = section.split("<article")[1:]
     return {re.search(r'kpi-label">(.*?)\s*<', card)[1]: card for card in cards}
 
@@ -83,20 +83,21 @@ def test_the_origin_filter_leaves_total_performance_alone(
     assert filtered.total_performance == build_portfolio(session, settings).total_performance
 
 
-def test_realized_pl_is_subtotalled_by_envelope(
+def test_realized_pl_of_each_envelope(
     partly_sold: None, session: Session, settings: Settings, pea: Envelope
 ) -> None:
     closed = add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
     sell(session, closed, FULL_ETF_SALE)
     session.expire_all()
 
-    default, emptied = build_portfolio(session, settings).sales_by_envelope
-    assert default.totals.pl_eur == pytest.approx(1046.82, abs=0.01)
+    default = build_portfolio(session, settings, envelope_id=1)
+    assert default.realized.pl_eur == pytest.approx(1046.82, abs=0.01)
     assert default.has_foreign_sale
     # 10 x 95 - 1, bought 802.
-    assert (emptied.envelope.name, emptied.has_foreign_sale) == ("PEA", False)
-    assert emptied.totals.pl_eur == pytest.approx(147.00, abs=0.01)
-    assert emptied.totals.pl_pct == pytest.approx(147 / 802)
+    emptied = build_portfolio(session, settings, envelope_id=pea.id)
+    assert not emptied.has_foreign_sale
+    assert emptied.realized.pl_eur == pytest.approx(147.00, abs=0.01)
+    assert emptied.realized.pl_pct == pytest.approx(147 / 802)
 
 
 # ---- KPI cards --------------------------------------------------------------------
@@ -162,22 +163,16 @@ def test_the_cards_with_only_closed_positions(
     assert f"0,00{NBSP}€ / an" in cards["Coûts estimés"]
 
 
-# ---- "Ventes", "Par compte" -----------------------------------------------------------
-
-
-def test_the_sales_by_envelope_close_with_a_subtotal(
+def test_the_realized_card_follows_the_selected_envelope(
     client: TestClient, session: Session, settings: Settings, partly_sold: None, pea: Envelope
 ) -> None:
     closed = add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
     sell(session, closed, FULL_ETF_SALE)
 
-    flat, grouped = client.get("/").text.split('id="sales-by-envelope"')
-    assert "Sous-total" not in flat.split('class="card sales-card')[1]
-    default, emptied = re.findall(r'<tr class="subtotal-row">.*?</tr>', grouped, re.S)
-    assert f"Sous-total{NBSP}: Compte par défaut" in default
+    default = kpi_cards(client, "/?envelope=1")["Plus-value réalisée"]
     assert f"+1{NNBSP}046,82{NBSP}€" in default and f"+21,89{NBSP}%" in default
     assert f"−9,79{NBSP}€" in default.split("dont effet de change")[1]
-    assert f"Sous-total{NBSP}: PEA" in emptied
+    emptied = kpi_cards(client, f"/?envelope={pea.id}")["Plus-value réalisée"]
     assert f"+147,00{NBSP}€" in emptied and f"+18,33{NBSP}%" in emptied
     assert "effet de change" not in emptied
 
@@ -245,7 +240,9 @@ def test_the_exit_tax_tooltip_says_it_covers_open_positions_only(
     client: TestClient, session: Session, costs_filled_in: None, msft_lot: int
 ) -> None:
     def tip() -> str:
-        return re.search(r'data-tip="([^"]*)"', kpi_cards(client)["Coûts estimés"])[1]
+        annual, exit_cost = re.findall(r'data-tip="([^"]*)"', kpi_cards(client)["Coûts estimés"])
+        assert "Frais du compte" in annual
+        return exit_cost
 
     assert "sur les positions ouvertes uniquement" in tip()
     assert "c'est un majorant" in tip()

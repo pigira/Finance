@@ -16,14 +16,14 @@ def home(client: TestClient, url: str = "/") -> str:
     return unescape(client.get(url).text)
 
 
-def by_asset(html: str) -> str:
-    """The "Par actif" table alone."""
-    return html.split('id="positions-table"')[1].split("</table>\n  <table")[0]
+def positions_table(html: str) -> str:
+    """The positions table alone."""
+    return html.split('id="positions-table"')[1].split("</section>")[0]
 
 
 def position(html: str, name: str) -> str:
-    """The whole <tbody> of one Asset in "Par actif": its row, its menu and its details."""
-    bodies = by_asset(html).split('<tbody class="position"')[1:]
+    """The whole <tbody> of one Asset in the positions table: its row, its menu and its details."""
+    bodies = positions_table(html).split('<tbody class="position"')[1:]
     return next(body for body in bodies if f'data-name="{name.lower()}' in body)
 
 
@@ -45,7 +45,7 @@ def menu(body: str) -> str:
 
 
 def test_the_table_has_three_columns_and_a_menu(client: TestClient, demo_portfolio: None) -> None:
-    head = by_asset(home(client)).split("</thead>")[0]
+    head = positions_table(home(client)).split("</thead>")[0]
     headers = [re.sub(r"<.*?>", "", cell) for cell in re.findall(r"<th.*?</th>", head)]
     assert headers == ["Actif", "Valeur", "Plus-value latente", "Actions"]
 
@@ -68,7 +68,7 @@ def test_two_assets_with_the_same_name_are_told_apart_by_their_ticker(
     client: TestClient, demo_portfolio: None
 ) -> None:
     html = home(client)
-    names = re.findall(r'<span class="asset-name">(.*?)</span>', by_asset(html))
+    names = re.findall(r'<span class="asset-name">(.*?)</span>', positions_table(html))
     etf = "iShares Core MSCI World UCITS ETF USD (Acc)"
     assert {f"{etf} · IWDA.AS", f"{etf} · SWDA.L", "Microsoft Corporation"} < set(names)
     assert f'aria-label="Actions : {etf} · SWDA.L"' in html
@@ -78,7 +78,7 @@ def test_two_assets_with_the_same_name_are_told_apart_by_their_ticker(
 
 
 def test_every_row_expands_even_with_a_single_lot(client: TestClient, demo_portfolio: None) -> None:
-    table = by_asset(home(client))
+    table = positions_table(home(client))
     rows = table.count('<tr class="position-row">')
     assert rows == 4
     assert table.count('class="chevron"') == table.count('class="lots"') == rows

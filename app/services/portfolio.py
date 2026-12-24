@@ -108,12 +108,12 @@ class PositionView:
 
 @dataclass
 class EnvelopeGroupView:
-    """The Positions held in one Envelope ("Par compte" view), with their subtotals."""
+    """The open Positions of one Envelope, with their totals."""
 
     envelope: Envelope
     positions: list[PositionView]
     totals: calc.PortfolioResult
-    costs: calc.CostEstimate | None  # None when reduced to one origin
+    costs: calc.CostEstimate
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
@@ -131,22 +131,6 @@ class SaleView:
 
 
 @dataclass(frozen=True)
-class EnvelopeSalesView:
-    """The Sales made in one Envelope ("Par compte" view)."""
-
-    envelope: Envelope
-    sales: list[SaleView]
-
-    @property
-    def totals(self) -> calc.RealizedResult:
-        return calc.compute_realized([sale.result for sale in self.sales])
-
-    @property
-    def has_foreign_sale(self) -> bool:
-        return any(sale.is_foreign for sale in self.sales)
-
-
-@dataclass(frozen=True)
 class AllocationSlice:
     label: str
     value_eur: float
@@ -156,60 +140,75 @@ class AllocationSlice:
 
 @dataclass
 class PositionsTableView:
-    """What the positions table lists: everything, or only the lots of one origin.
-    The KPIs and the donuts always describe the whole portfolio."""
+    """What the positions table lists: every Position of the selected Envelope (of the
+    portfolio without one), or only the lots of one origin."""
 
     origin: str | None  # None: no filter
-    positions: list[PositionView]  # "Par actif"
-    envelope_groups: list[EnvelopeGroupView]  # "Par compte"
+    positions: list[PositionView]
     totals: calc.PortfolioResult
+
+
+@dataclass(frozen=True)
+class EnvelopeValue:
+    """One entry of the Envelope bar."""
+
+    envelope: Envelope
+    value_eur: float
+
+
+@dataclass(frozen=True)
+class Selection:
+    """What the page is about: everything, one Envelope, or one Asset (in that Envelope, or
+    in all of them without one). The origin filter goes with it, but reduces the
+    positions table only."""
+
+    envelope: Envelope | None = None
+    asset: Asset | None = None
+    origin: str | None = None
 
 
 @dataclass
 class PortfolioView:
-    consolidated_positions: list[PositionView]  # one per Asset ("Par actif" view)
-    envelope_groups: list[EnvelopeGroupView]
+    # The whole portfolio, whatever is selected.
+    consolidated_positions: list[PositionView]  # one per Asset
+    envelope_groups: list[EnvelopeGroupView]  # only the Envelopes with an open Position
+    envelope_bar: list[EnvelopeValue]  # every Envelope that has transactions
+    portfolio_value_eur: float
+    is_empty: bool  # no transaction at all
+
+    selection: Selection
+    # The key figures: they add up `positions` and `sales`, both of the selection. The
+    # origin filter leaves them alone: FIFO ignores the Origin, so a Sale has none.
+    positions: list[PositionView]
     totals: calc.PortfolioResult
     costs: calc.CostEstimate
-    allocations: dict[str, list[AllocationSlice]]
-    table: PositionsTableView
-    # Every Sale, most recent first, Closed positions included. The origin filter leaves
-    # them alone: FIFO ignores the Origin, so a Sale has none.
-    sales: list[SaleView]
+    sales: list[SaleView]  # most recent first, Closed positions included
     realized: calc.RealizedResult
     total_performance: calc.TotalPerformance
+    # These two stay at the level of the Envelope (or of the portfolio) when an Asset is
+    # selected: they are where the others are, to switch to one of them.
+    table: PositionsTableView
+    allocations: dict[str, list[AllocationSlice]]  # empty without an open Position
+    # Whether something was sold at that level: the exit tax ignores what it realized.
+    exit_tax_ignores_sales: bool
+
     last_refresh_at: datetime | None
     refresh_is_due: bool
 
     @property
-    def is_empty(self) -> bool:
-        """No transaction at all: a Closed position always has a Sale."""
-        return not self.consolidated_positions and not self.sales
-
-    @property
-    def sales_by_envelope(self) -> list[EnvelopeSalesView]:
-        """In the order of the positions table, then the Envelopes left without a Position."""
-        by_envelope: dict[Envelope, list[SaleView]] = {}
-        for sale in self.sales:
-            by_envelope.setdefault(sale.transaction.envelope, []).append(sale)
-        held = [group.envelope for group in self.envelope_groups]
-        emptied = sorted(set(by_envelope) - set(held), key=lambda envelope: envelope.name)
-        return [
-            EnvelopeSalesView(envelope, by_envelope[envelope])
-            for envelope in held + emptied
-            if envelope in by_envelope
-        ]
+    def selected_position(self) -> PositionView | None:
+        return self.positions[0] if self.selection.asset else None
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
         return sorted(
-            name for group in self.envelope_groups for name in group.envelopes_without_exit_tax
+            {n for position in self.positions for n in position.envelopes_without_exit_tax}
         )
 
     @property
     def has_foreign(self) -> bool:
         """Whether an open Position has an FX effect."""
-        return any(position.is_foreign for position in self.consolidated_positions)
+        return any(position.is_foreign for position in self.positions)
 
     @property
     def has_foreign_sale(self) -> bool:
@@ -226,8 +225,12 @@ def build_portfolio(
     settings: Settings,
     now: datetime | None = None,
     origin: str | None = None,
+    envelope_id: int | None = None,
+    asset_id: int | None = None,
 ) -> PortfolioView:
-    """`origin` reduces the positions table to the lots of that origin."""
+    """`envelope_id` and `asset_id` select what the page is about; an Envelope without
+    transaction, or an Asset without open Position there, is ignored. `origin` reduces the
+    positions table to the lots of that origin."""
     now = now or utc_now()
     prices = pricing.latest_prices(session)
     rates = pricing.latest_fx_rates(session)
@@ -256,20 +259,48 @@ def build_portfolio(
     for position in positions:
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
-    totals = calc.compute_portfolio([position.result for position in positions])
-    table = PositionsTableView(origin, positions, groups, totals)
-    sales = _all_sales(session, rates)
-    realized = calc.compute_realized([sale.result for sale in sales])
+    all_sales = _all_sales(session, rates)
+    bar = _build_envelope_bar(groups, all_sales)
+
+    # First the Envelope...
+    envelope = next((e.envelope for e in bar if e.envelope.id == envelope_id), None)
+    level_positions, level_sales = positions, all_sales
+    if envelope is None and envelope_id is not None:
+        asset_id = None  # back to everything, not to that Asset in every Envelope
+    if envelope is not None:
+        level_positions = [
+            position
+            for group in groups
+            if group.envelope.id == envelope.id
+            for position in group.positions
+        ]
+        level_sales = [s for s in all_sales if s.transaction.envelope_id == envelope.id]
+
+    # ... then the Asset inside it.
+    selected_positions, selected_sales = level_positions, level_sales
+    asset = next((p.asset for p in level_positions if p.asset.id == asset_id), None)
+    if asset is not None:
+        selected_positions = [p for p in level_positions if p.asset.id == asset.id]
+        selected_sales = [s for s in level_sales if s.transaction.asset_id == asset.id]
+
+    totals = calc.compute_portfolio([position.result for position in selected_positions])
+    realized = calc.compute_realized([sale.result for sale in selected_sales])
     return PortfolioView(
         consolidated_positions=positions,
         envelope_groups=groups,
+        envelope_bar=bar,
+        portfolio_value_eur=sum(group.totals.value_eur for group in groups),
+        is_empty=not positions and not all_sales,  # a Closed position always has a Sale
+        selection=Selection(envelope, asset, origin),
+        positions=selected_positions,
         totals=totals,
-        costs=calc.add_up_costs([group.costs for group in groups]),
-        allocations=_build_allocations(positions, groups),
-        table=table if origin is None else _only_origin(table, origin),
-        sales=sales,
+        costs=calc.add_up_costs([position.costs for position in selected_positions]),
+        sales=selected_sales,
         realized=realized,
         total_performance=calc.compute_total_performance(totals, realized),
+        table=_build_table(level_positions, origin),
+        allocations=_build_allocations(level_positions),
+        exit_tax_ignores_sales=bool(level_sales),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
     )
@@ -423,7 +454,7 @@ def _all_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
     return sales
 
 
-# ---- positions by envelope ("Par compte") -------------------------------------
+# ---- positions by envelope ---------------------------------------------------------
 
 
 def _build_envelope_groups(
@@ -462,6 +493,18 @@ def _build_envelope_groups(
     return groups
 
 
+def _build_envelope_bar(
+    groups: list[EnvelopeGroupView], sales: list[SaleView]
+) -> list[EnvelopeValue]:
+    """Largest Envelope first, then those left with Closed positions only, by name."""
+    held = [EnvelopeValue(group.envelope, group.totals.value_eur) for group in groups]
+    emptied = {sale.transaction.envelope for sale in sales} - {entry.envelope for entry in held}
+    return held + [
+        EnvelopeValue(envelope, 0.0)
+        for envelope in sorted(emptied, key=lambda envelope: envelope.name)
+    ]
+
+
 def _attach_costs(
     envelope: Envelope, positions: list[PositionView], today: date
 ) -> calc.CostEstimate:
@@ -498,17 +541,11 @@ def _taxed_discount_eur(position: PositionView) -> float:
 # ---- filter by origin -------------------------------------------------------
 
 
-def _only_origin(table: PositionsTableView, origin: str) -> PositionsTableView:
-    positions = _positions_of_origin(table.positions, origin)
-    groups = []
-    for group in table.envelope_groups:
-        kept = _positions_of_origin(group.positions, origin)
-        if kept:
-            totals = calc.compute_portfolio([position.result for position in kept])
-            groups.append(EnvelopeGroupView(group.envelope, kept, totals, costs=None))
-    groups.sort(key=lambda group: group.totals.value_eur, reverse=True)
+def _build_table(positions: list[PositionView], origin: str | None) -> PositionsTableView:
+    if origin is not None:
+        positions = _positions_of_origin(positions, origin)
     totals = calc.compute_portfolio([position.result for position in positions])
-    return PositionsTableView(origin, positions, groups, totals)
+    return PositionsTableView(origin, positions, totals)
 
 
 def _positions_of_origin(positions: list[PositionView], origin: str) -> list[PositionView]:
@@ -526,15 +563,14 @@ def _positions_of_origin(positions: list[PositionView], origin: str) -> list[Pos
 # ---- allocation (donut data) -----------------------------------------------
 
 
-def _build_allocations(
-    positions: list[PositionView], groups: list[EnvelopeGroupView]
-) -> dict[str, list[AllocationSlice]]:
+def _build_allocations(positions: list[PositionView]) -> dict[str, list[AllocationSlice]]:
+    if not positions:
+        return {}
     total = sum(position.result.value_eur for position in positions)
     return {
         "asset": _slices_by_asset(positions, total),
         "type": _slices_by_type(positions, total),
         "currency": _slices_by_currency(positions, total),
-        "envelope": _slices_by_envelope(groups, total),
     }
 
 
@@ -561,12 +597,6 @@ def _slices_by_currency(positions: list[PositionView], total: float) -> list[All
         currency = position.asset.currency
         by_currency[currency] = by_currency.get(currency, 0.0) + position.result.value_eur
     ranked = sorted(by_currency.items(), key=lambda item: (item[0] != EUR, -item[1]))
-    return _ranked_slices(ranked, total)
-
-
-def _slices_by_envelope(groups: list[EnvelopeGroupView], total: float) -> list[AllocationSlice]:
-    """Largest Envelope first (groups are already sorted by value)."""
-    ranked = [(group.envelope.name, group.totals.value_eur) for group in groups]
     return _ranked_slices(ranked, total)
 
 

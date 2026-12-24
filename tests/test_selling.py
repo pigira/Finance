@@ -47,7 +47,7 @@ def test_sales_are_listed_most_recent_first_with_those_of_closed_positions(
     assert view.sales[-1].result.pl_pct == pytest.approx(147 / 802)
 
 
-def test_sales_by_envelope_follow_the_positions_then_the_envelopes_left_empty(
+def test_the_envelope_bar_ends_with_the_envelopes_left_empty(
     session: Session, settings: Settings, pea: Envelope
 ) -> None:
     closed = add_lot(session, settings, EUR_ETF_LOT)
@@ -56,11 +56,11 @@ def test_sales_by_envelope_follow_the_positions_then_the_envelopes_left_empty(
     sell(session, still_open, ETF_SALE)
     session.expire_all()
 
-    groups = build_portfolio(session, settings).sales_by_envelope
-    assert [(group.envelope.name, len(group.sales)) for group in groups] == [
-        ("PEA", 1),
-        ("Compte par défaut", 1),
-    ]
+    bar = build_portfolio(session, settings).envelope_bar
+    assert [entry.envelope.name for entry in bar] == ["PEA", "Compte par défaut"]
+    for entry in bar:
+        view = build_portfolio(session, settings, envelope_id=entry.envelope.id)
+        assert len(view.sales) == 1
 
 
 def test_only_a_portfolio_without_any_transaction_is_empty(
@@ -265,8 +265,7 @@ def test_a_position_in_one_envelope_opens_the_form_directly(
     client: TestClient, etf_lot: int
 ) -> None:
     html = client.get("/").text
-    # Once in "Par actif", once in "Par compte".
-    assert html.count('href="/sales/new?asset_id=1&amp;envelope_id=1"') == 2
+    assert html.count('href="/sales/new?asset_id=1&amp;envelope_id=1"') == 1
     assert "Vendre depuis quel compte" not in html
 
 
@@ -275,11 +274,13 @@ def test_a_position_in_several_envelopes_asks_which_one(
 ) -> None:
     add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id), "quantity": "2,5"})
     sell(session, etf_lot, ETF_SALE)
-    by_asset, by_envelope = client.get("/").text.split('id="positions-by-envelope"')
-    menu = by_asset.split('id="menu-1"')[1].split("</div>")[0]
+    menu = client.get("/").text.split('id="menu-1"')[1].split("</div>")[0]
     entries = re.findall(r'envelope_id=(\d)">\s*<span>(.*?)</span>\s*<span.*?>(.*?)</span>', menu)
     assert entries == [("1", "Compte par défaut", "6"), ("2", "PEA", "2,5")]
-    assert "Vendre depuis quel compte" not in by_envelope
+    # From one Envelope, there is nothing to ask.
+    in_pea = client.get(f"/?envelope={pea.id}").text
+    assert "Vendre depuis quel compte" not in in_pea
+    assert f'href="/sales/new?asset_id=1&amp;envelope_id={pea.id}"' in in_pea
 
 
 def test_the_origin_filter_does_not_reduce_what_can_be_sold(
@@ -302,7 +303,7 @@ def sales_section(html: str) -> str:
     return html.split('class="card sales-card')[1] if 'class="card sales-card' in html else ""
 
 
-def test_the_sales_section_lists_sales_flat_and_by_envelope(
+def test_the_sales_section_lists_the_sales_of_the_selection(
     client: TestClient, session: Session, settings: Settings, pea: Envelope
 ) -> None:
     lot_a = add_lot(session, settings, MSFT_LOT_A)
@@ -313,19 +314,22 @@ def test_the_sales_section_lists_sales_flat_and_by_envelope(
     msft_sale = sell(session, lot_a, MSFT_SALE)
     sell(session, closed, FULL_ETF_SALE)
 
-    flat, grouped = sales_section(client.get("/").text).split('id="sales-by-envelope"')
+    flat = sales_section(client.get("/").text)
+    default = sales_section(client.get("/?envelope=1").text)
+    emptied = sales_section(client.get(f"/?envelope={pea.id}").text)
     for text in ("01/09/2025", "Microsoft", "Compte par défaut", f"500,00{NBSP}$"):
         assert text in flat
     # Figures of test_fifo.py, with their FX split.
     for text in (f"+988,62{NBSP}€", f"−9,79{NBSP}€", "Perf. devise locale"):
-        assert text in flat and text in grouped
+        assert text in flat and text in default and text not in emptied
     assert f"+147,00{NBSP}€" in flat and f"+18,33{NBSP}%" in flat
     assert flat.index("Microsoft") < flat.index("iShares")
     assert f'href="/sales/{msft_sale.id}/edit"' in flat
     assert f'hx-delete="/sales/{msft_sale.id}"' in flat
 
-    names = re.findall(r'class="group-name">(.*?)<', grouped)
-    assert names == ["Compte par défaut", "PEA"]  # the PEA holds no open Position any more
+    # The PEA holds no open Position any more. The Envelope is named only from "Tous".
+    assert "iShares" in emptied and "iShares" not in default
+    assert ">Compte</th>" in flat and ">Compte</th>" not in default
 
 
 def test_the_origin_filter_leaves_the_sales_alone(
