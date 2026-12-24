@@ -119,7 +119,7 @@ def find_gaps(session: Session, settings: Settings, now: datetime | None = None)
     yesterday = local_today(settings.display_timezone, now) - timedelta(days=1)
     stored = _stored_days(session)
     gaps = []
-    for key, need in _needs(_traded_assets(session).values(), yesterday).items():
+    for key, need in _needs(traded_assets(session).values(), yesterday).items():
         failure = failures.get(key)
         # At least a minute: the page asks again as long as something is due.
         ttl = max(1, settings.price_ttl_minutes)
@@ -133,7 +133,8 @@ def find_gaps(session: Session, settings: Settings, now: datetime | None = None)
     return gaps
 
 
-def _traded_assets(session: Session) -> dict[int, Asset]:
+def traded_assets(session: Session) -> dict[int, Asset]:
+    """Every Asset with a purchase, sold in full or not, by id."""
     statement = (
         select(Asset)
         .where(Asset.transactions.any())
@@ -221,7 +222,7 @@ def run(
         gaps = find_gaps(session, settings, now)
         if not gaps:
             return report
-        assets = _traded_assets(session)
+        assets = traded_assets(session)
         tickers = {asset.id: asset.ticker or "" for asset in assets.values()}
         session.rollback()  # nothing stays open in the database during the requests
 

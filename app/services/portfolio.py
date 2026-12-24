@@ -16,7 +16,7 @@ from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
 from app.models import ORIGINS, Asset, Envelope, FxRate, PriceHistory, Transaction
-from app.services import envelopes, history, pricing
+from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
 from app.timeutil import local_today, utc_now
 
@@ -185,6 +185,7 @@ class PortfolioView:
     # selected: they are where the others are, to switch to one of them.
     table: PositionsTableView
     allocations: dict[str, list[AllocationSlice]]  # empty without an open Position
+    curve: curves.CurveView | None  # of the selection; None without any transaction
     # Whether something was sold at that level: the exit tax ignores what it realized.
     exit_tax_ignores_sales: bool
 
@@ -301,6 +302,14 @@ def build_portfolio(
         total_performance=calc.compute_total_performance(totals, realized),
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),
+        curve=curves.build_curve(
+            session,
+            settings,
+            now,
+            envelope_id=envelope.id if envelope else None,
+            asset_id=asset.id if asset else None,
+            current={p.asset.id: curves.Current(p.last_price, p.fx_rate_now) for p in positions},
+        ),
         exit_tax_ignores_sales=bool(level_sales),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),

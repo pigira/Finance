@@ -230,6 +230,14 @@ total_pct    = (pl_eur + realized_pl) / cost_eur of everything ever bought
 FIFO is a convention of this app: the realized P/L is a performance figure, not
 the taxable gain (see `docs/adr/0001-derived-fifo-allocation.md`).
 
+Over time, for the curves, quantities come from the purchases and sales up to each day:
+
+```
+value(day)             = sum of quantity * price / fx_rate, all three on that day
+net_contributions(day) = cost_eur of everything bought - proceeds_eur of everything sold
+value - net_contributions = total gain
+```
+
 ## Project layout
 
 ```
@@ -246,7 +254,8 @@ app/
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fx.py, portfolio.py, lots.py, sales.py,
-                     history.py (replays purchases and sales), envelopes.py, export.py
+                     history.py (replays purchases and sales),
+                     curves.py (value over time), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/
