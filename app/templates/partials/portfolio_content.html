@@ -1,15 +1,37 @@
 {# The whole dashboard: KPI cards, allocation donut, positions table.
    Rendered inside the portfolio page and returned as a fragment by the HTMX
-   endpoints that change data (refresh, delete a lot, manual price). #}
+   endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
 {% from "macros.html" import icon, pl, pl_cell %}
 
-{% macro lot_actions(lot, asset) -%}
-<a class="icon-btn" href="/lots/{{ lot.id }}/edit" title="Modifier cet achat"
-   aria-label="Modifier l'achat du {{ lot.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
-<button type="button" class="icon-btn icon-btn-danger" title="Supprimer cet achat"
-        aria-label="Supprimer l'achat du {{ lot.trade_date | date_fr }} ({{ asset.name }})"
-        hx-delete="/lots/{{ lot.id }}" hx-target="#portfolio-content" hx-swap="outerHTML"
-        hx-confirm="Supprimer l'achat du {{ lot.trade_date | date_fr }} ({{ lot.quantity | qty }} × {{ asset.name }}) ?">{{ icon("trash") }}</button>
+{# Edit and delete a Lot or a Sale. #}
+{% macro row_actions(transaction, asset) -%}
+{% set url = ("/sales/%d" if transaction.type == "sell" else "/lots/%d") | format(transaction.id) %}
+{% set this_one, the_one = ("cette vente", "la vente") if transaction.type == "sell" else ("cet achat", "l'achat") %}
+<a class="icon-btn" href="{{ url }}/edit" title="Modifier {{ this_one }}"
+   aria-label="Modifier {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
+<button type="button" class="icon-btn icon-btn-danger" title="Supprimer {{ this_one }}"
+        aria-label="Supprimer {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})"
+        hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
+        hx-confirm="Supprimer {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ transaction.quantity | qty }} × {{ asset.name }}) ?">{{ icon("trash") }}</button>
+{%- endmacro %}
+
+{# "Vendre": straight to the form for one Envelope, a menu to pick one of several. #}
+{% macro sell_action(position) -%}
+{% set asset = position.asset %}
+{% if position.open_quantities | length == 1 %}
+<a class="text-btn" href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ position.open_quantities[0][0].id }}"
+   aria-label="Vendre {{ asset.name }}">Vendre</a>
+{% else %}
+<button type="button" class="text-btn" popovertarget="sell-menu-{{ asset.id }}" aria-label="Vendre {{ asset.name }} : choisir un compte">Vendre</button>
+<div class="menu" id="sell-menu-{{ asset.id }}" popover>
+  <p>Vendre depuis quel compte ?</p>
+  {% for envelope, quantity in position.open_quantities %}
+  <a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ envelope.id }}">
+    <span>{{ envelope.name }}</span> <span class="menu-note">{{ quantity | qty }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
 {%- endmacro %}
 
 {# Estimated costs (calc.CostEstimate). The exit tax is unknown (None) for an Envelope
@@ -108,7 +130,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
               <td data-label="Coût (EUR)">{{ lot.result.cost_eur | money }}</td>
               <td data-label="Valeur (EUR)">{{ lot.result.value_eur | money }}</td>
               <td data-label="Plus-value latente" class="col-pl">{{ pl_cell(lot.result, position.is_foreign) }}{{ discount_note(lot.result, asset.currency) }}</td>
-              <td class="col-actions"><div class="actions">{{ lot_actions(transaction, asset) }}</div></td>
+              <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset) }}</div></td>
             </tr>
 {%- endmacro %}
 
@@ -190,9 +212,10 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
       {{ cost_cells(position.costs, position.envelopes_without_exit_tax, own_envelope=group is not none) }}
       <td class="col-actions">
         <div class="actions">
+          {{ sell_action(position) }}
           <a class="icon-btn" href="/lots/new?asset_id={{ asset.id }}" title="Ajouter un achat de cet actif"
              aria-label="Ajouter un achat de {{ asset.name }}">{{ icon("plus") }}</a>
-          {% if not position.has_several_lots %}{{ lot_actions(position.lots[0].transaction, asset) }}{% endif %}
+          {% if not position.has_several_lots %}{{ row_actions(position.lots[0].transaction, asset) }}{% endif %}
         </div>
       </td>
     </tr>
@@ -263,6 +286,52 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
 {% endif %}
 {%- endmacro %}
 
+{# "Par compte": the header row of an Envelope. #}
+{% macro group_head(envelope, colspan) -%}
+    <tbody class="group-head" data-group="{{ envelope.id }}">
+      <tr>
+        <th scope="rowgroup" colspan="{{ colspan }}">
+          <span class="group-name">{{ envelope.name }}</span>
+          <span class="badge">{{ envelope_type_labels[envelope.envelope_type] }}</span>
+        </th>
+      </tr>
+    </tbody>
+{%- endmacro %}
+
+{# The "Ventes" tables share the look of the positions. `grouped`: "Par compte", where
+   the header row names the Envelope. #}
+{% macro sales_head(grouped=false) -%}
+  <thead>
+    <tr>
+      <th scope="col" class="col-date">Date</th>
+      <th scope="col" class="col-asset">Actif</th>
+      {% if not grouped %}<th scope="col" class="col-envelope">Compte</th>{% endif %}
+      <th scope="col">Quantité</th>
+      <th scope="col">Prix unitaire</th>
+      <th scope="col">Plus-value réalisée</th>
+      <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+    </tr>
+  </thead>
+{%- endmacro %}
+
+{% macro sale_body(sale, grouped=false) -%}
+  {% set transaction = sale.transaction %}
+  {% set asset = transaction.asset %}
+  <tbody class="position">
+    <tr class="position-row">
+      <td data-label="Date" class="col-date">{{ transaction.trade_date | date_fr }}</td>
+      <td class="col-asset">
+        <span class="asset-name">{% if grouped %}<span class="sr-only">{{ transaction.envelope.name }} : </span>{% endif %}{{ asset.name }}</span>
+      </td>
+      {% if not grouped %}<td data-label="Compte" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
+      <td data-label="Quantité">{{ transaction.quantity | qty }}</td>
+      <td data-label="Prix unitaire">{{ transaction.unit_price | money(asset.currency) }}</td>
+      <td data-label="Plus-value réalisée" class="col-pl">{{ pl_cell(sale.result, sale.is_foreign) }}</td>
+      <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset) }}</div></td>
+    </tr>
+  </tbody>
+{%- endmacro %}
+
 <div id="portfolio-content" class="portfolio" {% if oob %}hx-swap-oob="true"{% endif %}>
 {% if flash_error %}
 <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ flash_error }}</p>
@@ -289,7 +358,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
     <button type="button" @click="$store.ui.setPlMode('pct')" :aria-pressed="$store.ui.plMode === 'pct'"
             aria-pressed="false" title="Afficher les plus-values en pourcentage">%</button>
   </div>
-  {% if view.has_foreign %}
+  {% if view.has_foreign or view.has_foreign_sale %}
   <label class="switch" title="Détaille, pour les actifs en devise, la performance locale et l'effet du taux de change">
     <input type="checkbox" role="switch" :checked="$store.ui.fxEffect"
            @change="$store.ui.setFxEffect($event.target.checked)">
@@ -339,6 +408,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
   </article>
 </section>
 
+{% if view.consolidated_positions %}
 <section class="card allocation" x-data="allocation" aria-labelledby="allocation-title">
   <header class="card-header">
     <h2 id="allocation-title" class="card-title">Répartition</h2>
@@ -379,6 +449,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
   </div>
   <script type="application/json" x-ref="data">{{ view.allocation_data | tojson }}</script>
 </section>
+{% endif %}
 
 <section class="card positions-card" aria-labelledby="positions-title">
   <header class="card-header">
@@ -389,6 +460,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
       <button type="button" @click="$store.ui.setPositionsView('envelope')"
               :aria-pressed="$store.ui.positionsView === 'envelope'" aria-pressed="false">Par compte</button>
     </div>
+    {% if view.consolidated_positions %}
     <div class="segmented" role="group" aria-label="Filtrer par origine">
       {% for code, label in [("", "Toutes")] + (origin_labels.items() | list) %}
       <button type="button" id="origin-filter-{{ code or 'all' }}" aria-pressed="{{ 'true' if (table.origin or '') == code else 'false' }}"
@@ -396,9 +468,12 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
               hx-swap="outerHTML" hx-replace-url="true">{{ label }}</button>
       {% endfor %}
     </div>
+    {% endif %}
     <p class="card-note">Plus-value latente (hors dividendes)</p>
   </header>
-  {% if not table.positions %}
+  {% if not view.consolidated_positions %}
+  <p class="filter-empty">Aucune position ouverte</p>
+  {% elif not table.positions %}
   <p class="filter-empty">Aucun achat d'origine {{ origin_labels[table.origin] }}.</p>
   {% else %}
   <table class="positions view-by-asset" id="positions-table">
@@ -412,14 +487,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
     {{ positions_head() }}
     {% for group in table.envelope_groups %}
     {% set envelope = group.envelope %}
-    <tbody class="group-head" data-group="{{ envelope.id }}">
-      <tr>
-        <th scope="rowgroup" colspan="9">
-          <span class="group-name">{{ envelope.name }}</span>
-          <span class="badge">{{ envelope_type_labels[envelope.envelope_type] }}</span>
-        </th>
-      </tr>
-    </tbody>
+    {{ group_head(envelope, colspan=9) }}
     {% for position in group.positions %}
     {{ position_body(position, "e%d-%d" | format(envelope.id, position.asset.id), group=envelope) }}
     {% endfor %}
@@ -441,5 +509,29 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
   </table>
   {% endif %}
 </section>
+
+{% if view.sales %}
+<section class="card sales-card positions-card" aria-labelledby="sales-title">
+  <header class="card-header">
+    <h2 id="sales-title" class="card-title">Ventes</h2>
+    <p class="card-note">Plus-value réalisée (hors dividendes)</p>
+  </header>
+  <table class="positions sales view-by-asset">
+    {{ sales_head() }}
+    {% for sale in view.sales %}
+    {{ sale_body(sale) }}
+    {% endfor %}
+  </table>
+  <table class="positions sales view-by-envelope" id="sales-by-envelope">
+    {{ sales_head(grouped=true) }}
+    {% for group in view.sales_by_envelope %}
+    {{ group_head(group.envelope, colspan=6) }}
+    {% for sale in group.sales %}
+    {{ sale_body(sale, grouped=true) }}
+    {% endfor %}
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
 {% endif %}
 </div>

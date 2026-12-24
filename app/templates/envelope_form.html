@@ -1,20 +1,15 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon, field_error %}
+{% from "macros.html" import icon, describedby, field_error %}
 {% set page_title = "Modifier un compte" if envelope else "Ajouter un compte" %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block heading %}{{ page_title }}{% endblock %}
-
-{% macro describedby(name, hint=false) -%}
-{% if hint or errors.get(name) %}aria-describedby="{% if hint %}{{ name }}-hint{% endif %}{% if errors.get(name) %} {{ name }}-error{% endif %}"{% endif %}
-{% if errors.get(name) %} aria-invalid="true"{% endif %}
-{%- endmacro %}
 
 {# A cost property: a short decimal field with its unit. #}
 {% macro cost_field(name, label, unit, hint=none) -%}
 <div class="field">
   <label for="{{ name }}">{{ label }} <span class="label-note">{{ unit }}</span></label>
   <input id="{{ name }}" name="{{ name }}" value="{{ values.get(name, '') }}" type="text"
-         inputmode="decimal" autocomplete="off" {{ describedby(name, hint=hint is not none) }}>
+         inputmode="decimal" autocomplete="off" {{ describedby(errors, name, hint=hint is not none) }}>
   {{ field_error(errors, name) }}
   {% if hint %}<p class="hint" id="{{ name }}-hint">{{ hint }}</p>{% endif %}
 </div>
@@ -38,14 +33,14 @@
       <div class="field field-wide">
         <label for="name">Nom</label>
         <input id="name" name="name" type="text" maxlength="100" autocomplete="off"
-               placeholder="ex. PEA Boursorama" value="{{ values.get('name', '') }}" {{ describedby("name") }}>
+               placeholder="ex. PEA Boursorama" value="{{ values.get('name', '') }}" {{ describedby(errors, "name") }}>
         {{ field_error(errors, "name") }}
       </div>
 
       <div class="field">
         <label for="envelope_type">Type</label>
         {# On a new envelope, picking a type fills in its default exit tax. #}
-        <select id="envelope_type" name="envelope_type" {{ describedby("envelope_type") }}
+        <select id="envelope_type" name="envelope_type" {{ describedby(errors, "envelope_type") }}
                 {% if not envelope %}@change="applyDefaults($el.value)"{% endif %}>
           {% for code, label in envelope_types.items() %}
           <option value="{{ code }}" {% if values.get("envelope_type") == code %}selected{% endif %}>{{ label }}</option>
@@ -57,7 +52,7 @@
       <div class="field">
         <label for="broker">Courtier <span class="label-note">facultatif</span></label>
         <input id="broker" name="broker" type="text" maxlength="100" autocomplete="off"
-               value="{{ values.get('broker', '') }}" {{ describedby("broker") }}>
+               value="{{ values.get('broker', '') }}" {{ describedby(errors, "broker") }}>
         {{ field_error(errors, "broker") }}
       </div>
 
@@ -65,7 +60,7 @@
         <label for="opening_date">Date d'ouverture <span class="label-note">facultatif</span></label>
         <input id="opening_date" name="opening_date" type="text" inputmode="numeric" maxlength="10"
                autocomplete="off" placeholder="jj/mm/aaaa" value="{{ values.get('opening_date', '') }}"
-               {{ describedby("opening_date", hint=true) }}>
+               {{ describedby(errors, "opening_date", hint=true) }}>
         {{ field_error(errors, "opening_date") }}
         <p class="hint" id="opening_date-hint">Si vous la laissez vide, la date de votre plus ancien achat dans ce compte en tient lieu.</p>
       </div>

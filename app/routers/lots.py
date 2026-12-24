@@ -15,23 +15,21 @@ from app.models import Asset, Transaction
 from app.providers.base import (
     FxProvider,
     PriceProvider,
-    is_iso_currency,
-    parse_currency_input,
     quoted_currency_code,
 )
 from app.schemas import LotForm, french_errors
 from app.services import envelopes, lots, pricing
 from app.services.errors import FormError
-from app.services.portfolio import build_portfolio
 from app.timeutil import local_today
 from app.web import (
-    current_origin_filter,
+    fx_field_context,
     get_fx_provider,
     get_price_provider,
     get_settings,
     page_context,
     read_form,
     render,
+    render_dashboard,
 )
 
 router = APIRouter()
@@ -122,7 +120,6 @@ def delete_lot(
     request: Request,
     lot_id: int,
     session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
     """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
     lot = _get_lot_or_404(session, lot_id)
@@ -131,9 +128,7 @@ def delete_lot(
         lots.delete_lot(session, lot)
     except FormError as exc:
         flash_error = exc.message
-    view = build_portfolio(session, settings, origin=current_origin_filter(request))
-    context = {"view": view, "flash_error": flash_error}
-    return render(request, "partials/portfolio_content.html", context)
+    return render_dashboard(request, session, flash_error)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -191,28 +186,6 @@ def _lot_values(lot: Transaction) -> dict[str, str]:
     }
 
 
-def _fx_field_context(values: dict[str, str]) -> dict[str, Any]:
-    """What partials/fx_field.html needs when it is rendered with the page."""
-    iso_currency, _scale = parse_currency_input(values.get("currency", EUR))
-    if not is_iso_currency(iso_currency) or iso_currency == EUR:
-        return {"fx_currency": None}
-
-    source = values.get("fx_source") or "manual"
-    if source == "manual":
-        message = "Indiquez le taux appliqué par votre courtier."
-    else:
-        message = (
-            "Taux de référence du jour d'achat. "
-            "Modifiable : indiquez le taux réel de votre courtier."
-        )
-    return {
-        "fx_currency": iso_currency,
-        "fx_value": values.get("fx_rate", ""),
-        "fx_source": source,
-        "fx_message": message,
-    }
-
-
 def _render_form(
     request: Request,
     session: Session,
@@ -245,7 +218,6 @@ def _render_form(
         "fees": values.get("fees", ""),
         "fxRate": values.get("fx_rate", ""),
         "fxSource": values.get("fx_source", ""),
-        "isEdit": lot is not None,
         "knownAssets": known_assets,
         # Fees are suggested from the envelope's schedule on a new purchase, until typed.
         "envelopeId": values.get("envelope_id", ""),
@@ -273,6 +245,6 @@ def _render_form(
         envelopes=envelope_list,
         form_state=form_state,
         today_iso=local_today(request.app.state.settings.display_timezone).isoformat(),
-        **_fx_field_context(values),
+        **fx_field_context(values),
     )
     return render(request, "lot_form.html", context, status_code=422 if errors else 200)

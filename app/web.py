@@ -10,10 +10,16 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app import APP_NAME, formatting
+from app.calc import EUR
 from app.config import Settings
-from app.providers.base import FxProvider, PriceProvider
+from app.providers.base import (
+    FxProvider,
+    PriceProvider,
+    is_iso_currency,
+    parse_currency_input,
+)
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
-from app.services.portfolio import ORIGIN_LABELS, last_refresh_at
+from app.services.portfolio import ORIGIN_LABELS, build_portfolio, last_refresh_at
 from app.timeutil import utc_now
 
 APP_DIR = Path(__file__).parent
@@ -72,6 +78,40 @@ def page_context(
         "active_page": active_page,
         "last_refresh_at": last_refresh_at(session, settings.display_timezone),
         **extra,
+    }
+
+
+def render_dashboard(
+    request: Request, session: Session, flash_error: str | None = None
+) -> HTMLResponse:
+    """The dashboard alone, for the HTMX requests that change something in it."""
+    settings: Settings = request.app.state.settings
+    view = build_portfolio(session, settings, origin=current_origin_filter(request))
+    context = {"view": view, "flash_error": flash_error}
+    return render(request, "partials/portfolio_content.html", context)
+
+
+def fx_field_context(values: dict[str, str], sale: bool = False) -> dict[str, Any]:
+    """What partials/fx_field.html needs when it is rendered with a form."""
+    iso_currency, _scale = parse_currency_input(values.get("currency", EUR))
+    if not is_iso_currency(iso_currency) or iso_currency == EUR:
+        return {"fx_currency": None}
+
+    trade_day = "de vente" if sale else "d'achat"
+    source = values.get("fx_source") or "manual"
+    if source == "manual":
+        message = "Indiquez le taux appliqué par votre courtier."
+    else:
+        message = (
+            f"Taux de référence du jour {trade_day}. "
+            "Modifiable : indiquez le taux réel de votre courtier."
+        )
+    return {
+        "fx_currency": iso_currency,
+        "fx_value": values.get("fx_rate", ""),
+        "fx_source": source,
+        "fx_message": message,
+        "fx_sale": sale,
     }
 
 

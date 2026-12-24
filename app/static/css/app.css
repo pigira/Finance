@@ -289,6 +289,52 @@ button, input, select { font: inherit; color: inherit; }
 .icon-btn:hover { background: var(--surface-raised); color: var(--text); }
 .icon-btn-danger:hover { background: var(--danger-bg); color: var(--loss); }
 
+/* "Vendre": a word among the icon buttons of a row. */
+.text-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--link);
+  font-size: 0.8125rem;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+}
+.text-btn:hover { background: var(--surface-raised); }
+
+/* Popover menu, placed by app.js. */
+.menu {
+  position: absolute;
+  inset: auto;
+  min-width: 220px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 0.875rem;
+  text-align: left;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.menu p { padding: 4px 10px 6px; color: var(--muted); font-size: 0.75rem; }
+.menu a {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+.menu a:hover { background: var(--surface); }
+.menu-note { color: var(--text-2); font-variant-numeric: tabular-nums; }
+
 .link-btn {
   padding: 0;
   border: 0;
@@ -616,7 +662,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
   vertical-align: bottom;
 }
 .positions td { padding: 14px 12px; text-align: right; vertical-align: top; }
-.positions .col-asset, .lots .col-date { text-align: left; }
+.positions .col-asset, .positions .col-date, .positions .col-envelope { text-align: left; }
 /* Estimated costs: two short figures; their headers may wrap to keep the table narrow. */
 .positions th.col-cost { white-space: normal; min-width: 5.5em; }
 .positions td.col-cost { white-space: nowrap; }
@@ -637,6 +683,8 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .cell-note { display: block; margin-top: 2px; color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
 .filter-empty { padding: 24px 0; color: var(--text-2); text-align: center; }
 .asset-envelope { color: var(--text-2); }
+.sales .col-date { white-space: nowrap; }
+.sales .col-asset { min-width: 170px; }
 .positions th:first-child, .positions td:first-child { padding-left: 0; }
 .positions th:last-child, .positions td:last-child { padding-right: 0; }
 .position + .position > .position-row > td { border-top: 1px solid var(--border); }
@@ -710,6 +758,11 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 .fx-breakdown .fx-total { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--border); font-weight: 600; }
 .fx-breakdown .fx-total dt { color: var(--text-2); }
 
+/* It takes room: "Vendre" moves above the icons, so that the names keep theirs. */
+@media (min-width: 761px) {
+  :root[data-fx-effect="on"] .position-row .actions { flex-wrap: wrap; width: 100px; margin-left: auto; }
+}
+
 /* Sub-rows: one line per purchase */
 .lots-row[hidden] { display: none !important; } /* the mobile layout sets display on every row */
 .lots-row > td { padding: 0 0 14px 36px; }
@@ -756,6 +809,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 @media (max-width: 1240px) and (min-width: 761px) {
   .positions-card { position: relative; overflow-x: auto; }
   .positions { min-width: 1000px; }  /* nine columns, with the estimated costs */
+  .sales { min-width: 0; }
 }
 
 /* Narrow content: the legend moves under the donut. */
@@ -845,6 +899,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     font-weight: 600;
   }
   .position-row > .col-asset, .position-row > .col-pl, .position-row > .col-actions { grid-column: 1 / -1; }
+  .sales .col-asset { order: -1; }  /* the Asset heads its card, before the date */
   .chevron-spacer { display: none; }
   .price-meta, .price-line, .price-form { justify-content: flex-start; }
   .fx-breakdown { min-width: 0; margin-left: 0; }

@@ -5,6 +5,7 @@ are still open, and whether a change would leave a Sale without enough shares to
 """
 
 from collections.abc import Iterable
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,15 +31,41 @@ def replay(transactions: Iterable[Transaction], fallback_rate: float = 1.0) -> c
 def open_lots(asset: Asset, fallback_rate: float = 1.0) -> list[tuple[Transaction, calc.Lot]]:
     """The Lots of an Asset not sold in full, in every Envelope, oldest first, each with
     what is left of it."""
+    remaining: dict[object, calc.Lot] = {}
+    for allocation in _replay_envelopes(asset, fallback_rate):
+        remaining.update(allocation.open_lots)
+    lots = [(row, remaining[row.id]) for row in asset.transactions if row.id in remaining]
+    return sorted(lots, key=lambda lot: (lot[0].trade_date, lot[0].id))
+
+
+def sales(asset: Asset, fallback_rate: float = 1.0) -> list[tuple[Transaction, calc.SaleResult]]:
+    """The Sales of an Asset, in every Envelope, each with what it realized."""
+    realized: dict[object, calc.SaleResult] = {}
+    for allocation in _replay_envelopes(asset, fallback_rate):
+        realized.update(allocation.realized)
+    return [(row, realized[row.id]) for row in asset.transactions if row.id in realized]
+
+
+def _replay_envelopes(asset: Asset, fallback_rate: float) -> list[calc.Allocation]:
+    """One allocation per Envelope: FIFO never crosses them."""
     by_envelope: dict[int, list[Transaction]] = {}
     for transaction in asset.transactions:
         by_envelope.setdefault(transaction.envelope_id, []).append(transaction)
+    return [replay(transactions, fallback_rate) for transactions in by_envelope.values()]
 
-    remaining: dict[object, calc.Lot] = {}
-    for transactions in by_envelope.values():
-        remaining.update(replay(transactions, fallback_rate).open_lots)
-    lots = [(row, remaining[row.id]) for row in asset.transactions if row.id in remaining]
-    return sorted(lots, key=lambda lot: (lot[0].trade_date, lot[0].id))
+
+def open_quantities(
+    asset: Asset, envelope: Envelope, *, without: Transaction | None = None
+) -> list[tuple[date, float]]:
+    """The Open quantity of a Position from each date on which it changed, oldest first.
+    `without`: a Sale being edited, which must not count as already sold."""
+    by_date: dict[date, float] = {}
+    quantity = 0.0
+    for row in asset.transactions:  # oldest first
+        if row.envelope_id == envelope.id and row is not without:
+            quantity += -row.quantity if row.type == "sell" else row.quantity
+            by_date[row.trade_date] = round(quantity, 8)  # drops float residues
+    return list(by_date.items())
 
 
 def check_change(

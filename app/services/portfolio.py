@@ -7,6 +7,7 @@ rendering the page stays fast and cannot fail because of the network.
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import calc
@@ -56,6 +57,9 @@ class PositionView:
     last_price: float  # in the asset currency (already multiplied by price_scale)
     price_updated_at: datetime | None
     fx_rate_now: float
+    # The whole Open quantity in each Envelope that holds the Asset, by name of Envelope.
+    # The origin filter never reduces it: a Sale is FIFO, whatever the Origin.
+    open_quantities: list[tuple[Envelope, float]]
     # Reasons why the valuation may be out of date. Empty = all good.
     warnings: list[str] = field(default_factory=list)
     # Estimated costs, set once every Position of its Envelope is known. They belong to a
@@ -115,6 +119,24 @@ class EnvelopeGroupView:
 
 
 @dataclass(frozen=True)
+class SaleView:
+    transaction: Transaction
+    result: calc.SaleResult
+
+    @property
+    def is_foreign(self) -> bool:
+        return self.transaction.asset.currency != EUR
+
+
+@dataclass(frozen=True)
+class EnvelopeSalesView:
+    """The Sales made in one Envelope ("Par compte" view)."""
+
+    envelope: Envelope
+    sales: list[SaleView]
+
+
+@dataclass(frozen=True)
 class AllocationSlice:
     label: str
     value_eur: float
@@ -141,12 +163,30 @@ class PortfolioView:
     costs: calc.CostEstimate
     allocations: dict[str, list[AllocationSlice]]
     table: PositionsTableView
+    # Every Sale, most recent first, Closed positions included. The origin filter leaves
+    # them alone: FIFO ignores the Origin, so a Sale has none.
+    sales: list[SaleView]
     last_refresh_at: datetime | None
     refresh_is_due: bool
 
     @property
     def is_empty(self) -> bool:
-        return not self.consolidated_positions
+        """No transaction at all: a Closed position always has a Sale."""
+        return not self.consolidated_positions and not self.sales
+
+    @property
+    def sales_by_envelope(self) -> list[EnvelopeSalesView]:
+        """In the order of the positions table, then the Envelopes left without a Position."""
+        by_envelope: dict[Envelope, list[SaleView]] = {}
+        for sale in self.sales:
+            by_envelope.setdefault(sale.transaction.envelope, []).append(sale)
+        held = [group.envelope for group in self.envelope_groups]
+        emptied = sorted(set(by_envelope) - set(held), key=lambda envelope: envelope.name)
+        return [
+            EnvelopeSalesView(envelope, by_envelope[envelope])
+            for envelope in held + emptied
+            if envelope in by_envelope
+        ]
 
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
@@ -156,7 +196,12 @@ class PortfolioView:
 
     @property
     def has_foreign(self) -> bool:
+        """Whether an open Position has an FX effect."""
         return any(position.is_foreign for position in self.consolidated_positions)
+
+    @property
+    def has_foreign_sale(self) -> bool:
+        return any(sale.is_foreign for sale in self.sales)
 
     @property
     def allocation_data(self) -> dict[str, list[dict[str, object]]]:
@@ -201,6 +246,7 @@ def build_portfolio(
         costs=calc.add_up_costs([group.costs for group in groups]),
         allocations=_build_allocations(positions, groups),
         table=table if origin is None else _only_origin(table, origin),
+        sales=_all_sales(session, rates),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
     )
@@ -252,9 +298,14 @@ def _build_position(
         LotView(transaction, calc.compute_lot(remaining, market))
         for transaction, remaining in history.open_lots(asset, fallback_rate=fx_rate_now)
     ]
+    quantities: dict[Envelope, float] = {}
+    for lot in lots:
+        envelope = lot.transaction.envelope
+        quantities[envelope] = quantities.get(envelope, 0.0) + lot.result.quantity
     return PositionView(
         asset=asset,
         lots=lots,
+        open_quantities=sorted(quantities.items(), key=lambda item: item[0].name),
         result=calc.compute_asset([lot.result for lot in lots]),
         last_price=calc.scaled_price(market),
         price_updated_at=price_row.fetched_at if price_row else None,
@@ -326,6 +377,20 @@ def _current_fx_rate(
     return rate
 
 
+# ---- sales ------------------------------------------------------------------
+
+
+def _all_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
+    sold = select(Asset).where(Asset.transactions.any(Transaction.type == "sell"))
+    sales = []
+    for asset in session.scalars(sold):
+        fx_row = rates.get(asset.currency)
+        for transaction, result in history.sales(asset, fx_row.rate if fx_row else 1.0):
+            sales.append(SaleView(transaction, result))
+    sales.sort(key=lambda s: (s.transaction.trade_date, s.transaction.id), reverse=True)
+    return sales
+
+
 # ---- positions by envelope ("Par compte") -------------------------------------
 
 
@@ -341,7 +406,12 @@ def _build_envelope_groups(
             result = calc.compute_asset([lot.result for lot in lots])
             envelope_by_id[envelope.id] = envelope
             positions_by_envelope.setdefault(envelope.id, []).append(
-                replace(consolidated, lots=lots, result=result)
+                replace(
+                    consolidated,
+                    lots=lots,
+                    result=result,
+                    open_quantities=[(envelope, result.quantity)],
+                )
             )
 
     groups = []
