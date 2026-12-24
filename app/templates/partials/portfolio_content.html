@@ -38,6 +38,8 @@
    whose tax is not filled in; a total that misses one is a lower bound ("≥").
    `without_tax`: names of the Envelopes whose tax is missing from the figure.
    `own_envelope`: the figure is one Position, so "ce compte" is unambiguous.
+   The exit tax ignores the gains already realized, so it is an upper bound only as long
+   as nothing was sold.
    Every tip is also given as sr-only text, like the "périmé" badge. #}
 {% macro annual_cost_tip(costs) -%}
 Frais du compte : {{ costs.annual_envelope_fees_eur | money }} · Frais courants : {{ costs.annual_ongoing_charges_eur | money }}
@@ -73,8 +75,9 @@ Frais du compte : {{ costs.annual_envelope_fees_eur | money }} · Frais courants
 {% macro exit_cost_tip(costs, without_tax, own_envelope=false) -%}
 Courtage à la vente : {{ costs.order_fee_eur | money }}
 {%- if costs.exit_tax_eur is none %} · Fiscalité non renseignée {% if own_envelope %}pour ce compte{% else %}: {{ without_tax | join(", ") }}{% endif %}
-{%- elif not costs.exit_tax_complete %} · Impôt latent connu : {{ costs.exit_tax_eur | money }} · hors fiscalité de : {{ without_tax | join(", ") }}
-{%- else %} · Impôt latent : {{ costs.exit_tax_eur | money }} · Abattements ignorés : c'est un majorant{% endif %}
+{%- elif not costs.exit_tax_complete %} · Impôt latent connu : {{ costs.exit_tax_eur | money }}, sur les positions ouvertes uniquement · hors fiscalité de : {{ without_tax | join(", ") }}
+{%- else %} · Impôt latent : {{ costs.exit_tax_eur | money }}, sur les positions ouvertes uniquement
+{%- if view.sales %} · Abattements et plus-values déjà réalisées ignorés{% else %} · Abattements ignorés : c'est un majorant{% endif %}{% endif %}
 {%- endmacro %}
 
 {% macro exit_cost_cell(costs, without_tax, own_envelope=false) -%}
@@ -286,6 +289,12 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
 {% endif %}
 {%- endmacro %}
 
+{# "dont effet de change": the FX part of the Realized P/L of several Sales, whose
+   currencies may differ (no local performance to show). With the "Effet de change" toggle. #}
+{% macro realized_fx_note(realized) -%}
+<span class="cell-note when-fx-on" title="Part de la plus-value réalisée due à la variation des taux de change entre l'achat et la vente">dont effet de change {{ pl(realized.fx_effect_eur, realized.fx_effect_pct) }}</span>
+{%- endmacro %}
+
 {# "Par compte": the header row of an Envelope. #}
 {% macro group_head(envelope, colspan) -%}
     <tbody class="group-head" data-group="{{ envelope.id }}">
@@ -375,9 +384,9 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
     <p class="kpi-sub">{{ view.consolidated_positions | length }} position{{ "s" if view.consolidated_positions | length > 1 }}</p>
   </article>
   <article class="card kpi">
-    <h2 class="kpi-label">Total investi</h2>
+    <h2 class="kpi-label">Investi</h2>
     <p class="kpi-value">{{ totals.cost_eur | money }}</p>
-    <p class="kpi-sub">Frais d'achat inclus</p>
+    <p class="kpi-sub">Positions ouvertes, frais d'achat inclus</p>
   </article>
   <article class="card kpi">
     <h2 class="kpi-label">Plus-value latente <span class="kpi-label-note">(hors dividendes)</span></h2>
@@ -394,7 +403,31 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
     <p class="kpi-sub">
       <span class="when-eur">soit {{ totals.fx_effect_pct | pct(signed=true) }}</span>
       <span class="when-pct">soit {{ totals.fx_effect_eur | money(signed=true) }}</span>
-      · inclus dans la plus-value
+      · inclus dans la plus-value latente
+    </p>
+  </article>
+  {% endif %}
+  {% if view.sales %}
+  {% set realized = view.realized %}
+  {% set performance = view.total_performance %}
+  <article class="card kpi">
+    <h2 class="kpi-label">Plus-value réalisée <span class="kpi-label-note">(hors dividendes)</span></h2>
+    <p class="kpi-value">{{ pl(realized.pl_eur, realized.pl_pct) }}</p>
+    <p class="kpi-sub">
+      <span class="when-eur">soit {{ realized.pl_pct | pct(signed=true) }}</span>
+      <span class="when-pct">soit {{ realized.pl_eur | money(signed=true) }}</span>
+      · {% set tip = "Calculée en FIFO, ce n'est pas la plus-value imposable" -%}
+      <span class="has-tip" tabindex="0" data-tip="{{ tip }}">méthode FIFO<span class="sr-only"> : {{ tip }}</span></span>
+      {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
+    </p>
+  </article>
+  <article class="card kpi">
+    <h2 class="kpi-label">Performance totale <span class="kpi-label-note">(hors dividendes)</span></h2>
+    <p class="kpi-value">{{ pl(performance.pl_eur, performance.pl_pct) }}</p>
+    <p class="kpi-sub">
+      <span class="when-eur">soit {{ performance.pl_pct | pct(signed=true) }}</span>
+      <span class="when-pct">soit {{ performance.pl_eur | money(signed=true) }}</span>
+      · latente et réalisée, sur tous les achats, vendus compris
     </p>
   </article>
   {% endif %}
@@ -529,6 +562,15 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
     {% for sale in group.sales %}
     {{ sale_body(sale, grouped=true) }}
     {% endfor %}
+    {% set realized = group.totals %}
+    <tbody class="group-total">
+      <tr class="subtotal-row">
+        <th scope="row" class="col-asset" colspan="2">Sous-total : {{ group.envelope.name }}</th>
+        <td class="subtotal-empty" colspan="2"></td>
+        <td data-label="Plus-value réalisée" class="col-pl">{{ pl(realized.pl_eur, realized.pl_pct) }}{% if group.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}</td>
+        <td class="col-actions"></td>
+      </tr>
+    </tbody>
     {% endfor %}
   </table>
 </section>

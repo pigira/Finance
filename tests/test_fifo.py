@@ -146,3 +146,54 @@ def test_the_discount_gain_follows_the_quantity_sold() -> None:
     market = calc.Market(last_price=110.0, price_scale=1.0, fx_rate_now=1.10)
     open_part = calc.compute_lot(allocation.open_lots["espp"], market)
     assert open_part.discount_gain_eur == approx(72.0)  # 15 x 6 / 1.25
+
+
+# ---- realized totals and Total performance ----------------------------------------
+
+
+def test_realized_pl_of_several_sales_adds_up_with_its_fx_part() -> None:
+    usd_sale = Sale(quantity=12, unit_price=500.00, fees=6.00, fx_rate=1.1000)
+    usd = calc.allocate(
+        [
+            Movement("A", date(2024, 3, 15), LOT_A),
+            Movement("B", date(2025, 6, 2), LOT_B),
+            Movement("sale", date(2025, 9, 1), usd_sale),
+        ]
+    )
+    eur = calc.allocate(
+        [
+            Movement("lot", date(2023, 9, 12), EUR_LOT),
+            Movement("sale", date(2024, 1, 10), Sale(4, 95.00, 1.00, 1.0)),
+        ]
+    )
+    realized = calc.compute_realized([usd.realized["sale"], eur.realized["sale"]])
+    assert realized.cost_eur == approx(4781.2668)  # 4 460.4668 + 320.80
+    assert realized.pl_eur == approx(1046.8241)  # 988.6241 + 58.20
+    assert realized.pl_pct == approx(0.218943)
+    # Against the proceeds at the purchase rates: 5 828.0909 + 9.7937.
+    assert realized.fx_effect_eur == approx(-9.7937)
+    assert realized.fx_effect_pct == pytest.approx(-0.0016776, abs=1e-7)
+
+
+def test_total_performance_is_measured_on_everything_ever_bought() -> None:
+    market = calc.Market(last_price=95.0, price_scale=1.0, fx_rate_now=1.0)
+    history = [
+        Movement("lot", date(2023, 9, 12), EUR_LOT),
+        Movement("sale", date(2024, 1, 10), Sale(4, 90.00, 1.00, 1.0)),
+    ]
+    allocation = calc.allocate(history)
+    open_part = calc.compute_portfolio(
+        [calc.compute_asset([calc.compute_lot(allocation.open_lots["lot"], market)])]
+    )
+    realized = calc.compute_realized(list(allocation.realized.values()))
+    total = calc.compute_total_performance(open_part, realized)
+    # 6 x 95 + (4 x 90 - 1) - 802, on the 802 the ten shares cost with their fees.
+    assert total.pl_eur == approx(127.00)
+    assert total.pl_pct == approx(0.158354)
+
+
+def test_nothing_bought_or_sold_does_not_divide_by_zero() -> None:
+    realized = calc.compute_realized([])
+    total = calc.compute_total_performance(calc.compute_portfolio([]), realized)
+    assert (realized.pl_eur, realized.pl_pct, realized.fx_effect_pct) == (0, 0, 0)
+    assert (total.pl_eur, total.pl_pct) == (0, 0)

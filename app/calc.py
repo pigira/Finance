@@ -181,12 +181,31 @@ class AssetResult:
 @dataclass(frozen=True)
 class PortfolioResult:
     value_eur: float
-    cost_eur: float  # total invested
+    cost_eur: float  # Invested: the open quantity only
     pl_eur: float
     pl_pct: float
     fx_effect_eur: float
     fx_effect_pct: float
     discount_gain_eur: float
+
+
+@dataclass(frozen=True)
+class RealizedResult:
+    """What several Sales realized together, whatever their Asset or currency."""
+
+    cost_eur: float  # cost of the quantities sold
+    pl_eur: float
+    pl_pct: float
+    fx_effect_eur: float
+    fx_effect_pct: float
+
+
+@dataclass(frozen=True)
+class TotalPerformance:
+    """Unrealized plus Realized P/L."""
+
+    pl_eur: float
+    pl_pct: float  # on the cost of every Lot ever bought, sold quantities included
 
 
 def safe_ratio(numerator: float, denominator: float) -> float:
@@ -372,6 +391,31 @@ def _compute_sale(sale: Sale, sold: Sequence[Lot], missing: float) -> SaleResult
         discount_gain_local=total.discount_gain_local,
         discount_gain_eur=total.discount_gain_eur,
     )
+
+
+def compute_realized(sales: Sequence[SaleResult]) -> RealizedResult:
+    """Sum of several Sales. The FX effect in % follows `compute_portfolio`: it is measured
+    against what the proceeds would have been at the purchase FX rates."""
+    cost_eur = sum(sale.cost_eur for sale in sales)
+    pl_eur = sum(sale.pl_eur for sale in sales)
+    fx_effect_eur = sum(sale.fx_effect_eur for sale in sales)
+    proceeds_at_buy_rates = sum(sale.proceeds_eur for sale in sales) - fx_effect_eur
+    return RealizedResult(
+        cost_eur=cost_eur,
+        pl_eur=pl_eur,
+        pl_pct=safe_ratio(pl_eur, cost_eur),
+        fx_effect_eur=fx_effect_eur,
+        fx_effect_pct=safe_ratio(fx_effect_eur, proceeds_at_buy_rates),
+    )
+
+
+def compute_total_performance(
+    open_positions: PortfolioResult, realized: RealizedResult
+) -> TotalPerformance:
+    pl_eur = open_positions.pl_eur + realized.pl_eur
+    # A Lot is either still open or sold, part by part: together, all that was ever bought.
+    cost_eur = open_positions.cost_eur + realized.cost_eur
+    return TotalPerformance(pl_eur=pl_eur, pl_pct=safe_ratio(pl_eur, cost_eur))
 
 
 # ---- estimated costs ------------------------------------------------------------

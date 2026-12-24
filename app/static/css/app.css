@@ -595,14 +595,38 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px 20px; }
 
 /* KPI cards */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
-.kpi { display: flex; flex-direction: column; gap: 6px; }
+/* Four to seven cards: some depend on foreign Assets and on Sales. Each width has its own
+   number of columns, and the first card (or the last one) widens to fill the rows, so
+   that no card sits alone. "> :nth-child(n):last-child" means: there are n cards. */
+.kpis { display: grid; gap: 16px; }
+@media (min-width: 1400px) {
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpis:has(> :nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .kpis:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpis:has(> :nth-child(7):last-child) .kpi-main { grid-column: span 2; }
+}
+@media (max-width: 1399px) and (min-width: 1001px) {
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi-main { grid-column: 1 / -1; }
+  .kpis:has(> :nth-child(5):last-child) .kpi-main { grid-column: span 2; }
+  .kpis:has(> :nth-child(6):last-child) .kpi-main { grid-column: auto; }
+}
+@media (max-width: 1000px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-main, .kpi:last-child:nth-child(even) { grid-column: 1 / -1; }
+}
+.kpi { position: relative; display: flex; flex-direction: column; gap: 6px; }
+/* A tip spans its card, whichever side of the page the card is on. */
+.kpi .has-tip { position: static; }
+.kpi .has-tip:hover::after,
+.kpi .has-tip:focus-visible::after { left: 0; right: auto; bottom: calc(100% + 6px); max-width: 100%; }
 .kpi-label { color: var(--text-2); font-size: 0.8125rem; font-weight: 550; }
 .kpi-label-note { color: var(--muted); font-weight: 400; }
 /* Large standalone figures keep proportional digits (tabular ones look loose at this size). */
 .kpi-value { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
 .kpi-main .kpi-value { font-size: 2rem; }
 .kpi-sub { color: var(--muted); font-size: 0.8125rem; }
+.kpi-sub .cell-note { white-space: normal; }
 
 /* Allocation */
 .allocation-body { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 40px; }
@@ -846,10 +870,8 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .card { padding: 16px; }
   .toast { bottom: 84px; }
 
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .kpis { gap: 12px; }
   .kpi { padding: 14px; }
-  .kpi-main { grid-column: 1 / -1; }
-  .kpi:last-child:nth-child(even) { grid-column: 1 / -1; }  /* a 4th card would sit alone */
   .kpi-value { font-size: 1.25rem; }
   .kpi-main .kpi-value { font-size: 1.75rem; }
 
@@ -924,6 +946,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   }
   .positions .subtotal-row th, .positions .subtotal-row td { padding: 0 !important; border-top: 0; }
   .positions .subtotal-row th { display: block; grid-column: 1 / -1; }
+  .sales .subtotal-row .col-pl { grid-column: 1 / -1; }
   .subtotal-row .subtotal-empty, .subtotal-row .col-actions { display: none !important; }
   .lots { background: none; }
   .lots thead { display: none; }

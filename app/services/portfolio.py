@@ -135,6 +135,14 @@ class EnvelopeSalesView:
     envelope: Envelope
     sales: list[SaleView]
 
+    @property
+    def totals(self) -> calc.RealizedResult:
+        return calc.compute_realized([sale.result for sale in self.sales])
+
+    @property
+    def has_foreign_sale(self) -> bool:
+        return any(sale.is_foreign for sale in self.sales)
+
 
 @dataclass(frozen=True)
 class AllocationSlice:
@@ -166,6 +174,8 @@ class PortfolioView:
     # Every Sale, most recent first, Closed positions included. The origin filter leaves
     # them alone: FIFO ignores the Origin, so a Sale has none.
     sales: list[SaleView]
+    realized: calc.RealizedResult
+    total_performance: calc.TotalPerformance
     last_refresh_at: datetime | None
     refresh_is_due: bool
 
@@ -239,6 +249,8 @@ def build_portfolio(
 
     totals = calc.compute_portfolio([position.result for position in positions])
     table = PositionsTableView(origin, positions, groups, totals)
+    sales = _all_sales(session, rates)
+    realized = calc.compute_realized([sale.result for sale in sales])
     return PortfolioView(
         consolidated_positions=positions,
         envelope_groups=groups,
@@ -246,7 +258,9 @@ def build_portfolio(
         costs=calc.add_up_costs([group.costs for group in groups]),
         allocations=_build_allocations(positions, groups),
         table=table if origin is None else _only_origin(table, origin),
-        sales=_all_sales(session, rates),
+        sales=sales,
+        realized=realized,
+        total_performance=calc.compute_total_performance(totals, realized),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
     )
