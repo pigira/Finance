@@ -1,4 +1,4 @@
-"""The portfolio view: Consolidated positions, and Positions grouped by Envelope."""
+"""The portfolio view: Consolidated positions, and the Positions of each Envelope."""
 
 import re
 from datetime import date, datetime
@@ -16,6 +16,8 @@ from app.services import envelopes, lots, pricing
 from app.services.portfolio import build_portfolio
 from tests.conftest import EUR_ETF_LOT, MSFT_LOT_A, MSFT_LOT_B, add_lot
 
+CTO_A, CTO_B = 2, 3  # ids of the Envelopes of two_ctos
+
 
 @pytest.fixture
 def two_ctos(app: FastAPI, session: Session, settings: Settings) -> None:
@@ -32,7 +34,7 @@ def two_ctos(app: FastAPI, session: Session, settings: Settings) -> None:
     pricing.refresh_all(session, app.state.price_provider, app.state.fx_provider, settings)
 
 
-def test_positions_are_grouped_by_envelope_with_subtotals(
+def test_each_envelope_has_its_positions_and_totals(
     two_ctos: None, session: Session, settings: Settings
 ) -> None:
     view = build_portfolio(session, settings)
@@ -146,88 +148,72 @@ def test_the_oldest_purchase_dates_an_envelope_without_opening_date(
     assert group.costs.exit_tax_eur == pytest.approx(46.47, abs=0.01)
 
 
-def test_allocation_by_envelope_and_envelopes_without_exit_tax(
+def test_envelopes_without_exit_tax_are_named(
     cto_a_with_costs: None, session: Session, settings: Settings
 ) -> None:
     view = build_portfolio(session, settings)
-
-    by_envelope = [
-        (s.label, round(s.value_eur, 2), s.color_slot) for s in view.allocations["envelope"]
-    ]
-    assert by_envelope == [("CTO Courtier A", 5495.45, 1), ("CTO Courtier B", 2272.73, 2)]
-
     # Named where a total is only a lower bound because of them.
     assert view.envelopes_without_exit_tax == ["CTO Courtier B"]
     msft, etf = view.consolidated_positions
     assert msft.envelopes_without_exit_tax == ["CTO Courtier B"]
     assert etf.envelopes_without_exit_tax == []
+    assert build_portfolio(session, settings, envelope_id=CTO_A).envelopes_without_exit_tax == []
 
 
 # ---- the dashboard ----------------------------------------------------------------
 
 
-def test_the_dashboard_offers_both_groupings(client: TestClient, two_ctos: None) -> None:
-    html = client.get("/").text
-    assert "setPositionsView('asset')" in html
-    assert "setPositionsView('envelope')" in html
-    by_asset, by_envelope = html.split('id="positions-by-envelope"')
-
-    # "Par actif": each row names its envelope, or says how many it spans.
-    assert '<span class="asset-envelope">2 comptes</span>' in by_asset
-    assert '<span class="asset-envelope">CTO Courtier A</span>' in by_asset
-
-    # "Par compte": one group per envelope holding something, largest first, with a subtotal.
-    assert "Compte par défaut" not in by_envelope
-    assert by_envelope.index("CTO Courtier A") < by_envelope.index("CTO Courtier B")
-    assert f"Sous-total{NBSP}: CTO Courtier A" in by_envelope
-    assert f"5{NNBSP}495,45{NBSP}€" in by_envelope
-    assert f"+1{NNBSP}022,81{NBSP}€" in by_envelope  # its P/L
-    assert f"2{NNBSP}272,73{NBSP}€" in by_envelope
-    # The subtotal also says what was invested: MSFT lot A 3 670,64 € + ETF 802,00 €.
-    assert f"investi 4{NNBSP}472,64{NBSP}€" in by_envelope
-
-
-def test_each_row_of_an_envelope_names_it_for_screen_readers(
+def test_the_page_of_an_envelope_shows_its_former_subtotals(
     client: TestClient, two_ctos: None
 ) -> None:
-    by_envelope = client.get("/").text.split('id="positions-by-envelope"')[1]
-    # The visible envelope name is the group header; each row repeats it, unseen.
-    assert by_envelope.count('<span class="sr-only">CTO Courtier A : </span>') == 2
-    assert by_envelope.count('<span class="sr-only">CTO Courtier B : </span>') == 1
+    everything = client.get("/").text
+    # Each row names its Envelope, or says how many it spans.
+    assert '<span class="asset-envelope">2 comptes</span>' in everything
+    assert '<span class="asset-envelope">CTO Courtier A</span>' in everything
+
+    cto_a = client.get(f"/?envelope={CTO_A}").text
+    assert "asset-envelope" not in cto_a and "lot-envelope" not in cto_a  # said once, above
+    kpis = cto_a.split('class="key-figures"')[1].split("</section>")[0]
+    assert f"5{NNBSP}495,45{NBSP}€" in kpis
+    assert f"+1{NNBSP}022,81{NBSP}€" in kpis  # its P/L
+    # Invested: MSFT lot A 3 670,64 € + ETF 802,00 €.
+    assert f"4{NNBSP}472,64{NBSP}€" in kpis
+    cto_b = client.get(f"/?envelope={CTO_B}").text.split('class="key-figures"')[1]
+    assert f"2{NNBSP}272,73{NBSP}€" in cto_b
 
 
-def test_the_allocation_card_has_a_tab_per_envelope(client: TestClient, two_ctos: None) -> None:
-    html = client.get("/").text
-    assert "show('envelope')" in html
-    assert ">Par compte</button>" in html.split('id="allocation-title"')[1].split("</header>")[0]
-    assert "x-show=\"tab === 'envelope'\"" in html
+def test_the_allocation_card_has_three_tabs(client: TestClient, two_ctos: None) -> None:
+    header = client.get("/").text.split('id="allocation-title"')[1].split("</header>")[0]
+    assert re.findall(r">([^<>]+)</button>", header) == ["Par actif", "Par type", "Par devise"]
 
 
 def test_positions_show_their_annual_and_exit_costs(
     client: TestClient, cto_a_with_costs: None
 ) -> None:
-    html = unescape(client.get("/").text)
-    by_asset, by_envelope = html.split('id="positions-by-envelope"')
-    for table in (by_asset, by_envelope):
+    everything = table_of(unescape(client.get("/").text))
+    page_a = unescape(client.get(f"/?envelope={CTO_A}").text)
+    cto_a = table_of(page_a)
+    cto_b = table_of(unescape(client.get(f"/?envelope={CTO_B}").text))
+    for table in (everything, cto_a, cto_b):
         assert "Coût annuel</dt>" in table and "Coût de sortie</dt>" in table
 
-    # "Par compte": MSFT in CTO Courtier A, its exit cost fully known, and its breakdown.
-    assert f"290,28{NBSP}€" in by_envelope  # 22.73 order fee + 267.55 tax
-    assert f"Courtage à la vente : 22,73{NBSP}€" in by_envelope
-    assert f"Impôt latent : 267,55{NBSP}€" in by_envelope
-    assert f"Frais du compte : 4,90{NBSP}€" not in by_envelope  # the ETF's 4.90 is split:
-    assert f"Frais du compte : 3,00{NBSP}€ · Frais courants : 1,90{NBSP}€" in by_envelope
+    # MSFT in CTO Courtier A, its exit cost fully known, and its breakdown.
+    assert f"290,28{NBSP}€" in cto_a  # 22.73 order fee + 267.55 tax
+    assert f"Courtage à la vente : 22,73{NBSP}€" in cto_a
+    assert f"Impôt latent : 267,55{NBSP}€" in cto_a
+    assert f"Frais du compte : 4,90{NBSP}€" not in cto_a  # the ETF's 4.90 is split:
+    assert f"Frais du compte : 3,00{NBSP}€ · Frais courants : 1,90{NBSP}€" in cto_a
     # MSFT in CTO Courtier B: its tax is unknown.
-    assert "Fiscalité non renseignée pour ce compte" in by_envelope
+    assert "Fiscalité non renseignée pour ce compte" in cto_b
 
-    # "Par actif": MSFT spans both, so its exit cost is a lower bound that says why.
-    assert f"≥{NBSP}290,28{NBSP}€" in by_asset
-    assert "hors fiscalité de : CTO Courtier B" in by_asset
+    # From "Tous", MSFT spans both, so its exit cost is a lower bound that says why.
+    assert f"≥{NBSP}290,28{NBSP}€" in everything
+    assert "hors fiscalité de : CTO Courtier B" in everything
 
-    # The subtotal of an Envelope has its costs too: 4.90 + 3.00 a year for CTO Courtier A.
-    subtotal = by_envelope.split(f"Sous-total{NBSP}: CTO Courtier A")[1].split("</tr>")[0]
-    assert "Coût annuel <span" in subtotal and f">7,90{NBSP}€<" in subtotal
-    assert f">340,01{NBSP}€<" in subtotal
+    # The Envelope has its costs too: 4.90 + 3.00 a year for CTO Courtier A.
+    kpis = page_a.split('class="key-figures"')[1].split("</section>")[0]
+    assert f"7,90{NBSP}€ / an" in kpis and f"sortie 340,01{NBSP}€" in kpis
+    assert f"Frais du compte : 6,00{NBSP}€ · Frais courants : 1,90{NBSP}€" in kpis
 
 
 def test_a_kpi_card_sums_up_the_estimated_costs(client: TestClient, cto_a_with_costs: None) -> None:
@@ -250,25 +236,22 @@ def test_costs_never_change_the_pl(
 def test_cost_tooltips_are_read_by_screen_readers(
     client: TestClient, cto_a_with_costs: None
 ) -> None:
-    by_envelope = unescape(client.get("/").text).split('id="positions-by-envelope"')[1]
+    cto_a = table_of(unescape(client.get(f"/?envelope={CTO_A}").text))
     # The breakdown exists as text, not only in a hover bubble.
-    assert f'<span class="sr-only"> : Courtage à la vente : 22,73{NBSP}€' in by_envelope
+    assert f'<span class="sr-only"> : Courtage à la vente : 22,73{NBSP}€' in cto_a
     # A dash says what it means.
-    assert '<span aria-hidden="true">—</span><span class="sr-only">inconnu</span>' in by_envelope
+    cto_b = table_of(unescape(client.get(f"/?envelope={CTO_B}").text))
+    assert '<span aria-hidden="true">—</span><span class="sr-only">inconnu</span>' in cto_b
 
 
-def test_tooltips_say_what_is_unknown_and_what_is_a_lower_bound(
-    client: TestClient, cto_a_with_costs: None
-) -> None:
-    html = unescape(client.get("/").text)
-    by_asset, by_envelope = html.split('id="positions-by-envelope"')
-    # One Position: its own Envelope.
-    assert "Fiscalité non renseignée pour ce compte" in by_envelope
-    # A lower bound is not "a maximum": the caveat is only on complete figures.
-    tips = re.findall(r'data-tip="([^"]*)"', by_asset)
+def test_a_lower_bound_is_not_called_a_maximum(client: TestClient, cto_a_with_costs: None) -> None:
+    # The caveat is only on complete figures.
+    everything = table_of(unescape(client.get("/").text))
+    tips = re.findall(r'data-tip="([^"]*)"', everything)
     lower_bound_tip = next(tip for tip in tips if "hors fiscalité de" in tip)
     assert "majorant" not in lower_bound_tip
-    assert "Abattements ignorés : c'est un majorant" in by_envelope  # MSFT in CTO Courtier A
+    cto_a = table_of(unescape(client.get(f"/?envelope={CTO_A}").text))
+    assert "Abattements ignorés : c'est un majorant" in cto_a
 
 
 def test_a_total_with_no_known_tax_names_the_envelopes(client: TestClient, two_ctos: None) -> None:
@@ -314,9 +297,8 @@ def test_the_filter_reduces_the_table_but_not_the_kpis_nor_the_donuts(
     view = build_portfolio(session, settings, origin="espp")
 
     (msft,) = view.table.positions
-    (group,) = view.table.envelope_groups
-    assert (msft.result.quantity, msft.costs, group.costs) == (10, None, None)
-    assert view.table.totals.value_eur == group.totals.value_eur == msft.result.value_eur
+    assert (msft.result.quantity, msft.costs) == (10, None)
+    assert view.table.totals.value_eur == msft.result.value_eur
     assert view.table.totals.discount_gain_eur == pytest.approx(366.97, abs=0.01)
 
     assert view.totals == everything.totals

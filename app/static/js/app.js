@@ -1,8 +1,9 @@
 /* Pécule front-end glue (no build step).
 
-   - Display preferences (theme, "Par actif / Par compte") live in an Alpine
-     store, are mirrored on <html data-...> for the CSS, and are saved in
-     localStorage.
+   - The theme lives in an Alpine store, is mirrored on <html data-theme> for the
+     CSS, and is saved in localStorage.
+   - What is selected (Tous › Compte › Actif) lives in the address: the server renders
+     it. Here: clicks on a whole row, and keeping one's place across a redraw.
    - `allocation` draws the donut with Chart.js.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
@@ -87,35 +88,16 @@
 
   function applySort() {
     const focused = document.activeElement;
-    const byAsset = document.getElementById("positions-table");
-    if (byAsset) {
-      sorted(byAsset.querySelectorAll("tbody.position")).forEach((row) => byAsset.appendChild(row));
-      keepFilteredTotalLast(byAsset);
-      markSortedColumn(byAsset);
-    }
-
-    // "Par compte": rows are sorted inside their envelope; envelopes keep their order.
-    const byEnvelope = document.getElementById("positions-by-envelope");
-    if (byEnvelope) {
-      byEnvelope.querySelectorAll("tbody.group-head").forEach(function (head) {
-        const group = '[data-group="' + head.dataset.group + '"]';
-        const rows = sorted(byEnvelope.querySelectorAll("tbody.position" + group));
-        const total = byEnvelope.querySelector("tbody.group-total" + group);
-        byEnvelope.appendChild(head);
-        rows.forEach((row) => byEnvelope.appendChild(row));
-        byEnvelope.appendChild(total);
-      });
-      keepFilteredTotalLast(byEnvelope);
-      markSortedColumn(byEnvelope);
+    const table = document.getElementById("positions-table");
+    if (table) {
+      sorted(table.querySelectorAll("tbody.position")).forEach((row) => table.appendChild(row));
+      // Only there when the table is filtered by origin.
+      const total = table.querySelector("tbody.filtered-total");
+      if (total) table.appendChild(total);
+      markSortedColumn(table);
     }
     // Moving a row takes the focus away from the button inside it.
     if (focused !== document.activeElement) focused.focus({ preventScroll: true });
-  }
-
-  // Only there when the table is filtered by origin.
-  function keepFilteredTotalLast(table) {
-    const total = table.querySelector("tbody.filtered-total");
-    if (total) table.appendChild(total);
   }
 
   function markSortedColumn(table) {
@@ -142,8 +124,92 @@
     applySort();
   });
 
-  // A refreshed table arrives sorted by value: put the user's order back.
-  document.addEventListener("htmx:afterSwap", applySort);
+  /* ---- Selection: Tous › Compte › Actif ---- */
+
+  // The whole row works like its chevron, except for what already reacts to a click there
+  // (menu, tooltip) and for a text being selected.
+  document.addEventListener("click", function (event) {
+    const row = event.target.closest("#positions-table .position-row");
+    if (!row) return;
+    const control = event.target.closest("button, a, .menu, [tabindex]");
+    if (control && row.contains(control)) return; // not <main>, which has a tabindex too
+    if (String(window.getSelection()) !== "") return;
+    row.querySelector(".chevron").click();
+  });
+
+  // Every redraw replaces the whole dashboard. What was clicked must stay under the
+  // pointer, although the rows above it may collapse, and the Envelope bar must stay
+  // scrolled where it was.
+  let place = null;
+
+  function rememberPlace(event) {
+    const bar = document.getElementById("envelope-bar");
+    const clicked = event.detail.requestConfig ? event.detail.requestConfig.elt : null;
+    const inside = clicked && clicked.id && clicked.closest("#portfolio-content");
+    place = {
+      barScroll: bar ? bar.scrollLeft : 0,
+      id: inside ? clicked.id : null,
+      top: inside ? clicked.getBoundingClientRect().top : 0,
+    };
+  }
+
+  function restorePlace() {
+    if (!place) return;
+    const { barScroll, id, top } = place;
+    place = null;
+    const bar = document.getElementById("envelope-bar");
+    if (bar) bar.scrollLeft = barScroll;
+    if (!id) return;
+    // Once Alpine has shown again what was expanded, and before the browser paints.
+    requestAnimationFrame(function () {
+      const clicked = document.getElementById(id);
+      if (clicked && clicked.offsetParent) {
+        window.scrollBy({ top: clicked.getBoundingClientRect().top - top, behavior: "instant" });
+      } else if (!clicked && bar && document.activeElement === document.body) {
+        // A level of the breadcrumb is gone once chosen: the focus goes to the bar.
+        bar.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      }
+    });
+  }
+
+  document.addEventListener("htmx:beforeSwap", rememberPlace);
+
+  // The button whose selection was asked for and not answered yet.
+  let pending = null;
+  const selects = (element) => element.hasAttribute("hx-replace-url");
+
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    if (selects(event.detail.elt)) pending = event.detail.elt;
+  });
+  document.addEventListener("htmx:afterRequest", function (event) {
+    if (event.detail.requestConfig.elt === pending) pending = null;
+  });
+
+  // A refresh takes seconds. If something else was selected meanwhile, its answer is about
+  // the wrong selection: drop it and ask for the right one, whose prices are now up to
+  // date. Swapping it would also detach the target of a selection still on its way.
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    const current = event.detail.target;
+    if (current.id !== "portfolio-content") return;
+    const incoming = event.detail.fragment.querySelector("#portfolio-content");
+    if (!pending && incoming.dataset.url === current.dataset.url) {
+      rememberPlace(event);
+      return;
+    }
+    event.detail.shouldSwap = false;
+    if (pending) htmx.trigger(pending, "click");
+    else htmx.trigger("#redraw", "redraw");
+  });
+
+  // A redrawn table arrives sorted by value: put the user's order back.
+  ["htmx:afterSwap", "htmx:oobAfterSwap"].forEach(function (name) {
+    document.addEventListener(name, function (event) {
+      const source = event.detail.requestConfig ? event.detail.requestConfig.elt : null;
+      if (source && source.id !== "redraw" && selects(source)) Alpine.store("ui").pricedRow = null;
+      applySort();
+      restorePlace();
+    });
+  });
 
   /* ---- Menus ("⋯", "Filtrer") ---- */
 
@@ -187,10 +253,12 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      positionsView: root.dataset.positionsView || "asset",
-      // What is expanded: row keys, and "more-figures". In memory only: it survives a
-      // refresh of the dashboard, and everything is collapsed again after a page load.
+      // What is expanded ("more-figures"). In memory only: it survives a redraw of the
+      // dashboard, not a page load.
       opened: {},
+      // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
+      // Otherwise, the expanded row is the selected one, as rendered by the server.
+      pricedRow: null,
 
       toggleTheme() {
         this.theme = this.theme === "dark" ? "light" : "dark";
@@ -200,18 +268,8 @@
         document.dispatchEvent(new CustomEvent("pecule:theme-changed"));
       },
 
-      setPositionsView(view) {
-        this.positionsView = view;
-        root.dataset.positionsView = view;
-        savePreference("positionsView", view);
-      },
-
       isOpen(key) {
         return this.opened[key] === true;
-      },
-
-      open(key) {
-        this.opened[key] = true;
       },
 
       toggle(key) {

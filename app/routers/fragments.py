@@ -24,9 +24,9 @@ from app.providers.base import (
 from app.schemas import parse_date, parse_decimal
 from app.services import pricing
 from app.services.fx import get_rate_for_date
-from app.services.portfolio import build_portfolio, last_refresh_at
+from app.services.portfolio import last_refresh_at
 from app.web import (
-    current_origin_filter,
+    current_view,
     fx_wording,
     get_fx_provider,
     get_price_provider,
@@ -60,9 +60,7 @@ def refresh(
 
     # HTMX sends the address of the page the request comes from.
     current_path = urlsplit(request.headers.get("HX-Current-URL", "/")).path
-    view = None
-    if current_path == "/":
-        view = build_portfolio(session, settings, origin=current_origin_filter(request))
+    view = current_view(request, session) if current_path == "/" else None
     refreshed_at = last_refresh_at(session, settings.display_timezone)
     context = {"last_refresh_at": refreshed_at, "view": view, "oob": True}
     return render(request, "partials/refresh_response.html", context)

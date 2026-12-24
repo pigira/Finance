@@ -1,8 +1,10 @@
 """Shared web plumbing: templates, Jinja filters and FastAPI dependencies."""
 
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse
@@ -21,7 +23,13 @@ from app.providers.base import (
     parse_currency_input,
 )
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
-from app.services.portfolio import ORIGIN_LABELS, build_portfolio, last_refresh_at
+from app.services.portfolio import (
+    ORIGIN_LABELS,
+    PortfolioView,
+    Selection,
+    build_portfolio,
+    last_refresh_at,
+)
 from app.timeutil import utc_now
 
 APP_DIR = Path(__file__).parent
@@ -51,6 +59,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         settings=settings,
         envelope_type_labels=ENVELOPE_TYPE_LABELS,
         origin_labels=ORIGIN_LABELS,
+        dashboard_url=dashboard_url,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
     )
@@ -87,10 +96,49 @@ def render_dashboard(
     request: Request, session: Session, flash_error: str | None = None
 ) -> HTMLResponse:
     """The dashboard alone, for the HTMX requests that change something in it."""
-    settings: Settings = request.app.state.settings
-    view = build_portfolio(session, settings, origin=current_origin_filter(request))
-    context = {"view": view, "flash_error": flash_error}
+    context = {"view": current_view(request, session), "flash_error": flash_error}
     return render(request, "partials/portfolio_content.html", context)
+
+
+# ---- the selection, kept in the address: /?envelope=2&asset=1&origin=rsu ---------------
+
+
+def dashboard_url(selection: Selection, **changes: Any) -> str:
+    """The address of a selection, or of the same one with some `changes`:
+    dashboard_url(view.selection, asset=None)."""
+    selection = replace(selection, **changes)
+    query = {
+        "envelope": selection.envelope and selection.envelope.id,
+        "asset": selection.asset and selection.asset.id,
+        "origin": selection.origin,
+    }
+    parameters = urlencode({name: value for name, value in query.items() if value is not None})
+    return f"/?{parameters}" if parameters else "/"
+
+
+def view_of(request: Request, session: Session, query: Mapping[str, str]) -> PortfolioView:
+    """The dashboard for the parameters of such an address. Anything unknown is ignored."""
+    origin = query.get("origin")
+    return build_portfolio(
+        session,
+        request.app.state.settings,
+        envelope_id=_id_or_none(query.get("envelope")),
+        asset_id=_id_or_none(query.get("asset")),
+        origin=origin if origin in ORIGIN_LABELS else None,
+    )
+
+
+def current_view(request: Request, session: Session) -> PortfolioView:
+    """The dashboard as selected on the page an HTMX request comes from."""
+    address = urlsplit(request.headers.get("HX-Current-URL", ""))
+    return view_of(request, session, dict(parse_qsl(address.query)))
+
+
+def _id_or_none(value: str | None) -> int | None:
+    try:
+        return int(value or "")
+    except ValueError:
+        return None
 
 
 # ---- what the purchase form and the Sale form share ----------------------------
@@ -178,17 +226,6 @@ def get_price_provider(request: Request) -> PriceProvider:
 
 def get_fx_provider(request: Request) -> FxProvider:
     return request.app.state.fx_provider
-
-
-def valid_origin(value: str | None) -> str | None:
-    """The origin the positions table is filtered by; None (no filter) for anything else."""
-    return value if value in ORIGIN_LABELS else None
-
-
-def current_origin_filter(request: Request) -> str | None:
-    """The filter of the page an HTMX request comes from, so that a redraw keeps it."""
-    query = parse_qs(urlsplit(request.headers.get("HX-Current-URL", "")).query)
-    return valid_origin(query.get("origin", [None])[0])
 
 
 async def read_form(request: Request) -> dict[str, str]:

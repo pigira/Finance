@@ -13,12 +13,14 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
 - **Dashboard**: the total value and the total gain first, the other figures behind
-  "Plus de chiffres". Then a short positions table, grouped by asset or by Envelope
-  (with a subtotal per Envelope): each row expands to its details and its purchases,
-  and has its actions in a "⋯" menu. Sales and allocation donuts (by asset, type,
-  currency, Envelope) close the page.
+  "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
+  menu. Sales and allocation donuts (by asset, type, currency) close the page.
+- **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
+  top, then one asset by clicking its row, which also expands its details and its
+  purchases. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app
+  starts at "Tous".
 - **Origin** of each purchase: standard, ESPP, RSU or DRIP, with a subtotal per
-  origin inside each asset and a filter ("Filtrer"). The market price on the acquisition date
+  origin inside each asset and a filter ("Filtrer") that combines with the selection. The market price on the acquisition date
   gives the discount gain of an ESPP, shown as a part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
