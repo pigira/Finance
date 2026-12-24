@@ -124,6 +124,7 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
   currency in `fx_rates` (insert or update), so the tables hold one row per day.
 - **Page load**: the page renders at once from the cache; if something is older
   than `PRICE_TTL_MINUTES`, the browser then asks for a refresh in the background.
+- A request that fails is tried a second time, a moment later. Only a second failure counts.
 - **"Actualiser" button**: same refresh, and it also retries tickers that just failed.
 - **Background task**: every `BACKGROUND_REFRESH_HOURS` while the server runs.
 - **Failures never break the page**: the last known price stays, with a
@@ -141,7 +142,8 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
   you traded.
 - They never replace an existing row, and never count as the current price: "Dernier
   cours" and the "périmé" badge ignore them.
-- A failure is retried by a later refresh. Once stored, no request is needed to draw a curve.
+- They are asked for after today's prices, not at the same time. When some cannot be fetched,
+  the chart names them and offers "Réessayer". Once stored, no request is needed to draw a curve.
 
 ### Refresh from cron
 
@@ -257,7 +259,7 @@ app/
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
-  services/          pricing.py (refresh), backfill.py (past prices), fx.py, portfolio.py, lots.py, sales.py,
+  services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
                      curves.py (value over time), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),

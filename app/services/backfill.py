@@ -8,14 +8,13 @@ Rules
 * Not every close is stored: see `calc.days_to_keep`.
 * A backfilled row never replaces an existing one, and never counts as the current price or
   rate (`is_backfilled`). Today's row is left to the refresh (pricing.py).
-* A provider failure never raises out of `run`: it is recorded in `failures`, and tried
-  again by a later refresh.
+* A failed request is tried a second time at once (fetching.py). A failure never raises out of
+  `run`: it is recorded in `failures`, shown under the chart, and tried again later.
 """
 
 import logging
 import threading
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
@@ -29,6 +28,7 @@ from app.config import Settings
 from app.models import BACKFILL_SUFFIX, Asset, FxRate, PriceHistory
 from app.providers.base import FxProvider, FxQuote, PriceProvider, PriceSeries, ProviderError
 from app.services import history, pricing
+from app.services.fetching import fetch_all
 from app.services.fx import is_fresh
 from app.timeutil import local_today, utc_now
 
@@ -96,9 +96,9 @@ def clear_memory() -> None:
 
 
 def retry_failed() -> None:
-    """Make the histories that just failed due again (the "Actualiser" button). They stay
+    """Make the histories that just failed due again ("Actualiser", "Réessayer"). They stay
     known as failed: the curve drawn without them must not disappear meanwhile."""
-    for key, failure in failures.items():
+    for key, failure in list(failures.items()):
         failures[key] = replace(failure, attempted_at=datetime.min)
 
 
@@ -228,20 +228,13 @@ def run(
         tickers = {asset.id: asset.ticker or "" for asset in assets.values()}
         session.rollback()  # nothing stays open in the database during the requests
 
-        def fetch(gap: Gap) -> PriceSeries | list[FxQuote] | ProviderError:
+        def fetch(gap: Gap) -> PriceSeries | list[FxQuote]:
             kind, owner = gap.key
-            try:
-                if kind == "price":
-                    return price_provider.get_history(tickers[owner], gap.start, gap.end)
-                return fx_provider.get_rates(str(owner), gap.start, gap.end)
-            except ProviderError as exc:
-                return exc
-            except Exception as exc:  # a buggy provider must not break the page
-                logger.exception("unexpected provider error for the history of %s", gap.key)
-                return ProviderError(f"unexpected error: {exc}")
+            if kind == "price":
+                return price_provider.get_history(tickers[owner], gap.start, gap.end)
+            return fx_provider.get_rates(str(owner), gap.start, gap.end)
 
-        with ThreadPoolExecutor(max_workers=pricing.MAX_PARALLEL_REQUESTS) as pool:
-            results = list(pool.map(fetch, gaps))
+        results = fetch_all(fetch, gaps)
 
         today = local_today(settings.display_timezone, now)
         with pricing.refresh_lock:

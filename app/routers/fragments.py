@@ -71,12 +71,16 @@ def refresh(
 @router.post("/history")
 def load_history(
     request: Request,
+    retry: bool = False,
     settings: Settings = Depends(get_settings),
     price_provider: PriceProvider = Depends(get_price_provider),
     fx_provider: FxProvider = Depends(get_fx_provider),
 ) -> Response:
     """Fetch the past prices and rates that the curves miss. The dashboard asks for it once
-    displayed, and shows its chart again on "history-loaded"."""
+    displayed, and shows its chart again on "history-loaded". `retry=1` is sent by the
+    "Réessayer" button: it does not wait before trying again what just failed."""
+    if retry:
+        backfill.retry_failed()
     backfill.run(request.app.state.session_factory, price_provider, fx_provider, settings)
     return Response(status_code=204, headers={"HX-Trigger": "history-loaded"})
 

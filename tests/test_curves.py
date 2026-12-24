@@ -296,7 +296,13 @@ def curve_data(html: str) -> dict:
 def test_the_page_loads_the_history_then_draws_it(client: TestClient, etf_lot: int) -> None:
     html = client.get("/").text
     assert "Chargement de l'historique" in unescape(html)
-    assert 'hx-post="/history"' in html
+    # Today's prices first: their answer brings the section that asks for the past ones.
+    assert 'hx-post="/refresh?auto=1"' in html
+    assert 'hx-post="/history"' not in html
+    # A fragment has no refresh coming: it asks for the past prices itself.
+    assert 'hx-post="/history"' in client.get("/", headers={"HX-Request": "true"}).text
+    refreshed = client.post("/refresh?auto=1", headers={"HX-Request": "true"}).text
+    assert 'hx-post="/history"' in refreshed
     assert "Voir les chiffres" not in html
 
     client.post("/history")

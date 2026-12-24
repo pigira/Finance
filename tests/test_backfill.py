@@ -1,6 +1,7 @@
 """Past prices and rates: what is fetched, what is stored, and what must not change."""
 
 from datetime import date, datetime, timedelta
+from html import unescape
 
 import pytest
 from fastapi import FastAPI
@@ -252,8 +253,9 @@ def test_a_backfilled_rate_prefills_the_form_as_the_rate_of_its_publisher(
 def test_a_failure_is_retried_later(fill, session: Session, etf_lot: int, prices: Prices) -> None:
     prices.is_down = True
     assert fill() == BackfillReport(failed=1)
-    assert fill(NOON + timedelta(minutes=5)) == BackfillReport()  # not at once
-    assert len(prices.asked) == 1
+    assert len(prices.asked) == 2  # the failed request is tried a second time
+    assert fill(NOON + timedelta(minutes=5)) == BackfillReport()  # then not at once
+    assert len(prices.asked) == 2
 
     prices.is_down = False
     assert fill(NOON + timedelta(minutes=16)) == BackfillReport(fetched=1)
@@ -273,6 +275,28 @@ def test_the_refresh_button_retries_at_once(
     html = client.get("/").text
     assert 'hx-post="/history"' in html
     assert "Voir les chiffres" in html  # the estimated curve stays there meanwhile
+
+
+def test_the_page_says_what_failed_and_offers_to_retry(
+    client: TestClient, app: FastAPI, session: Session, etf_lot: int, prices: Prices
+) -> None:
+    app.state.price_provider = prices
+    client.post("/refresh")
+    prices.is_down = True
+    client.post("/history")
+    html = unescape(client.get("/").text)
+    assert (
+        "n'ont pas pu être chargés (iShares Core MSCI World UCITS ETF USD (Acc), IWDA.AS)" in html
+    )
+    assert 'hx-post="/history?retry=1"' in html
+
+    prices.is_down = False
+    client.post("/history")
+    assert not closes(session).keys() - {max(closes(session))}  # too soon by itself
+    client.post("/history?retry=1")
+    session.expire_all()
+    assert len(closes(session)) > 100
+    assert "n'ont pas pu être chargés" not in unescape(client.get("/").text)
 
 
 def test_a_history_in_another_currency_is_refused(

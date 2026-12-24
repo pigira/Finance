@@ -45,6 +45,9 @@ MAX_CANDIDATES = 8
 # Yahoo rejects requests that do not look like a browser.
 _BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"}
 
+# Years of closes take longer than one quote, and nobody waits for them: the page is there.
+HISTORY_TIMEOUT_SECONDS = 20.0
+
 # Yahoo quoteType -> our asset type. Anything else is treated as a stock.
 _ASSET_TYPES = {"ETF": "etf", "EQUITY": "stock", "MUTUALFUND": "fund"}
 
@@ -188,7 +191,7 @@ class YahooProvider(PriceProvider):
                 interval="1d",
                 auto_adjust=False,
                 actions=False,
-                timeout=self._timeout,
+                timeout=max(self._timeout, HISTORY_TIMEOUT_SECONDS),
             )
             # Filled by the call above, read key by key: see get_quote.
             quote_currency = str(yf_ticker.history_metadata.get("currency") or "")

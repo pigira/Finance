@@ -153,7 +153,8 @@ class FakeTicker:
     def history(self, **kwargs) -> pd.DataFrame:
         if self.symbol not in YAHOO_METADATA:
             raise RuntimeError(f"{self.symbol}: possibly delisted")
-        assert kwargs["timeout"] == 5.0  # the 5 s limit is passed down to yfinance
+        # The limit is passed down to yfinance; years of closes get more time than a quote.
+        assert kwargs["timeout"] == (20.0 if "start" in kwargs else 5.0)
         index = pd.to_datetime(["2024-03-13", "2024-03-14", "2024-03-15"])
         return pd.DataFrame({"Close": [1.0, 2.0, 3.0]}, index=index)
 

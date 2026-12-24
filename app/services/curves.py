@@ -1,7 +1,7 @@
 """The value of a selection over time, from the stored prices and rates (no provider here:
 backfill.py fetches what is missing)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -48,6 +48,7 @@ class CurveView:
     # Up to this day, some price or rate is an estimate: no quote is known. None: never.
     estimated_until: date | None
     is_loading: bool  # some past price or rate is being fetched
+    failed: list[str]  # the Assets and FX rates whose last fetch failed, by name
     # False as long as a history has never been fetched: a curve would be all estimates,
     # and change a few seconds later.
     is_ready: bool
@@ -140,8 +141,16 @@ def build_curve(
         periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
         estimated_until=max(estimated_until, default=None),
         is_loading=bool(gaps),
+        failed=_failed(selected),
         is_ready=not any(gap.is_first and gap.key not in backfill.failures for gap in gaps),
     )
+
+
+def _failed(assets: Iterable[Asset]) -> list[str]:
+    # With the ticker: the same security may be there under two listings.
+    names = {("price", asset.id): f"{asset.name}, {asset.ticker}" for asset in assets}
+    names |= {("fx", asset.currency): f"taux EUR/{asset.currency}" for asset in assets}
+    return [name for key, name in names.items() if key in backfill.failures]
 
 
 def _due_gaps(
