@@ -4,7 +4,7 @@
 {% set selection = view.selection %}
 {% from "macros.html" import icon, delta, pl, pl_cell, by_period, gain_label, period_gain, period_performance, local_perf_title, fx_effect_title %}
 
-{% set no_cost %}<span aria-hidden="true">—</span><span class="sr-only">non calculé par origine</span>{% endset %}
+{% set not_by_origin %}<span aria-hidden="true">—</span><span class="sr-only">non calculé par origine</span>{% endset %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
@@ -194,11 +194,11 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
           {# Costs belong to a whole Position: a row reduced to one origin has none. #}
           <div>
             <dt title="Frais du compte et frais courants de l'actif, sur un an, à la valeur actuelle">Coût annuel</dt>
-            <dd>{% if position.costs %}{{ annual_cost_figure(position.costs) }}{% else %}{{ no_cost }}{% endif %}</dd>
+            <dd>{% if position.costs %}{{ annual_cost_figure(position.costs) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
           <div>
             <dt title="Courtage et impôt si vous vendiez tout aujourd'hui">Coût de sortie</dt>
-            <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=selection.envelope is not none) }}{% else %}{{ no_cost }}{% endif %}</dd>
+            <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=selection.envelope is not none) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
         </dl>
         <dl class="facts">
@@ -250,7 +250,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
       <td class="col-gain" id="gain-{{ row_key }}"
           {%- if position.progress and position.progress.is_ready %}{% for code, gain in position.progress.gains.items() %} data-gain-{{ code }}="{{ gain.gain_eur }}"{% endfor %}{% endif %}>
         <span class="cell-label">{{ gain_label() }}</span>
-        {% if position.progress %}{{ period_gain(position.progress) }}{% else %}{{ no_cost }}{% endif %}
+        {% if position.progress %}{{ period_gain(position.progress) }}{% else %}{{ not_by_origin }}{% endif %}
       </td>
       <td data-label="Plus-value latente" class="col-pl">{{ pl(result.pl_eur, result.pl_pct) }}</td>
       <td class="col-menu">{{ row_menu(position, row_key) }}</td>
@@ -312,7 +312,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
           {{ table.totals.value_eur | money }}
           <span class="subtotal-note">investi {{ table.totals.cost_eur | money }}</span>
         </td>
-        <td class="col-gain"><span class="cell-label">{{ gain_label() }}</span>{{ no_cost }}</td>
+        <td class="col-gain"><span class="cell-label">{{ gain_label() }}</span>{{ not_by_origin }}</td>
         <td data-label="Plus-value latente" class="col-pl">{{ pl(table.totals.pl_eur, table.totals.pl_pct) }}{{ discount_note(table.totals) }}</td>
         <td class="col-menu"></td>
       </tr>
@@ -541,9 +541,9 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <div class="history-plot" x-show="canDraw && !hasNoPerformance">
     <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
   </div>
-  <p class="history-status" x-show="hasNoPerformance" x-cloak>Aucun capital investi sur cette période : il n'y a pas de pourcentage à montrer.</p>
+  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu, ou il en est sorti plus d'argent qu'il n'en est entré.</p>
   <ul class="history-legend" :hidden="$store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen investi ; achats et ventes exclus</span></li>
+    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen ; achats et ventes exclus</span></li>
   </ul>
   <ul class="history-legend" :hidden="$store.ui.chartView !== 'value'">
     <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>

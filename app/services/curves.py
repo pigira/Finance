@@ -1,5 +1,5 @@
-"""The value of a selection over time, from the stored prices and rates (no provider here:
-backfill.py fetches what is missing)."""
+"""The value of a selection over time and its Period gains, from the stored prices and rates
+(no provider here: backfill.py fetches what is missing)."""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -55,9 +55,8 @@ class Period:
 class CurveView:
     points: list[calc.HistoryPoint]  # from the first purchase to today
     periods: list[Period]
-    # By code of Period: the performance from its start to each of its points. None without
-    # a positive average capital.
-    performances: dict[str, list[float | None]]
+    # By code of Period: what was gained from its start to each of its points.
+    gains: dict[str, list[calc.PeriodGain]]
     # Up to this day, some price or rate is an estimate: no quote is known. None: never.
     estimated_until: date | None
     is_loading: bool  # some past price or rate is being fetched
@@ -68,8 +67,8 @@ class CurveView:
 
     @property
     def data(self) -> dict[str, object]:
-        """Embedded as JSON for app.js, which subtracts amounts: rounding them to the cent
-        here would make its gains differ by one from those of the page."""
+        """Embedded as JSON for app.js. The Total gain is a difference of two amounts there:
+        rounded to the cent here, it could differ by one from the key figure."""
         return {
             "points": [
                 [
@@ -80,7 +79,10 @@ class CurveView:
                 for point in self.points
             ],
             "periods": {period.code: period.start.isoformat() for period in self.periods},
-            "performances": self.performances,
+            "gains": {
+                code: [[round(gain.gain_eur, 4), gain.performance] for gain in gains]
+                for code, gains in self.gains.items()
+            },
             "estimatedUntil": self.estimated_until.isoformat() if self.estimated_until else None,
         }
 
@@ -142,7 +144,7 @@ class Histories:
             (
                 day
                 for day in selected.known_days | also | {self._today}
-                if self._is_past(day, first)
+                if self._is_covered(day, first)
             ),
             self._today,
             also=also,
@@ -151,10 +153,7 @@ class Histories:
         return CurveView(
             points=points,
             periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
-            performances={
-                code: [gain.performance for gain in calc.period_gains(points, start)]
-                for code, start in starts.items()
-            },
+            gains={code: calc.period_gains(points, start) for code, start in starts.items()},
             estimated_until=selected.estimated_until,
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),
@@ -169,7 +168,7 @@ class Histories:
         first, starts = self._period_starts(selected)
         days = selected.trade_days | set(starts.values()) | {self._today}
         points = calc.value_history(
-            selected.positions, sorted(day for day in days if self._is_past(day, first))
+            selected.positions, sorted(day for day in days if self._is_covered(day, first))
         )
         until = selected.estimated_until
         return Progress(
@@ -186,7 +185,7 @@ class Histories:
         first = min(selected.trade_days)
         return first, calc.period_starts(self._today, first)
 
-    def _is_past(self, day: date, first: date) -> bool:
+    def _is_covered(self, day: date, first: date) -> bool:
         return first <= day <= self._today
 
     def _select(self, envelope_id: int | None, asset_id: int | None) -> _Selected | None:

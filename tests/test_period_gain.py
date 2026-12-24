@@ -334,11 +334,14 @@ def test_the_performance_curve_ends_like_the_key_figure(
             result = view(envelope_id=envelope_id, asset_id=asset_id)
             days = [point.day for point in result.curve.points]
             for period in result.curve.periods:
-                performances = result.curve.performances[period.code]
+                gains = result.curve.gains[period.code]
                 # One per point of the Period, as app.js cuts them out.
-                assert len(performances) == sum(day >= period.start for day in days)
-                expected = result.progress.gains[period.code].performance
-                assert performances[-1] == (expected and pytest.approx(expected))
+                assert len(gains) == sum(day >= period.start for day in days)
+                expected = result.progress.gains[period.code]
+                assert gains[-1].gain_eur == pytest.approx(expected.gain_eur)
+                assert gains[-1].performance == (
+                    expected.performance and pytest.approx(expected.performance)
+                )
 
 
 def test_the_performance_curve_starts_from_zero(
@@ -347,13 +350,13 @@ def test_the_performance_curve_starts_from_zero(
     curve = view().curve
     for period in curve.periods:
         if period.start >= curve.points[0].day:
-            assert curve.performances[period.code][0] == 0
+            assert curve.gains[period.code][0].performance == 0
         else:
             # Zero is the day before the first purchase, which app.js adds; that evening,
             # its fees already count: 10 x 80 + 2 €.
             assert (curve.points[0].day - period.start).days >= 1
             value = curve.points[0].value_eur
-            assert curve.performances[period.code][0] == pytest.approx((value - 802) / 802)
+            assert curve.gains[period.code][0].performance == pytest.approx((value - 802) / 802)
 
 
 def test_the_chart_offers_both_views(client: TestClient, etf_lot: int) -> None:
@@ -362,5 +365,5 @@ def test_the_chart_offers_both_views(client: TestClient, etf_lot: int) -> None:
     views = element(section, "chart-views", "</div>")
     assert re.findall(r">([^<>]+)</button>", views) == ["Valeur", "Performance"]
     data = json.loads(section.split('x-ref="data">')[1].split("</script>")[0])
-    assert set(data["performances"]) == set(PERIODS)
-    assert len(data["performances"]["all"]) == len(data["points"])
+    assert set(data["gains"]) == set(PERIODS)
+    assert len(data["gains"]["all"]) == len(data["points"])

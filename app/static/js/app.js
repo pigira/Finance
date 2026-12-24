@@ -408,17 +408,13 @@
           const period = this.$store.ui.period;
           const start = Date.parse(data.periods[period]);
           const inside = data.points.filter((point) => point.time >= start);
-          const gainOf = (point) => point.value - point.contributions;
-          // A Period that starts before the first purchase starts from nothing.
-          const isWhole = inside[0].time > start;
-          const before = isWhole ? 0 : gainOf(inside[0]);
-          const points = inside.map((point, index) => ({
-            ...point,
-            periodGain: gainOf(point) - before,
-            performance: data.performances[period][index],
-          }));
-          // 0 % the day before: the fees of the first purchase already count that evening.
-          if (isWhole && this.showsPerformance) {
+          const points = inside.map((point, index) => {
+            const [periodGain, performance] = data.gains[period][index];
+            return { ...point, periodGain, performance };
+          });
+          // The Period starts the day before the first purchase, from 0 %: that evening, the
+          // fees already count.
+          if (inside[0].time > start && this.showsPerformance) {
             points.unshift({ time: start, value: 0, contributions: 0, periodGain: 0, performance: 0 });
           }
           return points;

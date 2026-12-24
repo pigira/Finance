@@ -15,13 +15,13 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
-- **Performance over time**: a second view of the same chart, from 0 % at the start of the period
-  to the percentage of the key figure.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines is the total gain. An asset without past prices is
   drawn from the prices you typed, and the chart then says "historique estimé".
-- **Period gain**: what each asset, each account and the whole portfolio gained over the
+- **Performance over time**: a second view of the same chart, from 0 % at the start of the period
+  to the percentage of the key figure.
+- **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
   average capital: buying more is never a gain.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
@@ -324,6 +324,10 @@ This report describes the first version, before Envelopes, origins and sales.
 
 - Stock splits: Yahoo's past closes are adjusted for them, quantities are used as typed. The
   curve of an asset is wrong before a split.
+- Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days
+  older than their first day.
+- The percentage of a period follows the average capital: after selling almost everything early
+  in the period, or buying again late in it, that capital is small and the percentage very large.
 - No dividends: neither the unrealized nor the realized P/L includes income.
 - A purchase sold in full is not shown, even when its position is still open. To
   correct one, delete the sales that consumed it, edit the purchase, then enter the
