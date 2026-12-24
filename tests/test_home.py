@@ -113,6 +113,19 @@ def test_the_expanded_area_holds_what_left_the_row(
     assert "manuel" in fund
 
 
+def test_the_discount_gain_is_given_in_the_asset_currency_too(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    add_lot(
+        session,
+        settings,
+        {**MSFT_LOT_A, "origin": "espp", "unit_price": "360", "market_price": "400"},
+    )
+    facts = details(position(home(client), "Microsoft")).split('class="lots"')[0]
+    # 10 x (400 - 360) = 400 USD, at 1.09 USD per EUR.
+    assert f"+366,97{NBSP}€" in facts and f"+400,00{NBSP}$" in facts
+
+
 # ---- positions: the "⋯" menu -----------------------------------------------------------
 
 

@@ -24,7 +24,8 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 {%- endmacro %}
 
 {# "⋯": the actions of a row. The popover closes on the choice of an entry that stays on
-   the page (popovertargetaction), which gives the focus back to the button. #}
+   the page (popovertargetaction), which gives the focus back to the button. `editing`
+   and $refs.price come from position_body and position_facts. #}
 {% macro row_menu(position, row_key) -%}
 {% set asset = position.asset %}
 {% set menu_id = "menu-%s" | format(row_key) %}
@@ -102,11 +103,15 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
   </thead>
 {%- endmacro %}
 
+{% macro discount_tip(result, currency) -%}
+Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency and currency != 'EUR' %}, soit {{ result.discount_gain_local | money(currency, signed=true) }}{% endif %}, au taux de l'achat. Déjà compris dans la plus-value.
+{%- endmacro %}
+
 {# "dont décote": the Discount gain is part of the P/L above it. `currency` is given when
    the result also has the amount in the asset currency. #}
 {% macro discount_note(result, currency=none) -%}
 {% if result.discount_gain_eur %}
-<span class="cell-note" title="Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency and currency != 'EUR' %}, soit {{ result.discount_gain_local | money(currency, signed=true) }}{% endif %}, au taux de l'achat. Déjà compris dans la plus-value.">dont décote {{ result.discount_gain_eur | money(signed=true) }}</span>
+<span class="cell-note" title="{{ discount_tip(result, currency) }}">dont décote {{ result.discount_gain_eur | money(signed=true) }}</span>
 {% endif %}
 {%- endmacro %}
 
@@ -173,7 +178,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
           <div><dt title="{{ fx_effect_title }}">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
           {% endif %}
           {% if result.discount_gain_eur %}
-          <div><dt>Gain de décote</dt><dd>{{ result.discount_gain_eur | money(signed=true) }}<span class="cell-note">déjà compris dans la plus-value</span></dd></div>
+          <div><dt title="{{ discount_tip(result, asset.currency) }}">Gain de décote</dt><dd>{{ result.discount_gain_eur | money(signed=true) }}<span class="cell-note">déjà compris dans la plus-value</span></dd></div>
           {% endif %}
         </dl>
         <dl class="facts tip-area">

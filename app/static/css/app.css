@@ -2,7 +2,7 @@
    1. Design tokens (dark by default, light with [data-theme="light"])
    2. Base elements
    3. Layout: sidebar, top bar, content
-   4. Components: cards, buttons, badges, toggles, forms
+   4. Components: cards, buttons, badges, menus, forms
    5. Dashboard: key figures, positions table, Ventes, allocation donut
    6. Responsive rules (tablet, then phone)                                  */
 
@@ -897,7 +897,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   }
   .position + .position > .position-row > td { border-top: 0; }
 
-  .position-row { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .position-row { display: grid !important; }
   .positions td { padding: 0 !important; text-align: left; }
   .positions td[data-label]::before {
     content: attr(data-label);
@@ -915,7 +915,6 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .sales .position-row > .col-pl, .sales .position-row > .col-actions { grid-column: 1 / -1; }
   .sales .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sales .position { padding: 14px; }
-  .fx-breakdown > div { justify-content: flex-start; }
   .actions { justify-content: flex-start; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   .details-row { margin-top: 14px; }
@@ -933,7 +932,6 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .subtotal-row .subtotal-empty, .subtotal-row .col-actions, .subtotal-row .col-menu { display: none !important; }
   .lots tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .positions .lots .col-pl, .lots .col-actions { grid-column: 1 / -1; }
-  .lots .actions { margin: 0; }
 }
 
 /* ---- Paramètres > Comptes ---- */

@@ -51,7 +51,7 @@
 {% set local_perf_title = "Gain en devise locale, converti au taux de change de l'achat" %}
 {% set fx_effect_title = "Part du gain due à la variation du taux de change depuis l'achat" %}
 
-{# P/L cell of a Lot or a Sale (`result`: calc.LotResult, AssetResult or SaleResult), with
+{# P/L cell of a Lot, a subtotal by origin or a Sale (`result`: calc.LotResult, AssetResult or SaleResult), with
    its FX split under it for a foreign currency. #}
 {% macro pl_cell(result, is_foreign) -%}
 {{ pl(result.pl_eur, result.pl_pct) }}
