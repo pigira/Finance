@@ -244,6 +244,18 @@ net_contributions(day) = cost_eur of everything bought - proceeds_eur of everyth
 value - net_contributions = total gain
 ```
 
+Over a Period, from the closing value of its first day to today:
+
+```
+period_gain        = value(end) - value(start) - purchases + sales in between, fees counted
+average_capital    = value(start) + each purchase (+) or sale (-) * share of the Period left after it
+period_performance = period_gain / average_capital          (Modified Dietz)
+```
+
+A Period that starts before the first purchase starts at that purchase, which then counts in
+full: "Depuis l'achat", the period gain is the total gain. Without a positive average
+capital there is no percentage.
+
 ## Project layout
 
 ```
@@ -261,7 +273,7 @@ app/
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
-                     curves.py (value over time), envelopes.py, export.py
+                     curves.py (value over time, period gains), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/

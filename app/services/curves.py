@@ -70,80 +70,160 @@ class CurveView:
         }
 
 
-def build_curve(
-    session: Session,
-    settings: Settings,
-    now: datetime,
-    *,
-    envelope_id: int | None,
-    asset_id: int | None,
-    current: dict[int, Current],
-) -> CurveView | None:
-    """The curve of everything, of one Envelope or of one Asset (in that Envelope, or in all
-    of them), Closed positions included. `current`: by id of Asset, for those still held."""
-    today = local_today(settings.display_timezone, now)
-    selected: dict[Asset, list[Transaction]] = {}
-    for asset in backfill.traded_assets(session).values():
-        rows = [row for row in asset.transactions if envelope_id in (None, row.envelope_id)]
-        if rows and asset_id in (None, asset.id):
-            selected[asset] = rows
-    if not selected:
-        return None
+@dataclass(frozen=True)
+class Progress:
+    """What a selection gained over each Period."""
 
-    prices = _stored_prices(session, selected)
-    rates = _stored_rates(session, selected)
-    positions: list[calc.PositionHistory] = []
-    estimated_until: list[date] = []
-    trade_days: set[date] = set()
-    known_days: set[date] = set()
-    for asset, transactions in selected.items():
-        now_worth = current.get(asset.id)
-        histories = _by_envelope(transactions, now_worth.fx_rate if now_worth else 1.0)
-        is_held = any(calc.allocate(movements).open_lots for movements in histories)
+    gains: dict[str, calc.PeriodGain]  # by code of Period
+    estimated: frozenset[str]  # the Periods whose starting value is an estimate
+    is_ready: bool  # as for the curve
 
-        own_days = {row.trade_date for row in transactions}
-        first, last = min(own_days), today if is_held else max(own_days)
-        own_prices = prices.get(asset.id, [])
-        own_rates = rates.get(asset.currency, []) if asset.currency != EUR else None
 
-        quoted = [day for day, _price, is_typed in own_prices if not is_typed]
-        if not pricing.has_api_price(asset):
-            estimated_until.append(last)
-        else:
-            estimated_until += _estimated_until(quoted, first, last)
-        if own_rates is not None:
-            estimated_until += _estimated_until([day for day, _rate in own_rates], first, last)
+@dataclass(frozen=True)
+class _Selected:
+    """The Positions of a selection, Closed ones included."""
 
-        known_prices = _known_prices(asset, transactions, own_prices, now_worth, today)
-        known_rates = (
-            _known_rates(transactions, own_rates, now_worth, today)
-            if own_rates is not None
-            else None
+    assets: list[Asset]
+    positions: list[calc.PositionHistory]
+    trade_days: set[date]
+    known_days: set[date]  # with a stored price or rate, while the Asset was held
+    estimated_until: date | None
+    gaps: list[backfill.Gap]
+
+    @property
+    def is_ready(self) -> bool:
+        return not any(gap.is_first and gap.key not in backfill.failures for gap in self.gaps)
+
+
+class Histories:
+    """The past of the whole portfolio, read once: the curve and the Period gains of any
+    selection come from it."""
+
+    def __init__(
+        self, session: Session, settings: Settings, now: datetime, current: dict[int, Current]
+    ) -> None:
+        """`current`: by id of Asset, for those still held."""
+        self._today = local_today(settings.display_timezone, now)
+        self._current = current
+        self._assets = list(backfill.traded_assets(session).values())
+        self._prices = _stored_prices(session, self._assets)
+        self._rates = _stored_rates(session, self._assets)
+        self._gaps = backfill.find_gaps(session, settings, now)
+        # From all the purchases and Sales of the Asset, whatever is selected: a price
+        # estimated from them must be the same in an Envelope and in the whole portfolio.
+        self._known = {asset.id: self._known_values(asset) for asset in self._assets}
+
+    def curve(self, *, envelope_id: int | None, asset_id: int | None) -> CurveView | None:
+        """Of everything, of one Envelope or of one Asset (in that Envelope, or in all of
+        them). None without any transaction."""
+        selected = self._select(envelope_id, asset_id)
+        if selected is None:
+            return None
+        first, starts = self._period_starts(selected)
+        # The day before a purchase or a Sale: the step it makes must not look like a slope.
+        trade_days = selected.trade_days
+        also = trade_days | {day - timedelta(days=1) for day in trade_days} | set(starts.values())
+        days = calc.days_to_keep(
+            (
+                day
+                for day in selected.known_days | also | {self._today}
+                if self._is_past(day, first)
+            ),
+            self._today,
+            also=also,
         )
-        positions += [
-            calc.PositionHistory(movements, known_prices, known_rates) for movements in histories
-        ]
-        trade_days |= own_days
-        days = {day for day, _price, _typed in own_prices} | {day for day, _ in own_rates or []}
-        known_days |= {day for day in days if first <= day <= last}
+        points = calc.value_history(selected.positions, days)
+        return CurveView(
+            points=points,
+            periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
+            estimated_until=selected.estimated_until,
+            is_loading=bool(selected.gaps),
+            failed=_failed(selected.assets),
+            is_ready=selected.is_ready,
+        )
 
-    first = min(trade_days)
-    starts = calc.period_starts(today, first)
-    # The day before a purchase or a Sale: the step it makes must not look like a slope.
-    also = trade_days | {day - timedelta(days=1) for day in trade_days} | set(starts.values())
-    days = calc.days_to_keep(
-        (day for day in known_days | also | {today} if first <= day <= today), today, also=also
-    )
+    def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress | None:
+        """Same selections as `curve`, whose points it does not need all."""
+        selected = self._select(envelope_id, asset_id)
+        if selected is None:
+            return None
+        first, starts = self._period_starts(selected)
+        days = selected.trade_days | set(starts.values()) | {self._today}
+        points = calc.value_history(
+            selected.positions, sorted(day for day in days if self._is_past(day, first))
+        )
+        until = selected.estimated_until
+        return Progress(
+            gains={code: calc.period_gains(points, start)[-1] for code, start in starts.items()},
+            # Before the first purchase, the starting value is zero: no estimate.
+            estimated=frozenset(
+                code for code, start in starts.items() if until and first <= start < until
+            ),
+            is_ready=selected.is_ready,
+        )
 
-    gaps = _due_gaps(session, settings, now, selected)
-    return CurveView(
-        points=calc.value_history(positions, days),
-        periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
-        estimated_until=max(estimated_until, default=None),
-        is_loading=bool(gaps),
-        failed=_failed(selected),
-        is_ready=not any(gap.is_first and gap.key not in backfill.failures for gap in gaps),
-    )
+    def _period_starts(self, selected: _Selected) -> tuple[date, dict[str, date]]:
+        """The first purchase of the selection, and the start of each Period."""
+        first = min(selected.trade_days)
+        return first, calc.period_starts(self._today, first)
+
+    def _is_past(self, day: date, first: date) -> bool:
+        return first <= day <= self._today
+
+    def _select(self, envelope_id: int | None, asset_id: int | None) -> _Selected | None:
+        assets: list[Asset] = []
+        positions: list[calc.PositionHistory] = []
+        estimated_until: list[date] = []
+        trade_days: set[date] = set()
+        known_days: set[date] = set()
+        for asset in self._assets:
+            rows = [row for row in asset.transactions if envelope_id in (None, row.envelope_id)]
+            if not rows or asset_id not in (None, asset.id):
+                continue
+            assets.append(asset)
+            now_worth = self._current.get(asset.id)
+            histories = _by_envelope(rows, now_worth.fx_rate if now_worth else 1.0)
+            is_held = any(calc.allocate(movements).open_lots for movements in histories)
+
+            own_days = {row.trade_date for row in rows}
+            first, last = min(own_days), self._today if is_held else max(own_days)
+            own_prices = self._prices.get(asset.id, [])
+            own_rates = self._rates.get(asset.currency, []) if asset.currency != EUR else None
+
+            quoted = [day for day, _price, is_typed in own_prices if not is_typed]
+            if not pricing.has_api_price(asset):
+                estimated_until.append(last)
+            else:
+                estimated_until += _estimated_until(quoted, first, last)
+            if own_rates is not None:
+                estimated_until += _estimated_until([day for day, _rate in own_rates], first, last)
+
+            prices, rates = self._known[asset.id]
+            positions += [calc.PositionHistory(movements, prices, rates) for movements in histories]
+            trade_days |= own_days
+            days = {day for day, _price, _typed in own_prices} | {day for day, _ in own_rates or []}
+            known_days |= {day for day in days if first <= day <= last}
+        if not assets:
+            return None
+        keys = {("price", asset.id) for asset in assets}
+        keys |= {("fx", asset.currency) for asset in assets}
+        return _Selected(
+            assets,
+            positions,
+            trade_days,
+            known_days,
+            max(estimated_until, default=None),
+            [gap for gap in self._gaps if gap.key in keys],
+        )
+
+    def _known_values(self, asset: Asset) -> tuple[calc.KnownValues, calc.KnownValues | None]:
+        """The prices and the FX rates of an Asset over time."""
+        now_worth = self._current.get(asset.id)
+        prices = _known_prices(asset, self._prices.get(asset.id, []), now_worth, self._today)
+        if asset.currency == EUR:
+            return prices, None
+        rates = self._rates.get(asset.currency, [])
+        return prices, _known_rates(asset, rates, now_worth, self._today)
 
 
 def _failed(assets: Iterable[Asset]) -> list[str]:
@@ -151,13 +231,6 @@ def _failed(assets: Iterable[Asset]) -> list[str]:
     names = {("price", asset.id): f"{asset.name}, {asset.ticker}" for asset in assets}
     names |= {("fx", asset.currency): f"taux EUR/{asset.currency}" for asset in assets}
     return [name for key, name in names.items() if key in backfill.failures]
-
-
-def _due_gaps(
-    session: Session, settings: Settings, now: datetime, assets: dict[Asset, list[Transaction]]
-) -> list[backfill.Gap]:
-    keys = {("price", asset.id) for asset in assets} | {("fx", asset.currency) for asset in assets}
-    return [gap for gap in backfill.find_gaps(session, settings, now) if gap.key in keys]
 
 
 def _by_envelope(
@@ -182,7 +255,7 @@ def _estimated_until(quoted: Sequence[date], first: date, last: date) -> list[da
 
 
 def _stored_prices(
-    session: Session, assets: dict[Asset, list[Transaction]]
+    session: Session, assets: Iterable[Asset]
 ) -> dict[int, list[tuple[date, float, bool]]]:
     """(day, price in the asset currency, whether it was typed) by Asset, oldest first."""
     scales = {asset.id: asset.price_scale for asset in assets}
@@ -200,9 +273,7 @@ def _stored_prices(
     return stored
 
 
-def _stored_rates(
-    session: Session, assets: dict[Asset, list[Transaction]]
-) -> dict[str, list[tuple[date, float]]]:
+def _stored_rates(session: Session, assets: Iterable[Asset]) -> dict[str, list[tuple[date, float]]]:
     statement = (
         select(FxRate.currency, FxRate.rate_date, FxRate.rate)
         .where(FxRate.currency.in_({asset.currency for asset in assets}))
@@ -216,7 +287,6 @@ def _stored_rates(
 
 def _known_prices(
     asset: Asset,
-    transactions: list[Transaction],
     stored: list[tuple[date, float, bool]],
     now_worth: Current | None,
     today: date,
@@ -224,7 +294,7 @@ def _known_prices(
     """Today is always what the page shows as "Dernier cours", however old it is."""
     is_quoted = pricing.has_api_price(asset)
     quoted = {day: price for day, price, is_typed in stored if not is_typed and day < today}
-    others = {row.trade_date: row.market_price or row.unit_price for row in transactions}
+    others = {row.trade_date: row.market_price or row.unit_price for row in asset.transactions}
     others |= {day: price for day, price, is_typed in stored if is_typed and day < today}
     if now_worth is not None:
         (quoted if is_quoted else others)[today] = now_worth.price
@@ -232,13 +302,13 @@ def _known_prices(
 
 
 def _known_rates(
-    transactions: list[Transaction],
+    asset: Asset,
     stored: list[tuple[date, float]],
     now_worth: Current | None,
     today: date,
 ) -> calc.KnownValues:
     published = {day: rate for day, rate in stored if day < today}
-    others = {row.trade_date: row.fx_rate for row in transactions if row.fx_rate}
+    others = {row.trade_date: row.fx_rate for row in asset.transactions if row.fx_rate}
     if now_worth is not None:
         published[today] = now_worth.fx_rate
     return calc.KnownValues(sorted(published.items()), sorted(others.items()))

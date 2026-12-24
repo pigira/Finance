@@ -67,6 +67,9 @@ class PositionView:
     # Estimated costs, set once every Position of its Envelope is known. They belong to a
     # whole Position: None on a row reduced to one origin.
     costs: calc.CostEstimate | None = None
+    # Set once the row is in the table. None on a row reduced to one origin, like the costs:
+    # what was sold has no origin.
+    progress: curves.Progress | None = None
 
     @property
     def is_foreign(self) -> bool:
@@ -150,6 +153,7 @@ class EnvelopeValue:
 
     envelope: Envelope
     value_eur: float
+    progress: curves.Progress
 
 
 @dataclass(frozen=True)
@@ -170,6 +174,7 @@ class PortfolioView:
     envelope_groups: list[EnvelopeGroupView]  # only the Envelopes with an open Position
     envelope_bar: list[EnvelopeValue]  # every Envelope that has transactions
     portfolio_value_eur: float
+    portfolio_progress: curves.Progress | None  # None without any transaction
     is_empty: bool  # no transaction at all
 
     selection: Selection
@@ -185,7 +190,9 @@ class PortfolioView:
     # selected: they are where the others are, to switch to one of them.
     table: PositionsTableView
     allocations: dict[str, list[AllocationSlice]]  # empty without an open Position
-    curve: curves.CurveView | None  # of the selection; None without any transaction
+    # Of the selection; None without any transaction.
+    curve: curves.CurveView | None
+    progress: curves.Progress | None
     # Whether something was sold at that level: the exit tax ignores what it realized.
     exit_tax_ignores_sales: bool
 
@@ -262,7 +269,13 @@ def build_portfolio(
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
     all_sales = _all_sales(session, rates)
-    bar = _build_envelope_bar(groups, all_sales)
+    histories = curves.Histories(
+        session,
+        settings,
+        now,
+        current={p.asset.id: curves.Current(p.last_price, p.fx_rate_now) for p in positions},
+    )
+    bar = _build_envelope_bar(groups, all_sales, histories)
 
     # First the Envelope...
     envelope = next((e.envelope for e in bar if e.envelope.id == envelope_id), None)
@@ -285,6 +298,11 @@ def build_portfolio(
         selected_positions = [p for p in level_positions if p.asset.id == asset.id]
         selected_sales = [s for s in level_sales if s.transaction.asset_id == asset.id]
 
+    level_id = envelope.id if envelope else None
+    for position in level_positions:
+        position.progress = histories.progress(envelope_id=level_id, asset_id=position.asset.id)
+    selected = {"envelope_id": level_id, "asset_id": asset.id if asset else None}
+
     totals = calc.compute_portfolio([position.result for position in selected_positions])
     realized = calc.compute_realized([sale.result for sale in selected_sales])
     return PortfolioView(
@@ -292,6 +310,7 @@ def build_portfolio(
         envelope_groups=groups,
         envelope_bar=bar,
         portfolio_value_eur=sum(group.totals.value_eur for group in groups),
+        portfolio_progress=histories.progress(envelope_id=None, asset_id=None),
         is_empty=not positions and not all_sales,  # a Closed position always has a Sale
         selection=Selection(envelope, asset, origin),
         positions=selected_positions,
@@ -302,14 +321,8 @@ def build_portfolio(
         total_performance=calc.compute_total_performance(totals, realized),
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),
-        curve=curves.build_curve(
-            session,
-            settings,
-            now,
-            envelope_id=envelope.id if envelope else None,
-            asset_id=asset.id if asset else None,
-            current={p.asset.id: curves.Current(p.last_price, p.fx_rate_now) for p in positions},
-        ),
+        curve=histories.curve(**selected),
+        progress=histories.progress(**selected),
         exit_tax_ignores_sales=bool(level_sales),
         last_refresh_at=_last_refresh_at(prices, rates, settings.display_timezone),
         refresh_is_due=pricing.refresh_is_due(session, settings, now),
@@ -504,14 +517,15 @@ def _build_envelope_groups(
 
 
 def _build_envelope_bar(
-    groups: list[EnvelopeGroupView], sales: list[SaleView]
+    groups: list[EnvelopeGroupView], sales: list[SaleView], histories: curves.Histories
 ) -> list[EnvelopeValue]:
     """Largest Envelope first, then those left with Closed positions only, by name."""
-    held = [EnvelopeValue(group.envelope, group.totals.value_eur) for group in groups]
-    emptied = {sale.transaction.envelope for sale in sales} - {entry.envelope for entry in held}
-    return held + [
-        EnvelopeValue(envelope, 0.0)
-        for envelope in sorted(emptied, key=lambda envelope: envelope.name)
+    held = [(group.envelope, group.totals.value_eur) for group in groups]
+    emptied = {sale.transaction.envelope for sale in sales} - {envelope for envelope, _ in held}
+    entries = held + [(envelope, 0.0) for envelope in sorted(emptied, key=lambda e: e.name)]
+    return [
+        EnvelopeValue(envelope, value, histories.progress(envelope_id=envelope.id, asset_id=None))
+        for envelope, value in entries
     ]
 
 
@@ -565,7 +579,7 @@ def _positions_of_origin(positions: list[PositionView], origin: str) -> list[Pos
         lots = [lot for lot in position.lots if lot.transaction.origin == origin]
         if lots:
             result = calc.compute_asset([lot.result for lot in lots])
-            reduced.append(replace(position, lots=lots, result=result, costs=None))
+            reduced.append(replace(position, lots=lots, result=result, costs=None, progress=None))
     reduced.sort(key=lambda position: position.result.value_eur, reverse=True)
     return reduced
 

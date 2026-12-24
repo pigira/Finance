@@ -143,3 +143,11 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 94 | Dates are placed on a plain number axis of Chart.js, with ticks computed in `app.js`. | Its time axis needs one more library. |
 | 95 | A failed request (price, rate or history) is tried once more after 1.5 s, at most 4 at a time, before it counts as a failure. A history may take 20 s instead of `HTTP_TIMEOUT_SECONDS`. | Yahoo fails now and then under several requests at once, and yfinance never retries. It also covers "database is locked", which yfinance raises when its brand-new cache is opened by several threads. |
 | 96 | When the page is about to refresh today's prices, the past ones are asked for only once that answer is there. When some cannot be fetched, the chart names them with a "Réessayer" button. | Up to 16 requests at once made failures likelier. "Historique estimé" alone did not say that trying again could help. |
+
+## Period gain
+
+| # | Decision | Why |
+|---|---|---|
+| 97 | A purchase or a Sale counts from the end of its own day in the average capital too: one made today changes the capital by nothing yet. Only a first purchase inside the Period opens it, and counts in full from the start, fees included. | Same convention as the curve (#90). An Asset bought today has a percentage at once. |
+| 98 | The average capital covers the whole Period, even when nothing was held for a part of it. | It is the definition. After a long time without anything, a recent purchase therefore weighs little, and its percentage can look large; the € gain is not affected. |
+| 99 | A price estimated for lack of quotes (#88) uses the purchases and Sales of the Asset in every Envelope, whatever is selected. | Otherwise the same fund had two past values, and the gains of the Envelopes did not add up to the one of "Tous". |
