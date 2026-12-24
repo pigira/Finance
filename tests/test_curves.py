@@ -125,12 +125,12 @@ def test_an_excess_sale_only_counts_what_was_held() -> None:
     assert calc.net_contributions(movements) == [(day(2), 1000), (day(5), 0)]
 
 
-def test_periods_start_at_the_first_purchase_at_the_earliest() -> None:
+def test_periods_start_just_before_the_first_purchase_at_the_earliest() -> None:
     starts = calc.period_starts(TODAY, date(2026, 3, 2))
     assert starts["1w"] == date(2026, 11, 9)
     assert starts["1m"] == date(2026, 10, 16)
     assert starts["3m"] == date(2026, 8, 16)
-    assert starts["ytd"] == starts["1y"] == starts["5y"] == starts["all"] == date(2026, 3, 2)
+    assert starts["ytd"] == starts["1y"] == starts["5y"] == starts["all"] == date(2026, 3, 1)
     assert calc.period_starts(TODAY, date(2020, 3, 2))["ytd"] == date(2025, 12, 31)
 
 
@@ -269,7 +269,8 @@ def test_ytd_starts_from_the_last_close_of_the_year(
     close = MockProvider(TODAY).get_history("IWDA.AS", ytd.start, ytd.start).points[0].close
     assert value_on(curve, ytd.start).value_eur == pytest.approx(10 * close)
     days = {point.day for point in curve.points}
-    assert {period.start for period in curve.periods} <= days
+    first = curve.points[0].day
+    assert {period.start for period in curve.periods if period.start >= first} <= days
 
 
 def test_a_first_purchase_today_is_a_single_point(

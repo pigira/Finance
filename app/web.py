@@ -22,6 +22,7 @@ from app.providers.base import (
     is_iso_currency,
     parse_currency_input,
 )
+from app.services.curves import GAIN_LABELS
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
 from app.services.portfolio import (
     ORIGIN_LABELS,
@@ -59,6 +60,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         settings=settings,
         envelope_type_labels=ENVELOPE_TYPE_LABELS,
         origin_labels=ORIGIN_LABELS,
+        gain_labels=GAIN_LABELS,
         dashboard_url=dashboard_url,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),

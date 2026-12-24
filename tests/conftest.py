@@ -1,6 +1,7 @@
 """Shared fixtures. Every test runs offline, on its own temporary database."""
 
 import os
+import re
 import tempfile
 from collections.abc import Iterator
 from datetime import date
@@ -160,6 +161,11 @@ def client(app: FastAPI) -> Iterator[TestClient]:
 def session(app: FastAPI) -> Iterator[Session]:
     with app.state.session_factory() as db_session:
         yield db_session
+
+
+def shown(markup: str) -> str:
+    """Its text, for the Period the page starts with (YTD)."""
+    return re.sub(r"<.*?>", "", re.sub(r"<span[^>]* hidden>.*?</span>", "", markup))
 
 
 def lot_form(values: dict[str, str]) -> LotForm:

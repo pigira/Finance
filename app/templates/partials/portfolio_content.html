@@ -2,9 +2,9 @@
    Rendered inside the portfolio page and returned as a fragment by the HTMX
    endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
 {% set selection = view.selection %}
-{% from "macros.html" import icon, delta, pl, pl_cell, local_perf_title, fx_effect_title %}
+{% from "macros.html" import icon, delta, pl, pl_cell, by_period, gain_label, period_gain, period_performance, local_perf_title, fx_effect_title %}
 
-{% set no_cost %}<span aria-hidden="true">—</span><span class="sr-only">non calculé par origine</span>{% endset %}
+{% set not_by_origin %}<span aria-hidden="true">—</span><span class="sr-only">non calculé par origine</span>{% endset %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
@@ -105,6 +105,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
     <tr>
       <th scope="col" class="col-asset"><button type="button" class="sort" data-sort="name">Actif</button></th>
       <th scope="col" aria-sort="descending"><button type="button" class="sort" data-sort="value">Valeur</button></th>
+      <th scope="col"><button type="button" class="sort" data-sort="gain">{{ gain_label() }}</button></th>
       <th scope="col"><button type="button" class="sort" data-sort="pl">Plus-value latente</button></th>
       <th scope="col" class="col-menu"><span class="sr-only">Actions</span></th>
     </tr>
@@ -193,11 +194,11 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
           {# Costs belong to a whole Position: a row reduced to one origin has none. #}
           <div>
             <dt title="Frais du compte et frais courants de l'actif, sur un an, à la valeur actuelle">Coût annuel</dt>
-            <dd>{% if position.costs %}{{ annual_cost_figure(position.costs) }}{% else %}{{ no_cost }}{% endif %}</dd>
+            <dd>{% if position.costs %}{{ annual_cost_figure(position.costs) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
           <div>
             <dt title="Courtage et impôt si vous vendiez tout aujourd'hui">Coût de sortie</dt>
-            <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=selection.envelope is not none) }}{% else %}{{ no_cost }}{% endif %}</dd>
+            <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=selection.envelope is not none) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
         </dl>
         <dl class="facts">
@@ -245,13 +246,19 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
         </div>
       </td>
       <td data-label="Valeur">{{ result.value_eur | money }}</td>
+      {# app.js sorts by data-gain-*, and the refreshed history replaces this cell. #}
+      <td class="col-gain" id="gain-{{ row_key }}"
+          {%- if position.progress and position.progress.is_ready %}{% for code, gain in position.progress.gains.items() %} data-gain-{{ code }}="{{ gain.gain_eur }}"{% endfor %}{% endif %}>
+        <span class="cell-label">{{ gain_label() }}</span>
+        {% if position.progress %}{{ period_gain(position.progress) }}{% else %}{{ not_by_origin }}{% endif %}
+      </td>
       <td data-label="Plus-value latente" class="col-pl">{{ pl(result.pl_eur, result.pl_pct) }}</td>
       <td class="col-menu">{{ row_menu(position, row_key) }}</td>
     </tr>
     {# `hidden`, not x-show: after a swap HTMX resets the style attribute of elements that
        keep their id, which would undo x-show and leave every row expanded. #}
     <tr class="details-row" id="details-{{ row_key }}" :hidden="!open"{% if not is_selected %} hidden{% endif %}>
-      <td colspan="4">
+      <td colspan="5">
         {{ position_facts(position, row_key) }}
         <table class="lots">
           <caption class="sr-only">Achats de {{ asset.name }}</caption>
@@ -305,6 +312,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
           {{ table.totals.value_eur | money }}
           <span class="subtotal-note">investi {{ table.totals.cost_eur | money }}</span>
         </td>
+        <td class="col-gain"><span class="cell-label">{{ gain_label() }}</span>{{ not_by_origin }}</td>
         <td data-label="Plus-value latente" class="col-pl">{{ pl(table.totals.pl_eur, table.totals.pl_pct) }}{{ discount_note(table.totals) }}</td>
         <td class="col-menu"></td>
       </tr>
@@ -375,17 +383,19 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {# Asks for the same selection again: see the refresh in app.js. #}
 <div id="redraw" hidden hx-trigger="redraw" {{ select_attributes(dashboard_url(selection)) }}></div>
 
-<div class="envelope-bar" id="envelope-bar" role="group" aria-label="Choisir un compte">
+<div class="envelope-bar" id="envelope-bar" role="group" aria-label="Choisir un compte" x-data>
   <button type="button" class="envelope-tab" id="envelope-all" aria-pressed="{{ (selection.envelope is none) | tojson }}"
           {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>
     <span class="envelope-tab-name">Tous</span>
     <span class="envelope-tab-value">{{ view.portfolio_value_eur | money }}</span>
+    <span class="envelope-tab-performance" id="envelope-performance-all">{{ period_performance(view.portfolio_progress) }}</span>
   </button>
   {% for entry in view.envelope_bar %}
   <button type="button" class="envelope-tab" id="envelope-{{ entry.envelope.id }}" aria-pressed="{{ (selection.envelope is not none and selection.envelope.id == entry.envelope.id) | tojson }}"
           {{ select_attributes(dashboard_url(selection, envelope=entry.envelope, asset=none)) }}>
     <span class="envelope-tab-name">{{ entry.envelope.name }}</span>
     <span class="envelope-tab-value">{{ entry.value_eur | money }}</span>
+    <span class="envelope-tab-performance" id="envelope-performance-{{ entry.envelope.id }}">{{ period_performance(entry.progress) }}</span>
   </button>
   {% endfor %}
 </div>
@@ -424,6 +434,11 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
         {%- else %}{{ view.positions | length }} position{{ "s" if view.positions | length > 1 }}
         {%- if selection.envelope %} · {{ view.share_of_portfolio | pct }} du portefeuille{% endif %}{% endif -%}
       </p>
+    </article>
+    <article class="card kpi" id="period-gain">
+      <h2 class="kpi-label">{{ gain_label() }}</h2>
+      <p class="kpi-value">{{ period_gain(view.progress) }}</p>
+      <p class="kpi-sub">hors achats et ventes{% if view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
     </article>
     <article class="card kpi">
       <h2 class="kpi-label">Gain total</h2>
@@ -482,14 +497,29 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 </section>
 
 {# The value of the selection over time. The past prices still missing are fetched once the
-   page is there (POST /history), whose answer sends "history-loaded": this section alone is
-   then asked for again. Not with hx-replace-url: nothing else gets selected. #}
+   page is there (POST /history), whose answer sends "history-loaded": this section and the
+   Period gains are then asked for again, and nothing else is redrawn. Not with
+   hx-replace-url: nothing else gets selected. hx-sync: selecting something else cancels it,
+   for it would put the gains of the previous selection back. The buttons inside have
+   requests of their own, which inherit neither. #}
 {% set curve = view.curve %}
+{% set gain_ids = ["#period-gain", "#envelope-performance-all"] %}
+{% for entry in view.envelope_bar %}{% set _ = gain_ids.append("#envelope-performance-%d" | format(entry.envelope.id)) %}{% endfor %}
+{% for position in table.positions %}{% set _ = gain_ids.append("#gain-%d" | format(position.asset.id)) %}{% endfor %}
 <section class="card history" id="history" aria-labelledby="history-title" x-data="valueChart"
          hx-get="{{ dashboard_url(selection) }}" hx-trigger="history-loaded from:body"
-         hx-select="#history" hx-target="#history" hx-swap="outerHTML">
+         hx-select="#history" hx-target="#history" hx-swap="outerHTML"
+         hx-select-oob="{{ gain_ids | join(",") }}" hx-sync="#portfolio-content:drop"
+         hx-disinherit="hx-select-oob hx-sync">
   <header class="card-header">
-    <h2 id="history-title" class="card-title">Valeur dans le temps</h2>
+    <h2 id="history-title" class="card-title">Évolution</h2>
+    <div class="segmented" id="chart-views" role="group" aria-label="Courbe affichée">
+      {% for code, label in [("value", "Valeur"), ("performance", "Performance")] %}
+      <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
+              :aria-pressed="$store.ui.chartView === '{{ code }}'"
+              aria-pressed="{{ (code == 'value') | tojson }}">{{ label }}</button>
+      {% endfor %}
+    </div>
     <div class="segmented periods" role="group" aria-label="Période">
       {% for period in curve.periods %}
       <button type="button" @click="$store.ui.choosePeriod('{{ period.code }}')"
@@ -508,10 +538,14 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   {% endif %}
   {% if curve.is_ready %}
   <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
-  <div class="history-plot" x-show="canDraw">
-    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Valeur et versements dans le temps"></canvas>
+  <div class="history-plot" x-show="canDraw && !hasNoPerformance">
+    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
   </div>
-  <ul class="history-legend">
+  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu, ou il en est sorti plus d'argent qu'il n'en est entré.</p>
+  <ul class="history-legend" :hidden="$store.ui.chartView !== 'performance'" hidden>
+    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen ; achats et ventes exclus</span></li>
+  </ul>
+  <ul class="history-legend" :hidden="$store.ui.chartView !== 'value'">
     <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
     <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
     <li class="card-note">L'écart entre les deux est le gain total.</li>
@@ -524,7 +558,16 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
   <details class="history-figures">
     <summary>Voir les chiffres</summary>
-    <table>
+    <table :hidden="$store.ui.chartView !== 'performance'" hidden>
+      <caption class="sr-only">Gain et performance depuis le début de la période, à plusieurs dates</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Gain de la période</th><th scope="col">Performance</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.periodGain"></td><td x-text="row.performance"></td></tr>
+        </template>
+      </tbody>
+    </table>
+    <table :hidden="$store.ui.chartView !== 'value'">
       <caption class="sr-only">Valeur, versements et gain total à plusieurs dates de la période</caption>
       <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th></tr></thead>
       <tbody>
@@ -559,7 +602,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   {% elif not table.positions %}
   <p class="filter-empty">Aucun achat d'origine {{ origin_labels[table.origin] }}.</p>
   {% else %}
-  <table class="positions" id="positions-table">
+  <table class="positions" id="positions-table" x-data>
     {{ positions_head() }}
     {% for position in table.positions %}
     {{ position_body(position) }}

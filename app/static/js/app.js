@@ -4,8 +4,8 @@
      CSS, and is saved in localStorage.
    - What is selected (Tous › Compte › Actif) lives in the address: the server renders
      it. Here: clicks on a whole row, and keeping one's place across a redraw.
-   - `valueChart` draws the value over time, `allocation` the donut, both with Chart.js.
-     The Period is saved in localStorage.
+   - `valueChart` draws the value or the performance over time, `allocation` the donut, both with Chart.js.
+     The Period and the view of the chart are saved in localStorage.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
@@ -82,6 +82,12 @@
     return new Intl.NumberFormat("fr-FR", options).format(ratio);
   }
 
+  function formatSignedPercent(ratio) {
+    const rounded = Math.round(ratio * 10000) / 10000;
+    const sign = rounded > 0 ? "+" : rounded < 0 ? "\u2212" : "";
+    return sign + formatPercent(Math.abs(rounded));
+  }
+
   /* ---- Time axis of the value chart ---- */
 
   // Days are UTC timestamps here: Chart.js has no time axis without an extra library.
@@ -117,6 +123,11 @@
 
   function sortValue(position, key) {
     if (key === "name") return position.dataset.name;
+    if (key === "gain") {
+      // One value per Period; none on a row reduced to one origin, or while loading.
+      const gain = position.querySelector(".col-gain").getAttribute("data-gain-" + Alpine.store("ui").period);
+      return gain === null ? -Infinity : Number(gain);
+    }
     return Number(position.dataset[key]);
   }
 
@@ -294,6 +305,9 @@
 
   /* ---- Alpine store and components ---- */
 
+  const PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]; // see calc.period_starts
+  const savedPeriod = readPreference("period");
+
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
@@ -303,12 +317,21 @@
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.
       pricedRow: null,
-      // Period of the value chart, by code (see calc.period_starts).
-      period: readPreference("period") || "ytd",
+      // Period of the chart and of every Period gain.
+      period: PERIODS.includes(savedPeriod) ? savedPeriod : "ytd",
 
       choosePeriod(code) {
         this.period = code;
         savePreference("period", code);
+        if (sortState.key === "gain") applySort();
+      },
+
+      // What the chart shows: "value" or "performance".
+      chartView: readPreference("chart-view") === "performance" ? "performance" : "value",
+
+      chooseChartView(code) {
+        this.chartView = code;
+        savePreference("chart-view", code);
       },
 
       toggleTheme() {
@@ -357,6 +380,7 @@
         canDraw: typeof Chart !== "undefined", // false: CDN unreachable, the table remains
         summary: "",
         isEstimated: false,
+        hasNoPerformance: false,
         rows: [], // the text equivalent: some points of the Period
 
         init() {
@@ -368,6 +392,7 @@
           onThemeChanged = () => this.draw();
           document.addEventListener("pecule:theme-changed", onThemeChanged);
           this.$watch("$store.ui.period", () => this.show());
+          this.$watch("$store.ui.chartView", () => this.show());
           this.show();
         },
 
@@ -378,9 +403,25 @@
           chart = null;
         },
 
+        // The points of the Period, with what was gained since its start.
         get points() {
-          const start = data.periods[this.$store.ui.period] || data.periods.ytd;
-          return data.points.filter((point) => point.time >= Date.parse(start));
+          const period = this.$store.ui.period;
+          const start = Date.parse(data.periods[period]);
+          const inside = data.points.filter((point) => point.time >= start);
+          const points = inside.map((point, index) => {
+            const [periodGain, performance] = data.gains[period][index];
+            return { ...point, periodGain, performance };
+          });
+          // The Period starts the day before the first purchase, from 0 %: that evening, the
+          // fees already count.
+          if (inside[0].time > start && this.showsPerformance) {
+            points.unshift({ time: start, value: 0, contributions: 0, periodGain: 0, performance: 0 });
+          }
+          return points;
+        },
+
+        get showsPerformance() {
+          return this.$store.ui.chartView === "performance";
         },
 
         show() {
@@ -388,11 +429,21 @@
           const [first, last] = [points[0], points[points.length - 1]];
           const long = dayFormat({ day: "2-digit", month: "2-digit", year: "numeric" });
           this.isEstimated = data.estimatedUntil !== null && Date.parse(data.estimatedUntil) > first.time;
-          this.summary =
-            "Du " + long.format(first.time) + " au " + long.format(last.time) +
-            " : valeur de " + formatMoney(first.value, "EUR") + " à " + formatMoney(last.value, "EUR") +
-            ", versements de " + formatMoney(first.contributions, "EUR") + " à " +
-            formatMoney(last.contributions, "EUR") + ". Le détail figure sous le graphique.";
+          const ratio = (value) => (value === null ? "—" : formatSignedPercent(value));
+          this.hasNoPerformance =
+            this.showsPerformance && points.every((point) => point.performance === null);
+          const span = "Du " + long.format(first.time) + " au " + long.format(last.time);
+          if (this.showsPerformance) {
+            this.summary =
+              span + " : performance de " + ratio(last.performance) + ", soit un gain de " +
+              formatSignedMoney(last.periodGain) + ". Le détail figure sous le graphique.";
+          } else {
+            this.summary =
+              span + " : valeur de " + formatMoney(first.value, "EUR") + " à " +
+              formatMoney(last.value, "EUR") + ", versements de " +
+              formatMoney(first.contributions, "EUR") + " à " +
+              formatMoney(last.contributions, "EUR") + ". Le détail figure sous le graphique.";
+          }
 
           // Evenly spread in time: the points themselves are closer together lately.
           const chosen = new Set();
@@ -406,6 +457,8 @@
             value: formatMoney(point.value, "EUR"),
             contributions: formatMoney(point.contributions, "EUR"),
             gain: formatSignedMoney(point.value - point.contributions),
+            periodGain: formatSignedMoney(point.periodGain),
+            performance: ratio(point.performance),
           }));
           this.draw();
         },
@@ -413,13 +466,16 @@
         draw() {
           if (!this.canDraw) return;
           const points = this.points;
+          const showsPerformance = this.showsPerformance;
           const styles = getComputedStyle(root);
           const color = (name) => styles.getPropertyValue(name).trim();
           const [start, end] = [points[0].time, points[points.length - 1].time];
           const alone = points.length === 1; // bought today: a line would be invisible
-          const amounts = points.flatMap((point) => [point.value, point.contributions]);
-          const isNarrowRange = Math.max(...amounts) - Math.min(...amounts) < 10;
-          const amountFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: isNarrowRange ? 2 : 0 });
+          const plotted = points.flatMap((point) =>
+            showsPerformance ? [(point.performance || 0) * 100] : [point.value, point.contributions]
+          );
+          const isNarrowRange = Math.max(...plotted) - Math.min(...plotted) < (showsPerformance ? 4 : 10);
+          const axisFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: isNarrowRange ? 2 : 0 });
           let ticks = null;
 
           const line = (label, key, name) => ({
@@ -434,14 +490,22 @@
             pointHoverBorderColor: color("--surface"),
             pointHoverBorderWidth: 2,
           });
-          const value = line("Valeur", "value", "--series-1");
-          const wash = color("--series-1") + "1a"; // 10 % opaque: the Total gain
-          value.fill = { target: 1, above: wash, below: wash };
+          const wash = color("--series-1") + "1a"; // 10 % opaque: the gain
+          let lines;
+          if (showsPerformance) {
+            const performance = line("Performance", "performance", "--series-1");
+            performance.fill = { target: { value: 0 }, above: wash, below: wash };
+            lines = [performance];
+          } else {
+            const value = line("Valeur", "value", "--series-1");
+            value.fill = { target: 1, above: wash, below: wash };
+            lines = [value, line("Versements", "contributions", "--series-2")];
+          }
 
           if (chart) chart.destroy();
           chart = new Chart(this.$refs.canvas, {
             type: "line",
-            data: { datasets: [value, line("Versements", "contributions", "--series-2")] },
+            data: { datasets: lines },
             plugins: [crosshair],
             options: {
               responsive: true,
@@ -468,12 +532,19 @@
                 },
                 y: {
                   grace: "8%",
-                  grid: { color: color("--border") },
+                  // The zero of the performance stands out: it is where the Period starts.
+                  grid: {
+                    color: (grid) =>
+                      color(showsPerformance && grid.tick.value === 0 ? "--border-strong" : "--border"),
+                  },
                   border: { display: false },
                   ticks: {
                     color: color("--muted"),
                     maxTicksLimit: 6,
-                    callback: (amount) => amountFormat.format(amount) + "\u00a0€",
+                    callback: (tick) =>
+                      showsPerformance
+                        ? axisFormat.format(tick * 100) + "\u00a0%"
+                        : axisFormat.format(tick) + "\u00a0€",
                   },
                 },
               },
@@ -493,10 +564,14 @@
                   callbacks: {
                     title: (items) =>
                       dayFormat({ day: "numeric", month: "long", year: "numeric" }).format(items[0].parsed.x),
-                    label: (item) => formatMoney(item.parsed.y, "EUR") + "  " + item.dataset.label,
+                    label: (item) =>
+                      (showsPerformance ? formatSignedPercent(item.parsed.y) : formatMoney(item.parsed.y, "EUR")) +
+                      "  " + item.dataset.label,
                     footer: (items) => {
                       const point = points[items[0].dataIndex];
-                      return formatSignedMoney(point.value - point.contributions) + "  Gain total";
+                      return showsPerformance
+                        ? formatSignedMoney(point.periodGain) + "  Gain de la période"
+                        : formatSignedMoney(point.value - point.contributions) + "  Gain total";
                     },
                   },
                 },

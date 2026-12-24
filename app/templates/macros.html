@@ -43,9 +43,44 @@
 <span class="delta delta-{{ trend }}">{% if arrow %}<span class="delta-arrow" aria-hidden="true">{{ {"up": "▲", "down": "▼", "flat": "="}[trend] }}</span>{% endif %}{{ text }}</span>
 {%- endmacro %}
 
-{# A gain or loss in both units. One arrow is enough for the two: both have a sign. #}
+{# A gain or loss in both units. One arrow is enough for the two: both have a sign.
+   `ratio` is none when there is nothing to compare the gain with. #}
 {% macro pl(amount_eur, ratio) -%}
-<span class="pl">{{ delta(amount_eur | money(signed=true), amount_eur | trend) }} {{ delta(ratio | pct(signed=true), ratio | pct_trend, arrow=false) }}</span>
+<span class="pl">{{ delta(amount_eur | money(signed=true), amount_eur | trend) }} {{ ratio_delta(ratio, arrow=false) }}</span>
+{%- endmacro %}
+
+{% macro ratio_delta(ratio, arrow=true) -%}
+{% if ratio is none %}<span class="delta delta-flat"><span aria-hidden="true">—</span><span class="sr-only">pourcentage non calculable</span></span>
+{%- else %}{{ delta(ratio | pct(signed=true), ratio | pct_trend, arrow=arrow) }}{% endif %}
+{%- endmacro %}
+
+{# What depends on the Period: rendered for each of them, and the browser shows the chosen
+   one. The caller gets the code of the Period:
+   {% call(code) by_period() %}...{% endcall %}. Needs an x-data around it. #}
+{% macro by_period() -%}
+{% for code in gain_labels %}<span :hidden="$store.ui.period !== '{{ code }}'"{% if code != "ytd" %} hidden{% endif %}>{{ caller(code) }}</span>{% endfor %}
+{%- endmacro %}
+
+{# "Gain YTD", "Gain 1 an"... #}
+{% macro gain_label() -%}
+{% call(code) by_period() %}{{ gain_labels[code] }}{% endcall %}
+{%- endmacro %}
+
+{# The Period gain is not known before the past prices are there (curves.Progress). #}
+{% macro gain_loading() -%}
+<span class="delta-flat"><span aria-hidden="true">…</span><span class="sr-only">chargement de l'historique</span></span>
+{%- endmacro %}
+
+{# Period gain of a curves.Progress, in both units. #}
+{% macro period_gain(progress) -%}
+{% if progress.is_ready %}{% call(code) by_period() %}{{ pl(progress.gains[code].gain_eur, progress.gains[code].performance) }}{% endcall %}
+{%- else %}{{ gain_loading() }}{% endif %}
+{%- endmacro %}
+
+{# Period performance alone. #}
+{% macro period_performance(progress) -%}
+{% if progress.is_ready %}{% call(code) by_period() %}{{ ratio_delta(progress.gains[code].performance) }}{% endcall %}
+{%- else %}{{ gain_loading() }}{% endif %}
 {%- endmacro %}
 
 {% set local_perf_title = "Gain en devise locale, converti au taux de change de l'achat" %}

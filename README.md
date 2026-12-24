@@ -12,13 +12,18 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   never exceed what was held on their date. The "Ventes" section lists them with
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
-- **Dashboard**: the total value and the total gain first, the other figures behind
-  "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
+- **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
+  gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines is the total gain. An asset without past prices is
   drawn from the prices you typed, and the chart then says "historique estimé".
+- **Performance over time**: a second view of the same chart, from 0 % at the start of the period
+  to the percentage of the key figure.
+- **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
+  period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
+  average capital: buying more is never a gain.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands its details and its
   purchases. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app
@@ -244,6 +249,18 @@ net_contributions(day) = cost_eur of everything bought - proceeds_eur of everyth
 value - net_contributions = total gain
 ```
 
+Over a Period, from the closing value of its first day to today:
+
+```
+period_gain        = value(end) - value(start) - purchases + sales in between, fees counted
+average_capital    = value(start) + each purchase (+) or sale (-) * share of the Period left after it
+period_performance = period_gain / average_capital          (Modified Dietz)
+```
+
+A Period that starts before the first purchase starts at that purchase, which then counts in
+full: "Depuis l'achat", the period gain is the total gain. Without a positive average
+capital there is no percentage.
+
 ## Project layout
 
 ```
@@ -261,7 +278,7 @@ app/
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
-                     curves.py (value over time), envelopes.py, export.py
+                     curves.py (value over time, period gains), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/
@@ -307,6 +324,10 @@ This report describes the first version, before Envelopes, origins and sales.
 
 - Stock splits: Yahoo's past closes are adjusted for them, quantities are used as typed. The
   curve of an asset is wrong before a split.
+- Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days
+  older than their first day.
+- The percentage of a period follows the average capital: after selling almost everything early
+  in the period, or buying again late in it, that capital is small and the percentage very large.
 - No dividends: neither the unrealized nor the realized P/L includes income.
 - A purchase sold in full is not shown, even when its position is still open. To
   correct one, delete the sales that consumed it, edit the purchase, then enter the

@@ -586,7 +586,8 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .envelope-tab-name { overflow: hidden; color: var(--text-2); font-size: 0.8125rem; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .envelope-tab-value { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .envelope-tab[aria-pressed="true"] { border-color: var(--btn-primary); background: var(--btn-primary); color: #fff; }
-.envelope-tab[aria-pressed="true"] .envelope-tab-name { color: #fff; }
+.envelope-tab-performance { font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.envelope-tab[aria-pressed="true"] :is(.envelope-tab-name, .delta, .delta-flat) { color: #fff; }
 
 .breadcrumb ol { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; padding: 0; list-style: none; }
 .breadcrumb li { min-width: 0; overflow-wrap: anywhere; }
@@ -594,11 +595,11 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .breadcrumb .crumb[aria-current] { font-weight: 650; }
 .breadcrumb .badge { margin-left: 4px; }
 
-/* Key figures: two cards and a button, then the other cards on demand. */
+/* Key figures: three cards and a button, then the other cards on demand. */
 .key-figures { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
 .kpis { display: grid; gap: 16px; }
 .kpis[hidden] { display: none; }
-.kpis-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kpis-main { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .more-button .icon, .filter-button .icon { width: 15px; height: 15px; transform: rotate(90deg); transition: transform 0.15s; }
 .filter-button.is-active { border-color: var(--link); color: var(--link); }
 .more-button[aria-expanded="true"] .icon { transform: rotate(-90deg); }
@@ -608,9 +609,13 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .kpis-more > .kpi { grid-column: span 2; }
 .kpis-more:has(> :nth-child(4):last-child) > .kpi,
 .kpis-more:has(> :nth-child(5):last-child) > .kpi:nth-child(n + 4) { grid-column: span 3; }
-@media (max-width: 1000px) {
+@media (max-width: 1240px) {
   .key-figures { grid-template-columns: minmax(0, 1fr); }
   .more-button { justify-self: end; }
+}
+@media (max-width: 1000px) {
+  .kpis-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis-main > .kpi:first-child { grid-column: 1 / -1; }
   .kpis-more > .kpi:nth-child(n) { grid-column: span 3; }
   .kpis-more > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
@@ -632,6 +637,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 /* Value over time */
 .history-plot { position: relative; height: 300px; }
 .history-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-top: 12px; font-size: 0.8125rem; }
+.history-legend[hidden] { display: none; }
 .line-key { display: inline-block; width: 16px; height: 3px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
 .history-status { margin-bottom: 8px; color: var(--text-2); font-size: 0.8125rem; }
 .history-status .icon { width: 14px; height: 14px; vertical-align: -2px; }
@@ -705,8 +711,26 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .cell-note { display: block; margin-top: 2px; color: var(--muted); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
 td .subtotal-note { white-space: nowrap; }
 @media (min-width: 761px) {
-  .positions .col-pl .pl { flex-wrap: nowrap; }
+  .positions .col-pl .pl, .positions .col-gain .pl { flex-wrap: nowrap; }
 }
+/* Two gains side by side: the percentage goes under the amount when there is less room. */
+.positions .col-gain .pl, .positions .col-gain + .col-pl .pl { justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .positions .col-gain .pl, .positions .col-gain + .col-pl .pl { flex-wrap: wrap; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  #positions-table > thead th { white-space: normal; }
+  #positions-table > thead th, #positions-table .position-row > td { padding-left: 6px; padding-right: 6px; }
+  #positions-table .position-row > .col-asset { min-width: 140px; padding-left: 0; } /* or a word is cut */
+  #positions-table .col-menu { width: 38px; padding-right: 0; }
+  #positions-table .sort { text-align: inherit; }
+}
+@media (min-width: 761px) and (max-width: 860px) {
+  #positions-table .position-row { font-size: 0.8125rem; }
+  #positions-table .position-row > .col-asset { min-width: 112px; }
+}
+/* The header of the column on a phone, where it depends on the Period. */
+.cell-label { display: none; }
 .filter-empty { padding: 24px 0; color: var(--text-2); text-align: center; }
 .asset-envelope { color: var(--text-2); }
 .sales .col-date { white-space: nowrap; }
@@ -937,6 +961,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
   .history-plot, .history-status.is-alone { height: 230px; }
   .periods { display: flex; flex-wrap: wrap; width: 100%; }
+  .history .card-header { gap: 10px 16px; }
   .periods button { flex: 1 0 auto; min-width: 0; padding: 3px 8px; }
   .history-figures { font-size: 0.75rem; }
   .history-figures th, .history-figures td { padding-left: 6px; }
@@ -986,8 +1011,11 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     font-size: 0.6875rem;
     font-weight: 600;
   }
-  /* A position: its name and its menu, then its two figures. */
+  .cell-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
+  .positions .col-gain .pl, .positions .col-gain + .col-pl .pl { justify-content: flex-start; }
+  /* A position: its name and its menu, its value, then its two gains. */
   .position-row:has(> .col-menu) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 10px 12px; }
+  .position-row:has(> .col-menu) > [data-label="Valeur"] { grid-column: 1 / -1; }
   .position-row:has(> .col-menu) > .col-asset { grid-column: 1 / 3; }
   .position-row > .col-menu { grid-area: 1 / 3; width: auto; }
   .position-row:has(> .col-menu) > .col-pl { grid-column: 2 / -1; }

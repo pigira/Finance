@@ -453,6 +453,7 @@ def compute_total_performance(
 # ---- history --------------------------------------------------------------------
 
 DAILY_MONTHS = 3  # recent enough for one point per day
+SMALLEST_CAPITAL_EUR = 0.01  # below: zero, but for the float residues of what was sold
 
 
 def months_before(day: date, months: int) -> date:
@@ -586,8 +587,10 @@ def net_contributions(history: Sequence[Movement]) -> list[tuple[date, float]]:
 
 
 def period_starts(today: date, first: date) -> dict[str, date]:
-    """The day whose closing value each Period starts from, by code; never before `first`,
-    the first purchase. YTD starts from the last close of the previous year."""
+    """The day whose closing value each Period starts from, by code; at the earliest the day
+    before `first`, the first purchase: nothing was held yet, so that the purchase and its
+    fees are part of the Period. YTD starts from the last close of the previous year."""
+    before_all = first - timedelta(days=1)
     starts = {
         "1w": today - timedelta(days=7),
         "1m": months_before(today, 1),
@@ -595,9 +598,60 @@ def period_starts(today: date, first: date) -> dict[str, date]:
         "ytd": date(today.year - 1, 12, 31),
         "1y": months_before(today, 12),
         "5y": months_before(today, 60),
-        "all": first,
+        "all": before_all,
     }
-    return {code: max(start, first) for code, start in starts.items()}
+    return {code: max(start, before_all) for code, start in starts.items()}
+
+
+@dataclass(frozen=True)
+class PeriodGain:
+    """From the start of a Period to `day`."""
+
+    day: date
+    gain_eur: float
+    average_capital_eur: float
+
+    @property
+    def performance(self) -> float | None:
+        """The Period performance (Modified Dietz). None without capital to compare the gain
+        with: nothing was held, or more was taken out than put in."""
+        if self.average_capital_eur < SMALLEST_CAPITAL_EUR:
+            return None
+        return self.gain_eur / self.average_capital_eur
+
+
+def period_gains(points: Sequence[HistoryPoint], start: date) -> list[PeriodGain]:
+    """The Period gain at each of `points` from `start` on, the last one being that of the
+    whole Period. `points` must include `start` (unless nothing was bought yet) and every
+    day with a purchase or a Sale.
+
+    Purchases and Sales count from the end of their day, like the value. Only the very first
+    purchase opens its Period, and counts in full from the start.
+    """
+    inside = [point for point in points if point.day >= start]
+    if not inside:
+        return []
+    opening = inside[0]
+    if opening.day > start:  # nothing was held yet
+        opening = HistoryPoint(opening.day, 0.0, 0.0)
+
+    gains = []
+    capital_days = 0.0  # added since the opening, times the days it stayed
+    previous = inside[0]
+    for point in inside:
+        added = previous.contributions_eur - opening.contributions_eur
+        capital_days += added * (point.day - previous.day).days
+        elapsed = (point.day - opening.day).days
+        average_added = capital_days / elapsed if elapsed else added
+        gains.append(
+            PeriodGain(
+                day=point.day,
+                gain_eur=point.gain_eur - opening.gain_eur,
+                average_capital_eur=opening.value_eur + average_added,
+            )
+        )
+        previous = point
+    return gains
 
 
 # ---- estimated costs ------------------------------------------------------------
