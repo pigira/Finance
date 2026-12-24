@@ -809,24 +809,24 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
 /* ---------- 6. Responsive ---------- */
 
-/* Tablet and phone: a Lot and a Sale have too many columns for the width. Each becomes a
-   grid of labelled values: a small card for a Lot, a plain block for a Sale. */
-@media (max-width: 1240px) {
-  .lots, .lots tbody, .lots td,
-  .sales, .sales tbody, .sales td, .sales th { display: block; }
-  .lots thead, .sales thead {
+/* Below a certain width, a Lot and a Sale have too many columns. Each becomes a grid of
+   labelled values: a small card for a Lot, a plain block for a Sale. The Lots switch
+   first: they are indented in the expanded row, with one more column. */
+@media (max-width: 1400px) {
+  .lots, .lots tbody, .lots td { display: block; }
+  .lots thead {
     position: absolute;
     width: 1px; height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .lots tbody tr, .sales .position-row {
+  .lots tbody tr {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
     gap: 10px 16px;
   }
-  .positions .lots td:nth-child(n), .sales .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
-  .lots td[data-label]::before, .sales td[data-label]::before {
+  .positions .lots td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  .lots td[data-label]::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
@@ -834,9 +834,9 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
     font-size: 0.6875rem;
     font-weight: 600;
   }
-  .lots .col-pl, .sales .position-row > .col-pl { grid-column: span 2; }
-  .lots .col-pl .pl, :is(.lots, .sales) .fx-breakdown > div { justify-content: flex-start; }
-  .lots .actions, .sales .actions { margin: 0; justify-content: flex-start; }
+  .lots .col-pl { grid-column: span 2; }
+  .lots .col-pl .pl, .lots .fx-breakdown > div { justify-content: flex-start; }
+  .lots .actions { margin: 0; justify-content: flex-start; }
 
   .lots { background: none; }
   .lots tbody tr { margin-top: 10px; padding: 12px; border-radius: var(--radius-small); background: var(--surface-raised); }
@@ -844,6 +844,33 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .positions .lots .origin-head th { display: block; padding: 8px 0 0; border-bottom: 0; }
   .positions .lots .origin-total th { display: block; grid-column: 1 / -1; padding: 0; border-top: 0; }
   .lots .origin-total .subtotal-empty, .lots .origin-total .col-actions { display: none; }
+}
+
+@media (max-width: 1240px) {
+  .sales, .sales tbody, .sales td, .sales th { display: block; }
+  .sales thead {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sales .position-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    gap: 10px 16px;
+  }
+  .sales .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  .sales td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .sales .position-row > .col-pl { grid-column: span 2; }
+  .sales .fx-breakdown > div { justify-content: flex-start; }
+  .sales .actions { margin: 0; justify-content: flex-start; }
 
   .sales .position { padding: 14px 0; }
   .sales .position + .position { border-top: 1px solid var(--border); }

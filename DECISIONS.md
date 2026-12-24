@@ -67,7 +67,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 38 | The table next to the donut is the legend and the accessible equivalent of the chart. Two Assets with the same name get their ticker appended, there and in the positions table. | Colour alone must not carry identity, and a closed row no longer shows the ISIN and the ticker. |
 | 39 | Gains and losses always carry a sign and an arrow (one arrow for a € and % pair, #34). A value that rounds to 0,00 is neutral. | Never colour-only; no red "−0,00 €". |
 | 40 | Loading skeletons are used where content is fetched on demand (listing search, FX rate). During a refresh the dashboard keeps its figures, dimmed. | Replacing existing figures by placeholders would make the page jump. |
-| 41 | Below 760 px each Position and each Sale becomes a card. Up to 1240 px, Lots and Sales become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways. | A Lot has eight columns: too many next to the sidebar. |
+| 41 | Below 760 px each Position and each Sale becomes a card. Up to 1400 px for Lots and 1240 px for Sales, they become grids of labelled values; the positions table has few enough columns to stay a table. Nothing scrolls sideways. | A Lot has eight columns: too many next to the sidebar. |
 
 ## Technical
 
