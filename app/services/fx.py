@@ -40,7 +40,7 @@ def rate_reference_time(row: FxRate, tz_name: str) -> datetime:
 
     fx_rates mixes two kinds of rows:
     * live rates, fetched on the day they are dated (every refresh writes one);
-    * historical rates, looked up later to prefill the form of an old purchase.
+    * historical rates, looked up later to prefill the form of an old purchase or Sale.
 
     A live rate is as recent as its fetch time. A historical rate is only as
     recent as its date, even if it was fetched a minute ago: it must never be
@@ -72,7 +72,7 @@ def get_rate_for_date(
     on_date: date,
     now: datetime | None = None,
 ) -> FxQuote:
-    """Rate to prefill for a purchase made on `on_date` (cached in fx_rates).
+    """Rate to prefill for a purchase or a Sale made on `on_date` (cached in fx_rates).
 
     A past date never changes, so its cached row is final. Today's row follows
     the usual TTL because the ECB publishes during the afternoon.

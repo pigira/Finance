@@ -47,7 +47,7 @@
 <span class="when-pct">{{ delta(ratio | pct(signed=true), ratio | pct_trend) }}</span>
 {%- endmacro %}
 
-{# P/L cell of a row. `result` is a calc.LotResult or a calc.AssetResult.
+{# P/L cell of a row. `result` is a calc.LotResult, AssetResult or SaleResult.
    Foreign-currency rows also carry the three-way split shown by "Effet de change". #}
 {% macro pl_cell(result, is_foreign) -%}
 {% if is_foreign %}

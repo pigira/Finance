@@ -1,5 +1,6 @@
 """Selling from the interface: the Sale form, "Vendre", the "Ventes" section, Closed positions."""
 
+import csv
 import json
 import re
 from html import unescape
@@ -372,3 +373,48 @@ def test_an_asset_leaves_the_dashboard_when_all_its_positions_are_closed(
     session.expire_all()
     (position,) = build_portfolio(session, settings).consolidated_positions
     assert (position.asset.id, position.result.quantity) == (1, 10)
+
+
+# ---- CSV export -----------------------------------------------------------------
+
+
+def test_the_export_holds_a_sale_as_typed(client: TestClient, pea: Envelope) -> None:
+    lot = {**GBX_ETF_LOT, "envelope_id": str(pea.id)}
+    client.post("/lots", data={**lot, "origin": "rsu"})
+    sale = {
+        "trade_date": "10/02/2025",
+        "quantity": "1,5",
+        "unit_price": "81,25",
+        "fees": "3",
+        "fx_rate": "0,8325",
+        "fx_source": "ecb",
+    }
+    client.post(f"/sales?asset_id=1&envelope_id={pea.id}", data=sale)
+
+    export = client.get("/export/transactions.csv").text
+    bought, sold = csv.DictReader(export.splitlines())
+    # The purchase keeps its original quantity: what is left of it is computed.
+    assert (bought["type"], bought["quantity"], bought["origin"]) == ("buy", "4.0", "rsu")
+    del sold["created_at"]
+    assert sold == {
+        "transaction_id": "2",
+        "isin": "IE00B4L5Y983",
+        "name": "iShares Core MSCI World UCITS ETF USD (Acc)",
+        "asset_type": "etf",
+        "ticker": "SWDA.L",
+        "exchange": "LSE",
+        "currency": "GBP",
+        "type": "sell",
+        "trade_date": "2025-02-10",
+        "quantity": "1.5",
+        "unit_price": "81.25",
+        "fees": "3.0",
+        "fx_rate": "0.8325",
+        "fx_source": "ecb",
+        "envelope": "PEA",
+        "ongoing_charges_pct": "",
+        "origin": "",  # how a Lot was acquired: a Sale has none
+        "market_price": "",
+        "espp_discount_pct": "",
+    }
+    assert "Tous les achats et toutes les ventes" in client.get("/settings").text
