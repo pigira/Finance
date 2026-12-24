@@ -67,7 +67,7 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     # KPI cards and labels.
     for label in ("Valeur totale", "Investi", "Effet de change total"):
         assert label in html
-    assert "Plus-value latente" in html and "(hors dividendes)" in html
+    assert "Plus-value latente" in html and "hors dividendes" in html
 
     # Reference figures, in French format.
     assert f"6{NNBSP}818,18{NBSP}€" in html  # MSFT value
@@ -83,19 +83,10 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     assert "▲" in html and "▼" in html
     assert f"{MINUS}0,91{NBSP}%" in html  # FX effect of MSFT lot A
 
-    # Lots: dates dd/mm/yyyy, purchase FX rate, one sub-table for the 2-lot asset only.
+    # Lots: dates dd/mm/yyyy, purchase FX rate.
     assert "15/03/2024" in html and "02/06/2025" in html
     assert "1,0900" in html and "1,1400" in html
-    assert by_asset_view(html).count('class="lots-row"') == 1
-    assert by_asset_view(html).count('class="chevron"') == 1
-    assert 'id="lots-1"' in html
-    # Collapsed by default, with `hidden`: HTMX would undo x-show after a refresh.
-    lots_row = html.split('id="lots-1"')[1].split(">")[0]
-    assert lots_row.endswith(" hidden") and "x-show" not in lots_row
-
-    # Toggles.
     assert "Effet de change" in html
-    assert "setPlMode('pct')" in html
     assert "Perf. devise locale" in html
 
     # Manual asset: inline price form and badge.
@@ -104,13 +95,13 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     assert "périmé" not in html
 
 
-def test_fx_toggle_is_hidden_without_foreign_assets(
+def test_no_fx_split_without_foreign_assets(
     client: TestClient, session: Session, settings: Settings
 ) -> None:
     add_lot(session, settings, EUR_ETF_LOT)
     html = client.get("/").text
     assert "Effet de change" not in html
-    assert "setPlMode" in html
+    assert "Perf. devise locale" not in html
 
 
 def test_settings_page_and_csv_export(client: TestClient, demo_portfolio: None) -> None:
@@ -166,7 +157,7 @@ def test_second_lot_reuses_the_asset_and_shows_sub_rows(
 
     html = by_asset_view(client.get("/").text)
     assert html.count('class="chevron"') == 1
-    assert "2 achats" in html
+    assert "15/03/2024" in html and "02/06/2025" in html
 
 
 def test_same_isin_on_another_exchange_is_a_distinct_asset(

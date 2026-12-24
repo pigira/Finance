@@ -55,7 +55,7 @@ def partly_sold(session: Session, msft_lot: int, etf_lot: int) -> None:
 
 def kpi_cards(client: TestClient) -> dict[str, str]:
     """Label -> HTML of each card, in the order shown."""
-    section = unescape(client.get("/").text).split('class="kpis"')[1].split("</section>")[0]
+    section = unescape(client.get("/").text).split('class="key-figures"')[1].split("</section>")[0]
     cards = section.split("<article")[1:]
     return {re.search(r'kpi-label">(.*?)\s*<', card)[1]: card for card in cards}
 
@@ -107,6 +107,7 @@ def test_the_new_cards_appear_with_the_first_sale(
 ) -> None:
     assert list(kpi_cards(client)) == [
         "Valeur totale",
+        "Gain total",
         "Investi",
         "Plus-value latente",
         "Effet de change total",
@@ -117,11 +118,12 @@ def test_the_new_cards_appear_with_the_first_sale(
     cards = kpi_cards(client)
     assert list(cards) == [
         "Valeur totale",
+        "Gain total",
         "Investi",
         "Plus-value latente",
-        "Effet de change total",
         "Plus-value réalisée",
         "Performance totale",
+        "Effet de change total",
         "Coûts estimés",
     ]
 
@@ -129,11 +131,8 @@ def test_the_new_cards_appear_with_the_first_sale(
     assert "positions ouvertes" in cards["Investi"].lower()
 
     realized = cards["Plus-value réalisée"]
-    assert "(hors dividendes)" in realized
     assert "Calculée en FIFO, ce n'est pas la plus-value imposable" in realized
     assert f"+1{NNBSP}046,82{NBSP}€" in realized and f"+21,89{NBSP}%" in realized
-    # Always shown, whatever the "Effet de change" toggle.
-    assert "when-fx-on" not in realized
     fx_part = realized.split("dont effet de change")[1]
     assert f"−9,79{NBSP}€" in fx_part and f"−0,17{NBSP}%" in fx_part
 
@@ -177,10 +176,10 @@ def test_the_sales_by_envelope_close_with_a_subtotal(
     default, emptied = re.findall(r'<tr class="subtotal-row">.*?</tr>', grouped, re.S)
     assert f"Sous-total{NBSP}: Compte par défaut" in default
     assert f"+1{NNBSP}046,82{NBSP}€" in default and f"+21,89{NBSP}%" in default
-    assert f"−9,79{NBSP}€" in default.split("when-fx-on")[1]
+    assert f"−9,79{NBSP}€" in default.split("dont effet de change")[1]
     assert f"Sous-total{NBSP}: PEA" in emptied
     assert f"+147,00{NBSP}€" in emptied and f"+18,33{NBSP}%" in emptied
-    assert "when-fx-on" not in emptied
+    assert "effet de change" not in emptied
 
 
 # ---- estimated costs: the open quantity only -----------------------------------------

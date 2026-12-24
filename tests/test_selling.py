@@ -267,7 +267,7 @@ def test_a_position_in_one_envelope_opens_the_form_directly(
     html = client.get("/").text
     # Once in "Par actif", once in "Par compte".
     assert html.count('href="/sales/new?asset_id=1&amp;envelope_id=1"') == 2
-    assert "popover" not in html
+    assert "Vendre depuis quel compte" not in html
 
 
 def test_a_position_in_several_envelopes_asks_which_one(
@@ -276,10 +276,10 @@ def test_a_position_in_several_envelopes_asks_which_one(
     add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id), "quantity": "2,5"})
     sell(session, etf_lot, ETF_SALE)
     by_asset, by_envelope = client.get("/").text.split('id="positions-by-envelope"')
-    menu = by_asset.split('id="sell-menu-1"')[1].split("</div>")[0]
+    menu = by_asset.split('id="menu-1"')[1].split("</div>")[0]
     entries = re.findall(r'envelope_id=(\d)">\s*<span>(.*?)</span>\s*<span.*?>(.*?)</span>', menu)
     assert entries == [("1", "Compte par défaut", "6"), ("2", "PEA", "2,5")]
-    assert "popovertarget" not in by_envelope.split('class="card sales-card')[0]
+    assert "Vendre depuis quel compte" not in by_envelope
 
 
 def test_the_origin_filter_does_not_reduce_what_can_be_sold(
@@ -291,7 +291,7 @@ def test_the_origin_filter_does_not_reduce_what_can_be_sold(
     add_lot(session, settings, {**MSFT_LOT_A, "envelope_id": str(pea.id)})
     html = client.get("/?origin=rsu").text
     # FIFO ignores the origin: every Envelope, with its whole Open quantity.
-    menu = html.split('id="sell-menu-1"')[1].split("</div>")[0]
+    menu = html.split('id="menu-1"')[1].split("</div>")[0]
     assert re.findall(r'<span class="menu-note">(.*?)</span>', menu) == ["15", "10"]
 
 
@@ -363,8 +363,8 @@ def test_a_dashboard_with_only_closed_positions(
         assert "Aucune position ouverte" in html
         assert "Répartition" not in html and "origin-filter" not in html
         assert "Microsoft" in sales_section(html)
-        # The FX split of the Sale can still be shown; the total is about open Positions.
-        assert "setFxEffect" in html
+        # The FX split of the Sale is there; the total is about open Positions.
+        assert "Perf. devise locale" in sales_section(html)
         assert "Effet de change total" not in html
 
 

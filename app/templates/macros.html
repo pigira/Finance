@@ -18,6 +18,8 @@
   <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
   {%- elif name == "chevron" -%}
   <path d="M9 6l6 6-6 6"/>
+  {%- elif name == "more" -%}
+  <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>
   {%- elif name == "pencil" -%}
   <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>
   {%- elif name == "trash" -%}
@@ -37,28 +39,27 @@
 {%- endmacro %}
 
 {# A signed value with an arrow: direction is never conveyed by colour alone. #}
-{% macro delta(text, trend) -%}
-<span class="delta delta-{{ trend }}"><span class="delta-arrow" aria-hidden="true">{{ {"up": "▲", "down": "▼", "flat": "="}[trend] }}</span>{{ text }}</span>
+{% macro delta(text, trend, arrow=true) -%}
+<span class="delta delta-{{ trend }}">{% if arrow %}<span class="delta-arrow" aria-hidden="true">{{ {"up": "▲", "down": "▼", "flat": "="}[trend] }}</span>{% endif %}{{ text }}</span>
 {%- endmacro %}
 
-{# A gain or loss in both units; CSS shows the one chosen with the "€ / %" toggle. #}
+{# A gain or loss in both units. One arrow is enough for the two: both have a sign. #}
 {% macro pl(amount_eur, ratio) -%}
-<span class="when-eur">{{ delta(amount_eur | money(signed=true), amount_eur | trend) }}</span>
-<span class="when-pct">{{ delta(ratio | pct(signed=true), ratio | pct_trend) }}</span>
+<span class="pl">{{ delta(amount_eur | money(signed=true), amount_eur | trend) }} {{ delta(ratio | pct(signed=true), ratio | pct_trend, arrow=false) }}</span>
 {%- endmacro %}
 
-{# P/L cell of a row. `result` is a calc.LotResult, AssetResult or SaleResult.
-   Foreign-currency rows also carry the three-way split shown by "Effet de change". #}
+{% set local_perf_title = "Gain en devise locale, converti au taux de change de l'achat" %}
+{% set fx_effect_title = "Part du gain due à la variation du taux de change depuis l'achat" %}
+
+{# P/L cell of a Lot or a Sale (`result`: calc.LotResult, AssetResult or SaleResult), with
+   its FX split under it for a foreign currency. #}
 {% macro pl_cell(result, is_foreign) -%}
-{% if is_foreign %}
-<div class="when-fx-off">{{ pl(result.pl_eur, result.pl_pct) }}</div>
-<dl class="fx-breakdown when-fx-on">
-  <div><dt title="Gain en devise locale, converti au taux de change de l'achat">Perf. devise locale</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
-  <div><dt title="Part du gain due à la variation du taux de change depuis l'achat">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
-  <div class="fx-total"><dt>Total EUR</dt><dd>{{ pl(result.pl_eur, result.pl_pct) }}</dd></div>
-</dl>
-{% else %}
 {{ pl(result.pl_eur, result.pl_pct) }}
+{% if is_foreign %}
+<dl class="fx-breakdown">
+  <div><dt title="{{ local_perf_title }}">Perf. devise locale</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
+  <div><dt title="{{ fx_effect_title }}">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
+</dl>
 {% endif %}
 {%- endmacro %}
 

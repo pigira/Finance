@@ -4,6 +4,7 @@ This module only reads the cache tables: it never calls a provider, so
 rendering the page stays fast and cannot fail because of the network.
 """
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta
 
@@ -52,6 +53,7 @@ class PositionView:
     summed over all its Envelopes (a Consolidated position)."""
 
     asset: Asset
+    label: str  # the Asset name, told apart from another one with the same name
     lots: list[LotView]
     result: calc.AssetResult
     last_price: float  # in the asset currency (already multiplied by price_scale)
@@ -233,7 +235,14 @@ def build_portfolio(
     assets = pricing.held_assets(session)
 
     positions = [
-        _build_position(asset, prices.get(asset.id), rates.get(asset.currency), settings, now)
+        _build_position(
+            asset,
+            _label(asset, assets),
+            prices.get(asset.id),
+            rates.get(asset.currency),
+            settings,
+            now,
+        )
         for asset in assets
     ]
     positions.sort(key=lambda position: position.result.value_eur, reverse=True)
@@ -285,8 +294,16 @@ def _last_refresh_at(
 # ---- one position ----------------------------------------------------------
 
 
+def _label(asset: Asset, assets: Sequence[Asset]) -> str:
+    """Asset name; with its ticker (or exchange) when another holding has the same name."""
+    if sum(other.name == asset.name for other in assets) == 1:
+        return asset.name
+    return f"{asset.name} · {asset.ticker or asset.exchange or asset.isin}"
+
+
 def _build_position(
     asset: Asset,
+    label: str,
     price_row: PriceHistory | None,
     fx_row: FxRate | None,
     settings: Settings,
@@ -318,6 +335,7 @@ def _build_position(
         quantities[envelope] = quantities.get(envelope, 0.0) + lot.result.quantity
     return PositionView(
         asset=asset,
+        label=label,
         lots=lots,
         open_quantities=sorted(quantities.items(), key=lambda item: item[0].name),
         result=calc.compute_asset([lot.result for lot in lots]),
@@ -522,19 +540,8 @@ def _build_allocations(
 
 def _slices_by_asset(positions: list[PositionView], total: float) -> list[AllocationSlice]:
     """Largest holdings first (positions are already sorted by value)."""
-    ranked = [
-        (_legend_label(position, positions), position.result.value_eur) for position in positions
-    ]
+    ranked = [(position.label, position.result.value_eur) for position in positions]
     return _ranked_slices(ranked, total)
-
-
-def _legend_label(position: PositionView, positions: list[PositionView]) -> str:
-    """Asset name; with its ticker (or exchange) when another holding has the same name."""
-    asset = position.asset
-    same_name = [other for other in positions if other.asset.name == asset.name]
-    if len(same_name) == 1:
-        return asset.name
-    return f"{asset.name} · {asset.ticker or asset.exchange or asset.isin}"
 
 
 def _slices_by_type(positions: list[PositionView], total: float) -> list[AllocationSlice]:
