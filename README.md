@@ -15,6 +15,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Dashboard**: the total value and the total gain first, the other figures behind
   "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
+- **Value over time**: the value of the selection and its net contributions ("Versements":
+  purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
+  purchase. The gap between the two lines is the total gain. An asset without past prices is
+  drawn from the prices you typed, and the chart then says "historique estimé".
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands its details and its
   purchases. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app
@@ -299,6 +303,8 @@ This report describes the first version, before Envelopes, origins and sales.
 
 ## Known limitations
 
+- Stock splits: Yahoo's past closes are adjusted for them, quantities are used as typed. The
+  curve of an asset is wrong before a split.
 - No dividends: neither the unrealized nor the realized P/L includes income.
 - A purchase sold in full is not shown, even when its position is still open. To
   correct one, delete the sales that consumed it, edit the purchase, then enter the

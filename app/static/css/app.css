@@ -3,7 +3,7 @@
    2. Base elements
    3. Layout: sidebar, top bar, content
    4. Components: cards, buttons, badges, menus, forms
-   5. Dashboard: Envelope bar, key figures, positions table, Ventes, allocation donut
+   5. Dashboard: Envelope bar, key figures, value chart, positions table, Ventes, allocation donut
    6. Responsive rules (tablet, then phone)                                  */
 
 /* ---------- 1. Design tokens ---------- */
@@ -380,7 +380,7 @@ button, input, select { font: inherit; color: inherit; }
 .tip-area .has-tip:hover::after,
 .tip-area .has-tip:focus-visible::after { left: 0; right: auto; max-width: min(320px, 100%); }
 
-/* Segmented control (donut tabs) */
+/* Segmented control (donut tabs, periods) */
 .segmented {
   display: inline-flex;
   padding: 3px;
@@ -628,6 +628,22 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .kpi-value .delta + .delta { font-size: 0.65em; letter-spacing: 0; }
 .kpi-sub { color: var(--muted); font-size: 0.8125rem; }
 .kpi-sub .cell-note { white-space: normal; }
+
+/* Value over time */
+.history-plot { position: relative; height: 300px; }
+.history-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-top: 12px; font-size: 0.8125rem; }
+.line-key { display: inline-block; width: 16px; height: 3px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
+.history-status { margin-bottom: 8px; color: var(--text-2); font-size: 0.8125rem; }
+.history-legend + .history-status { margin: 10px 0 0; }
+/* The place of the chart to come: the page does not jump. */
+.history-status.is-alone { display: grid; place-items: center; height: 300px; margin: 0; }
+.history-figures { margin-top: 12px; font-size: 0.8125rem; }
+.history-figures summary { width: fit-content; color: var(--link); cursor: pointer; }
+.history-figures table { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.history-figures th, .history-figures td { padding: 6px 0 6px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+.history-figures th:first-child { padding-left: 0; text-align: left; }
+.history-figures thead th { color: var(--muted); font-weight: 600; }
+.history-figures tbody th { font-weight: 500; }
 
 /* Allocation */
 .allocation-body { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 40px; }
@@ -917,6 +933,12 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .kpi { padding: 14px; }
   .kpi-value { font-size: 1.25rem; }
   .kpis-main .kpi-value { font-size: 1.375rem; }
+
+  .history-plot, .history-status.is-alone { height: 230px; }
+  .periods { display: flex; flex-wrap: wrap; width: 100%; }
+  .periods button { flex: 1 0 auto; min-width: 0; padding: 3px 8px; }
+  .history-figures { font-size: 0.75rem; }
+  .history-figures th, .history-figures td { padding-left: 6px; }
 
   /* Legend rows on two lines: the full name, then share and value under it. */
   .legend { display: block; }

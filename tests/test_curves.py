@@ -1,9 +1,12 @@
 """Value and Net contributions over time: the maths, then the curve of a selection."""
 
+import json
 from datetime import date, datetime, timedelta
+from html import unescape
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import calc
@@ -280,3 +283,46 @@ def test_a_first_purchase_today_is_a_single_point(
 
 def test_no_transaction_no_curve(session: Session, settings: Settings) -> None:
     assert build_portfolio(session, settings, NOON).curve is None
+
+
+# ---- the page ----------------------------------------------------------------------------------
+
+
+def curve_data(html: str) -> dict:
+    section = html.split('id="history"')[1]
+    return json.loads(section.split('x-ref="data">')[1].split("</script>")[0])
+
+
+def test_the_page_loads_the_history_then_draws_it(client: TestClient, etf_lot: int) -> None:
+    html = client.get("/").text
+    assert "Chargement de l'historique" in unescape(html)
+    assert 'hx-post="/history"' in html
+    assert "Voir les chiffres" not in html
+
+    client.post("/history")
+    html = client.get("/").text
+    assert 'hx-post="/history"' not in html
+    data = curve_data(html)
+    assert data["points"][0] == ["2023-09-12", pytest.approx(780, abs=60), 802]
+    assert set(data["periods"]) == {"1w", "1m", "3m", "ytd", "1y", "5y", "all"}
+    assert data["estimatedUntil"] is None
+
+
+def test_the_curve_follows_the_selection(
+    client: TestClient, session: Session, settings: Settings, etf_lot: int
+) -> None:
+    add_lot(session, settings, MANUAL_FUND_LOT)
+    client.post("/history")
+    everything = curve_data(client.get("/").text)
+    etf = curve_data(client.get("/?asset=1").text)
+    assert (everything["points"][0][0], etf["points"][0][0]) == ("2022-01-31", "2023-09-12")
+    assert everything["estimatedUntil"] and not etf["estimatedUntil"]
+
+
+def test_the_stored_curve_needs_no_provider(client: TestClient, app: FastAPI, etf_lot: int) -> None:
+    client.post("/refresh")
+    client.post("/history")
+    before = curve_data(client.get("/").text)
+    app.state.price_provider = app.state.fx_provider = None  # any call would fail
+    assert client.post("/history").status_code == 204  # nothing to ask for
+    assert curve_data(client.get("/").text) == before

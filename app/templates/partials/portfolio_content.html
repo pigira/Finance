@@ -481,6 +481,54 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   </div>
 </section>
 
+{# The value of the selection over time. The past prices still missing are fetched once the
+   page is there (POST /history), whose answer sends "history-loaded": this section alone is
+   then asked for again. Not with hx-replace-url: nothing else gets selected. #}
+{% set curve = view.curve %}
+<section class="card history" id="history" aria-labelledby="history-title" x-data="valueChart"
+         hx-get="{{ dashboard_url(selection) }}" hx-trigger="history-loaded from:body"
+         hx-select="#history" hx-target="#history" hx-swap="outerHTML">
+  <header class="card-header">
+    <h2 id="history-title" class="card-title">Valeur dans le temps</h2>
+    <div class="segmented periods" role="group" aria-label="Période">
+      {% for period in curve.periods %}
+      <button type="button" @click="$store.ui.choosePeriod('{{ period.code }}')"
+              :aria-pressed="$store.ui.period === '{{ period.code }}'"
+              aria-pressed="{{ (period.code == 'ytd') | tojson }}">{{ period.label }}</button>
+      {% endfor %}
+    </div>
+  </header>
+  {% if curve.is_loading %}
+  <div hidden hx-post="/history" hx-trigger="load" hx-swap="none"></div>
+  <p class="history-status{% if not curve.is_ready %} is-alone{% endif %}" role="status">Chargement de l'historique des cours…</p>
+  {% endif %}
+  {% if curve.is_ready %}
+  <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
+  <div class="history-plot" x-show="canDraw">
+    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Valeur et versements dans le temps"></canvas>
+  </div>
+  <ul class="history-legend">
+    <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
+    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
+    <li class="card-note">L'écart entre les deux est le gain total.</li>
+  </ul>
+  <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
+  <details class="history-figures">
+    <summary>Voir les chiffres</summary>
+    <table>
+      <caption class="sr-only">Valeur, versements et gain total à plusieurs dates de la période</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td></tr>
+        </template>
+      </tbody>
+    </table>
+  </details>
+  <script type="application/json" x-ref="data">{{ curve.data | tojson }}</script>
+  {% endif %}
+</section>
+
 <section class="card positions-card" aria-labelledby="positions-title">
   <header class="card-header">
     <h2 id="positions-title" class="card-title">Positions</h2>
