@@ -46,7 +46,7 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
   {% endif %}
   {% if asset.manual_price %}
   <button type="button" popovertarget="{{ menu_id }}" popovertargetaction="hide"
-          @click="open = true; editing = true; $nextTick(() => { $refs.price.focus(); $refs.price.select(); })">Modifier le prix actuel</button>
+          @click="$store.ui.pricedRow = {{ row_key }}; editing = true; $nextTick(() => { $refs.price.focus(); $refs.price.select(); })">Modifier le prix actuel</button>
   {% endif %}
   {% if not position.has_several_lots %}
   {% set lot = position.lots[0].transaction %}
@@ -96,7 +96,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
 {%- if view.exit_tax_ignores_sales %} · Abattements et plus-values déjà réalisées ignorés{% else %} · Abattements ignorés : c'est un majorant{% endif %}{% endif %}
 {%- endmacro %}
 
-{% macro exit_cost_figure(costs, without_tax, own_envelope=false) -%}
+{% macro exit_cost_figure(costs, without_tax, own_envelope) -%}
 <span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only"> : {{ exit_cost_tip(costs, without_tax, own_envelope) }}</span></span>
 {%- endmacro %}
 
@@ -219,7 +219,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   {% set is_selected = selection.asset is not none and selection.asset.id == position.asset.id %}
   {% set asset = position.asset %}
   {% set result = position.result %}
-  <tbody class="position{% if is_selected %} is-selected{% endif %}" x-data="{ open: {{ is_selected | tojson }}, editing: false }" data-name="{{ asset.name | lower }}"
+  <tbody class="position{% if is_selected %} is-selected{% endif %}" x-data="{ get open() { return {{ is_selected | tojson }} || $store.ui.pricedRow === {{ row_key }} }, editing: false }" data-name="{{ asset.name | lower }}"
          data-value="{{ result.value_eur }}" data-pl="{{ result.pl_eur }}">
     <tr class="position-row">
       <td class="col-asset">
@@ -372,6 +372,9 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {% set totals = view.totals %}
 {% set table = view.table %}
 
+{# Asks for the same selection again: see the refresh in app.js. #}
+<div id="redraw" hidden hx-trigger="redraw" {{ select_attributes(dashboard_url(selection)) }}></div>
+
 <div class="envelope-bar" id="envelope-bar" role="group" aria-label="Choisir un compte">
   <button type="button" class="envelope-tab" id="envelope-all" aria-pressed="{{ (selection.envelope is none) | tojson }}"
           {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>
@@ -418,7 +421,8 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
       <p class="kpi-value">{{ totals.value_eur | money }}</p>
       <p class="kpi-sub">
         {%- if selection.asset %}Quantité : {{ view.selected_position.result.quantity | qty }}
-        {%- else %}{{ view.positions | length }} position{{ "s" if view.positions | length > 1 }}{% endif -%}
+        {%- else %}{{ view.positions | length }} position{{ "s" if view.positions | length > 1 }}
+        {%- if selection.envelope %} · {{ view.share_of_portfolio | pct }} du portefeuille{% endif %}{% endif -%}
       </p>
     </article>
     <article class="card kpi">
@@ -536,7 +540,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <div class="allocation-body">
     <div class="donut">
       <canvas x-ref="canvas" role="img"
-              aria-label="Répartition de la valeur du portefeuille. Le détail figure dans le tableau voisin."></canvas>
+              aria-label="Répartition de la valeur. Le détail figure dans le tableau voisin."></canvas>
     </div>
     {% for key, slices in view.allocations.items() %}
     <table class="legend" x-show="tab === '{{ key }}'" {% if not loop.first %}x-cloak{% endif %}>

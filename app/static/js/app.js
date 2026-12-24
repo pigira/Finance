@@ -174,25 +174,38 @@
 
   document.addEventListener("htmx:beforeSwap", rememberPlace);
 
+  // The button whose selection was asked for and not answered yet.
+  let pending = null;
+  const selects = (element) => element.hasAttribute("hx-replace-url");
+
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    if (selects(event.detail.elt)) pending = event.detail.elt;
+  });
+  document.addEventListener("htmx:afterRequest", function (event) {
+    if (event.detail.requestConfig.elt === pending) pending = null;
+  });
+
   // A refresh takes seconds. If something else was selected meanwhile, its answer is about
-  // the wrong selection: ask for the current one, whose prices are now up to date.
+  // the wrong selection: drop it and ask for the right one, whose prices are now up to
+  // date. Swapping it would also detach the target of a selection still on its way.
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
     const current = event.detail.target;
     if (current.id !== "portfolio-content") return;
     const incoming = event.detail.fragment.querySelector("#portfolio-content");
-    if (incoming.dataset.url === current.dataset.url) {
+    if (!pending && incoming.dataset.url === current.dataset.url) {
       rememberPlace(event);
       return;
     }
     event.detail.shouldSwap = false;
-    htmx.ajax("GET", current.dataset.url, {
-      source: current, target: current, select: "#portfolio-content", swap: "outerHTML",
-    });
+    if (pending) htmx.trigger(pending, "click");
+    else htmx.trigger("#redraw", "redraw");
   });
 
   // A redrawn table arrives sorted by value: put the user's order back.
   ["htmx:afterSwap", "htmx:oobAfterSwap"].forEach(function (name) {
-    document.addEventListener(name, function () {
+    document.addEventListener(name, function (event) {
+      const source = event.detail.requestConfig ? event.detail.requestConfig.elt : null;
+      if (source && source.id !== "redraw" && selects(source)) Alpine.store("ui").pricedRow = null;
       applySort();
       restorePlace();
     });
@@ -241,8 +254,11 @@
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
       // What is expanded ("more-figures"). In memory only: it survives a redraw of the
-      // dashboard, not a page load. The expanded row is the selected one.
+      // dashboard, not a page load.
       opened: {},
+      // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
+      // Otherwise, the expanded row is the selected one, as rendered by the server.
+      pricedRow: null,
 
       toggleTheme() {
         this.theme = this.theme === "dark" ? "light" : "dark";

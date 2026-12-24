@@ -716,7 +716,7 @@ th[aria-sort="ascending"] .sort, th[aria-sort="descending"] .sort { color: var(-
 th[aria-sort="ascending"] .sort::after { content: "↑"; opacity: 1; }
 th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
-/* A click anywhere on a row selects its Asset; the selected row is the expanded one. */
+/* A click anywhere on a row selects its Asset; the selected row is expanded. */
 #positions-table .position-row { cursor: pointer; }
 #positions-table .position-row:hover .asset-name { text-decoration: underline; text-underline-offset: 3px; }
 .position.is-selected .asset-name { color: var(--link); }

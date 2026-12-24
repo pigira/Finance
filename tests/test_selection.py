@@ -207,6 +207,7 @@ def test_the_bar_lists_every_envelope_with_transactions_and_its_value(
 def test_an_envelope_filters_the_whole_page(three_envelopes: None, client: TestClient) -> None:
     html = page(client, f"/?envelope={PEA}")
     assert f"2{NNBSP}272,73{NBSP}€" in key_figures(html)
+    assert f"1 position · 35,08{NBSP}% du portefeuille" in key_figures(html)
     assert "Plus-value réalisée" not in key_figures(html)
     assert "iShares" not in html
     assert 'id="sales-title"' not in html

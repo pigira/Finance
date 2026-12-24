@@ -115,10 +115,6 @@ class EnvelopeGroupView:
     totals: calc.PortfolioResult
     costs: calc.CostEstimate
 
-    @property
-    def envelopes_without_exit_tax(self) -> list[str]:
-        return [] if envelopes.has_exit_tax(self.envelope) else [self.envelope.name]
-
 
 @dataclass(frozen=True)
 class SaleView:
@@ -194,6 +190,11 @@ class PortfolioView:
 
     last_refresh_at: datetime | None
     refresh_is_due: bool
+
+    @property
+    def share_of_portfolio(self) -> float:
+        """Between 0 and 1."""
+        return calc.safe_ratio(self.totals.value_eur, self.portfolio_value_eur)
 
     @property
     def selected_position(self) -> PositionView | None:
