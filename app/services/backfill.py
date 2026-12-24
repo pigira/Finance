@@ -16,7 +16,7 @@ import logging
 import threading
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, select
@@ -96,8 +96,10 @@ def clear_memory() -> None:
 
 
 def retry_failed() -> None:
-    """Make the histories that just failed due again (the "Actualiser" button)."""
-    failures.clear()
+    """Make the histories that just failed due again (the "Actualiser" button). They stay
+    known as failed: the curve drawn without them must not disappear meanwhile."""
+    for key, failure in failures.items():
+        failures[key] = replace(failure, attempted_at=datetime.min)
 
 
 def forget(session: Session, asset: Asset) -> None:

@@ -2,9 +2,9 @@
 
     python -m app.refresh
 
-It ignores the 15-minute cache, and also fetches the past prices and rates that the curves
-miss. The exit code is 1 when at least one price or
-current rate could not be fetched, so that cron can report the problem.
+It ignores the 15-minute cache, and also fetches the past prices and rates that the
+curves miss. The exit code is 1 when at least one current price or rate could not be
+fetched, so that cron can report the problem.
 """
 
 import logging

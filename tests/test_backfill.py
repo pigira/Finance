@@ -260,13 +260,19 @@ def test_a_failure_is_retried_later(fill, session: Session, etf_lot: int, prices
     assert closes(session)
 
 
-def test_the_refresh_button_retries_at_once(fill, client: TestClient, etf_lot, prices) -> None:
+def test_the_refresh_button_retries_at_once(
+    client: TestClient, app: FastAPI, etf_lot: int, prices: Prices
+) -> None:
     prices.is_down = True
-    fill()
+    app.state.price_provider = prices
+    client.post("/history")
     client.post("/refresh?auto=1")
-    assert backfill.failures
+    assert 'hx-post="/history"' not in client.get("/").text
+
     client.post("/refresh")
-    assert not backfill.failures
+    html = client.get("/").text
+    assert 'hx-post="/history"' in html
+    assert "Voir les chiffres" in html  # the estimated curve stays there meanwhile
 
 
 def test_a_history_in_another_currency_is_refused(
