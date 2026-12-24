@@ -195,7 +195,7 @@
     row.querySelector(".chevron").click();
   });
 
-  // Every redraw replaces the whole dashboard. What was clicked must stay under the
+  // Every redraw replaces the whole dashboard (or page of an Asset). What was clicked must stay under the
   // pointer, although the rows above it may collapse, and the Envelope bar must stay
   // scrolled where it was.
   let place = null;

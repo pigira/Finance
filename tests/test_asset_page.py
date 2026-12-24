@@ -96,23 +96,27 @@ def test_an_asset_held_in_two_envelopes_adds_them_up(
     # 13 x 500 / 1.10, then 8 and 5 of them.
     assert asset_page.view.totals.value_eur == pytest.approx(5909.09, abs=0.01)
     assert [
-        (h.envelope.id, h.position.result.quantity, round(h.position.result.value_eur, 2))
-        for h in asset_page.holdings
+        (
+            entry.envelope.id,
+            entry.position.result.quantity,
+            round(entry.position.result.value_eur, 2),
+        )
+        for entry in asset_page.envelope_positions
     ] == [(DEFAULT, 8, 3636.36), (PEA, 5, 2272.73)]
     # Each line is the dashboard with that Envelope and the Asset selected.
-    for holding in asset_page.holdings:
-        alone = build_portfolio(session, settings, envelope_id=holding.envelope.id, asset_id=MSFT)
-        assert holding.position.result == alone.selected_position.result
-        assert holding.position.costs == alone.costs
-        assert holding.progress == alone.progress
+    for entry in asset_page.envelope_positions:
+        alone = build_portfolio(session, settings, envelope_id=entry.envelope.id, asset_id=MSFT)
+        assert entry.position.result == alone.selected_position.result
+        assert entry.position.costs == alone.costs
+        assert entry.progress == alone.progress
     for code, gain in asset_page.view.progress.gains.items():
-        assert sum(h.progress.gains[code].gain_eur for h in asset_page.holdings) == pytest.approx(
-            gain.gain_eur
-        )
+        assert sum(
+            entry.progress.gains[code].gain_eur for entry in asset_page.envelope_positions
+        ) == pytest.approx(gain.gain_eur)
 
-    accounts = section(page(client, f"/assets/{MSFT}"), "holdings-title")
-    assert "Compte par défaut" in accounts and "PEA" in accounts
-    assert f"3{NNBSP}636,36{NBSP}€" in accounts and f"2{NNBSP}272,73{NBSP}€" in accounts
+    by_envelope = section(page(client, f"/assets/{MSFT}"), "envelopes-title")
+    assert "Compte par défaut" in by_envelope and "PEA" in by_envelope
+    assert f"3{NNBSP}636,36{NBSP}€" in by_envelope and f"2{NNBSP}272,73{NBSP}€" in by_envelope
 
 
 def test_a_fully_sold_asset_has_what_the_dashboard_counts_for_it(
@@ -143,8 +147,8 @@ def test_a_fully_sold_asset_has_what_the_dashboard_counts_for_it(
     html = page(client, f"/assets/{SOLD}")
     assert f"+44,00{NBSP}€" in key_figures(html)
     assert "Position soldée" in key_figures(html)
-    accounts = section(html, "holdings-title")
-    assert accounts.count("position soldée") == 2
+    by_envelope = section(html, "envelopes-title")
+    assert by_envelope.count("position soldée") == 2
 
 
 def test_an_asset_sold_in_one_envelope_only_still_shows_it(
@@ -153,7 +157,9 @@ def test_an_asset_sold_in_one_envelope_only_still_shows_it(
     sell(session, 1, {**MSFT_SALE, "trade_date": "02/09/2025", "quantity": "8"})
     session.expire_all()
     asset_page = build_asset_page(session, settings, MSFT)
-    assert [(h.envelope.id, h.position is None) for h in asset_page.holdings] == [
+    assert [
+        (entry.envelope.id, entry.position is None) for entry in asset_page.envelope_positions
+    ] == [
         (PEA, False),
         (DEFAULT, True),
     ]

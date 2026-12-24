@@ -65,6 +65,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         dashboard_url=dashboard_url,
         asset_url=asset_url,
         coming_from=coming_from,
+        way_back=way_back,
         # Changes whenever a static file changes, so browsers never serve a stale copy.
         static_version=_static_version(),
     )
@@ -153,11 +154,16 @@ def from_asset(request: Request) -> int | None:
     return id_or_none(request.query_params.get("from_asset"))
 
 
+def way_back(asset_id: int | None) -> str:
+    """Where such a form leads: the page of that Asset, or the dashboard (None)."""
+    return "/" if asset_id is None else f"/assets/{asset_id}"
+
+
 def redirect_after_save(request: Request, asset: Asset) -> RedirectResponse:
     """`asset`: of the Lot or the Sale just saved. It may be another one than the page the
     purchase form was opened from."""
-    url = "/" if from_asset(request) is None else asset_url(asset)
-    return RedirectResponse(url, status_code=303)
+    asset_id = None if from_asset(request) is None else asset.id
+    return RedirectResponse(way_back(asset_id), status_code=303)
 
 
 # ---- the selection, kept in the address: /?envelope=2&asset=1&origin=rsu ---------------

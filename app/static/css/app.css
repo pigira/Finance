@@ -849,11 +849,11 @@ a.asset-name:hover { color: var(--link); }
 
 /* Page of an Asset */
 .asset-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
-.holdings .holding-name .badge { margin-left: 6px; }
-.holdings .col-costs .cell-note { white-space: normal; }
-.holdings .col-pl .pl { justify-content: flex-end; }
+.by-envelope .envelope-name .badge { margin-left: 6px; }
+.by-envelope .col-costs .cell-note { white-space: normal; }
+.by-envelope .col-pl .pl { justify-content: flex-end; }
 .positions td.col-actions { white-space: nowrap; }
-.holdings .col-actions .btn { margin: -8px 0; }
+.by-envelope .col-actions .btn { margin: -8px 0; }
 
 /* Empty state */
 .empty-state {
@@ -907,20 +907,20 @@ a.asset-name:hover { color: var(--link); }
 }
 
 @media (max-width: 1240px) {
-  .sales, .holdings, :is(.sales, .holdings) :is(tbody, td, th) { display: block; }
-  :is(.sales, .holdings) thead {
+  .sales, .by-envelope, :is(.sales, .by-envelope) :is(tbody, td, th) { display: block; }
+  :is(.sales, .by-envelope) thead {
     position: absolute;
     width: 1px; height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  :is(.sales, .holdings) .position-row {
+  :is(.sales, .by-envelope) .position-row {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
     gap: 10px 16px;
   }
-  :is(.sales, .holdings) .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
-  :is(.sales, .holdings) td[data-label]::before {
+  :is(.sales, .by-envelope) .position-row > td:nth-child(n) { padding: 0; border-top: 0; text-align: left; }
+  :is(.sales, .by-envelope) td[data-label]::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
@@ -928,17 +928,17 @@ a.asset-name:hover { color: var(--link); }
     font-size: 0.6875rem;
     font-weight: 600;
   }
-  :is(.sales, .holdings) .position-row > .col-pl { grid-column: span 2; }
-  .holdings .position-row > .col-gain { grid-column: span 2; }
-  .positions.holdings .col-gain .pl { justify-content: flex-start; }
-  .holdings .col-actions .btn { margin: 0; }
-  .holdings .col-gain .cell-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
-  :is(.sales, .holdings) :is(.pl, .fx-breakdown > div) { justify-content: flex-start; }
-  :is(.sales, .holdings) .actions { margin: 0; justify-content: flex-start; }
+  :is(.sales, .by-envelope) .position-row > .col-pl { grid-column: span 2; }
+  .by-envelope .position-row > .col-gain { grid-column: span 2; }
+  .positions.by-envelope .col-gain .pl { justify-content: flex-start; }
+  .by-envelope .col-actions .btn { margin: 0; }
+  .by-envelope .col-gain .cell-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 600; }
+  :is(.sales, .by-envelope) :is(.pl, .fx-breakdown > div) { justify-content: flex-start; }
+  :is(.sales, .by-envelope) .actions { margin: 0; justify-content: flex-start; }
 
-  :is(.sales, .holdings) .position { padding: 14px 0; }
-  :is(.sales, .holdings) .position + .position { border-top: 1px solid var(--border); }
-  :is(.sales, .holdings) .position-row > :is(.col-asset, .holding-name) { grid-column: 1 / -1; order: -1; }  /* before the date */
+  :is(.sales, .by-envelope) .position { padding: 14px 0; }
+  :is(.sales, .by-envelope) .position + .position { border-top: 1px solid var(--border); }
+  :is(.sales, .by-envelope) .position-row > :is(.col-asset, .envelope-name) { grid-column: 1 / -1; order: -1; }  /* before the date */
 }
 
 /* Narrow content: the legend moves under the donut. */
@@ -1045,10 +1045,10 @@ a.asset-name:hover { color: var(--link); }
   .position-row:has(> .col-menu) > .col-asset { grid-column: 1 / 3; }
   .position-row > .col-menu { grid-area: 1 / 3; width: auto; }
   .position-row:has(> .col-menu) > .col-pl { grid-column: 2 / -1; }
-  :is(.sales, .holdings) .position-row > :is(.col-pl, .col-actions) { grid-column: 1 / -1; }
-  :is(.sales, .holdings) .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  :is(.sales, .holdings) .position { padding: 14px; }
-  .holdings .position-row > .col-gain { grid-column: auto; }
+  :is(.sales, .by-envelope) .position-row > :is(.col-pl, .col-actions) { grid-column: 1 / -1; }
+  :is(.sales, .by-envelope) .position-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.sales, .by-envelope) .position { padding: 14px; }
+  .by-envelope .position-row > .col-gain { grid-column: auto; }
   .actions { justify-content: flex-start; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   .details-row { margin-top: 14px; }

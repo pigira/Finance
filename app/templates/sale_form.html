@@ -82,7 +82,7 @@
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ "Enregistrer les modifications" if sale else "Enregistrer la vente" }}</button>
-    <a class="btn" href="{{ '/assets/%d' | format(from_asset) if from_asset else '/' }}">Annuler</a>
+    <a class="btn" href="{{ way_back(from_asset) }}">Annuler</a>
   </div>
 </form>
 {% endblock %}

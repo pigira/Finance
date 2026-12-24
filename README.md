@@ -35,11 +35,12 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
   average capital: buying more is never a gain.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
-  top, then one asset by clicking its row, which also expands a summary. A breadcrumb ("Tous › PEA › Microsoft") goes back up. Opening the app
-  starts at "Tous".
+  top, then one asset by clicking its row, which also expands a summary. A breadcrumb
+  ("Tous › PEA › Microsoft") goes back up. Opening the app starts at "Tous".
 - **Origin** of each purchase: standard, ESPP, RSU or DRIP, with a subtotal per
-  origin on the page of the asset and a filter ("Filtrer") that combines with the selection. The market price on the acquisition date
-  gives the discount gain of an ESPP, shown as a part of the P/L.
+  origin on the page of the asset and a filter ("Filtrer") that combines with the selection.
+  The market price on the acquisition date gives the discount gain of an ESPP, shown as a
+  part of the P/L.
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.

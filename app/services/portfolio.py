@@ -1,4 +1,4 @@
-"""Builds everything the portfolio page shows, from the database and calc.py.
+"""Builds everything the dashboard and the page of an Asset show, from the database and calc.py.
 
 This module only reads the cache tables: it never calls a provider, so
 rendering the page stays fast and cannot fail because of the network.
@@ -223,7 +223,7 @@ class PortfolioView:
 
 
 @dataclass(frozen=True)
-class HoldingView:
+class EnvelopePositionView:
     """One Asset in one Envelope that holds it, or held it."""
 
     envelope: Envelope
@@ -238,7 +238,8 @@ class AssetPageView:
     asset: Asset
     label: str
     view: PortfolioView  # the dashboard with the Asset selected from "Tous"
-    holdings: list[HoldingView]  # the largest Position first, then the closed ones by name
+    # The largest Position first, then the closed ones by name.
+    envelope_positions: list[EnvelopePositionView]
 
     @property
     def position(self) -> PositionView | None:
@@ -281,8 +282,8 @@ def build_asset_page(
         asset=asset,
         label=view.selected_position.label if view.selected_position else asset.name,
         view=view,
-        holdings=[
-            HoldingView(
+        envelope_positions=[
+            EnvelopePositionView(
                 envelope,
                 position_by_envelope.get(envelope),
                 view.histories.progress(envelope_id=envelope.id, asset_id=asset.id),

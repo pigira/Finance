@@ -8,19 +8,19 @@
 {% set page_url = asset_url(asset) %}
 
 {# One line per Envelope that holds the Asset, or held it. #}
-{% macro holding_row(holding) -%}
-{% set position = holding.position %}
+{% macro envelope_row(entry) -%}
+{% set position = entry.position %}
   <tbody class="position">
     <tr class="position-row">
-      <td class="col-envelope holding-name">
-        <span class="asset-name">{{ holding.envelope.name }}</span>
-        <span class="badge">{{ envelope_type_labels[holding.envelope.envelope_type] }}</span>
+      <td class="col-envelope envelope-name">
+        <span class="asset-name">{{ entry.envelope.name }}</span>
+        <span class="badge">{{ envelope_type_labels[entry.envelope.envelope_type] }}</span>
         {% if not position %}<span class="cell-note">position soldée</span>{% endif %}
       </td>
       <td data-label="Quantité">{{ (position.result.quantity if position else 0) | qty }}</td>
       <td data-label="PRU">{% if position %}{{ position.result.pru_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
       <td data-label="Valeur">{{ (position.result.value_eur if position else 0) | money }}</td>
-      <td class="col-gain" id="gain-envelope-{{ holding.envelope.id }}"><span class="cell-label">{{ gain_label() }}</span>{{ period_gain(holding.progress) }}</td>
+      <td class="col-gain" id="gain-envelope-{{ entry.envelope.id }}"><span class="cell-label">{{ gain_label() }}</span>{{ period_gain(entry.progress) }}</td>
       <td data-label="Plus-value latente" class="col-pl">
         {%- if position %}{{ pl_cell(position.result, position.is_foreign) }}{{ discount_note(position.result, asset.currency) }}{% else %}{{ nothing_left }}{% endif -%}
       </td>
@@ -30,7 +30,7 @@
         {%- else %}{{ nothing_left }}{% endif -%}
       </td>
       <td class="col-actions">
-        {%- if position %}<a class="btn btn-quiet" href="{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, holding.envelope.id), asset.id) }}">Vendre<span class="sr-only"> depuis {{ holding.envelope.name }}</span></a>{% endif -%}
+        {%- if position %}<a class="btn btn-quiet" href="{{ coming_from("/sales/new?asset_id=%d&envelope_id=%d" | format(asset.id, entry.envelope.id), asset.id) }}">Vendre<span class="sr-only"> depuis {{ entry.envelope.name }}</span></a>{% endif -%}
       </td>
     </tr>
   </tbody>
@@ -82,14 +82,14 @@
 
 {% set chart_key = page_url %}
 {% set gain_ids = ["#period-gain"] %}
-{% for holding in page.holdings %}{% set _ = gain_ids.append("#gain-envelope-%d" | format(holding.envelope.id)) %}{% endfor %}
+{% for entry in page.envelope_positions %}{% set _ = gain_ids.append("#gain-envelope-%d" | format(entry.envelope.id)) %}{% endfor %}
 {% include "partials/history.html" %}
 
-<section class="card positions-card" aria-labelledby="holdings-title">
+<section class="card positions-card" aria-labelledby="envelopes-title">
   <header class="card-header">
-    <h2 id="holdings-title" class="card-title">Positions par compte</h2>
+    <h2 id="envelopes-title" class="card-title">Positions par compte</h2>
   </header>
-  <table class="positions holdings" x-data>
+  <table class="positions by-envelope" x-data>
     <thead>
       <tr>
         <th scope="col" class="col-envelope">Compte</th>
@@ -102,13 +102,13 @@
         <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
-    {% for holding in page.holdings %}
-    {{ holding_row(holding) }}
+    {% for entry in page.envelope_positions %}
+    {{ envelope_row(entry) }}
     {% endfor %}
   </table>
 </section>
 
-<section class="card positions-card lots-card" aria-labelledby="lots-title">
+<section class="card positions-card" aria-labelledby="lots-title">
   <header class="card-header">
     <h2 id="lots-title" class="card-title">Achats</h2>
     <a class="btn btn-quiet" href="{{ coming_from("/lots/new?asset_id=%d" | format(asset.id), asset.id) }}">{{ icon("plus") }}Ajouter un achat</a>
