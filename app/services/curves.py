@@ -55,6 +55,9 @@ class Period:
 class CurveView:
     points: list[calc.HistoryPoint]  # from the first purchase to today
     periods: list[Period]
+    # By code of Period: the performance from its start to each of its points. None without
+    # a positive average capital.
+    performances: dict[str, list[float | None]]
     # Up to this day, some price or rate is an estimate: no quote is known. None: never.
     estimated_until: date | None
     is_loading: bool  # some past price or rate is being fetched
@@ -65,17 +68,19 @@ class CurveView:
 
     @property
     def data(self) -> dict[str, object]:
-        """Embedded as JSON for app.js."""
+        """Embedded as JSON for app.js, which subtracts amounts: rounding them to the cent
+        here would make its gains differ by one from those of the page."""
         return {
             "points": [
                 [
                     point.day.isoformat(),
-                    round(point.value_eur, 2),
-                    round(point.contributions_eur, 2),
+                    round(point.value_eur, 4),
+                    round(point.contributions_eur, 4),
                 ]
                 for point in self.points
             ],
             "periods": {period.code: period.start.isoformat() for period in self.periods},
+            "performances": self.performances,
             "estimatedUntil": self.estimated_until.isoformat() if self.estimated_until else None,
         }
 
@@ -146,6 +151,10 @@ class Histories:
         return CurveView(
             points=points,
             periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
+            performances={
+                code: [gain.performance for gain in calc.period_gains(points, start)]
+                for code, start in starts.items()
+            },
             estimated_until=selected.estimated_until,
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),

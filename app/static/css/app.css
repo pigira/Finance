@@ -637,6 +637,7 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 /* Value over time */
 .history-plot { position: relative; height: 300px; }
 .history-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-top: 12px; font-size: 0.8125rem; }
+.history-legend[hidden] { display: none; }
 .line-key { display: inline-block; width: 16px; height: 3px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
 .history-status { margin-bottom: 8px; color: var(--text-2); font-size: 0.8125rem; }
 .history-status .icon { width: 14px; height: 14px; vertical-align: -2px; }
@@ -960,6 +961,7 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
 
   .history-plot, .history-status.is-alone { height: 230px; }
   .periods { display: flex; flex-wrap: wrap; width: 100%; }
+  .history .card-header { gap: 10px 16px; }
   .periods button { flex: 1 0 auto; min-width: 0; padding: 3px 8px; }
   .history-figures { font-size: 0.75rem; }
   .history-figures th, .history-figures td { padding-left: 6px; }

@@ -15,6 +15,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Dashboard**: the total value, the gain over the chosen period ("Gain YTD") and the total
   gain first, the other figures behind "Plus de chiffres". Then a short positions table: each row has its actions in a "⋯"
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
+- **Performance over time**: a second view of the same chart, from 0 % at the start of the period
+  to the percentage of the key figure.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
   purchase. The gap between the two lines is the total gain. An asset without past prices is

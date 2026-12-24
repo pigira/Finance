@@ -512,7 +512,14 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
          hx-select-oob="{{ gain_ids | join(",") }}" hx-sync="#portfolio-content:drop"
          hx-disinherit="hx-select-oob hx-sync">
   <header class="card-header">
-    <h2 id="history-title" class="card-title">Valeur dans le temps</h2>
+    <h2 id="history-title" class="card-title">Évolution</h2>
+    <div class="segmented" id="chart-views" role="group" aria-label="Courbe affichée">
+      {% for code, label in [("value", "Valeur"), ("performance", "Performance")] %}
+      <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
+              :aria-pressed="$store.ui.chartView === '{{ code }}'"
+              aria-pressed="{{ (code == 'value') | tojson }}">{{ label }}</button>
+      {% endfor %}
+    </div>
     <div class="segmented periods" role="group" aria-label="Période">
       {% for period in curve.periods %}
       <button type="button" @click="$store.ui.choosePeriod('{{ period.code }}')"
@@ -531,10 +538,14 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   {% endif %}
   {% if curve.is_ready %}
   <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
-  <div class="history-plot" x-show="canDraw">
-    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Valeur et versements dans le temps"></canvas>
+  <div class="history-plot" x-show="canDraw && !hasNoPerformance">
+    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
   </div>
-  <ul class="history-legend">
+  <p class="history-status" x-show="hasNoPerformance" x-cloak>Aucun capital investi sur cette période : il n'y a pas de pourcentage à montrer.</p>
+  <ul class="history-legend" :hidden="$store.ui.chartView !== 'performance'" hidden>
+    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen investi ; achats et ventes exclus</span></li>
+  </ul>
+  <ul class="history-legend" :hidden="$store.ui.chartView !== 'value'">
     <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
     <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
     <li class="card-note">L'écart entre les deux est le gain total.</li>
@@ -547,7 +558,16 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
   <details class="history-figures">
     <summary>Voir les chiffres</summary>
-    <table>
+    <table :hidden="$store.ui.chartView !== 'performance'" hidden>
+      <caption class="sr-only">Gain et performance depuis le début de la période, à plusieurs dates</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Gain de la période</th><th scope="col">Performance</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.periodGain"></td><td x-text="row.performance"></td></tr>
+        </template>
+      </tbody>
+    </table>
+    <table :hidden="$store.ui.chartView !== 'value'">
       <caption class="sr-only">Valeur, versements et gain total à plusieurs dates de la période</caption>
       <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th></tr></thead>
       <tbody>

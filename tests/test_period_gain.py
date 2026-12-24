@@ -1,5 +1,6 @@
 """Period gain and Period performance: the maths, then those of a selection."""
 
+import json
 import re
 from datetime import date, datetime
 from html import unescape
@@ -320,3 +321,46 @@ def test_a_row_reduced_to_one_origin_says_that_it_has_no_gain(
     client.post("/history")
     cell = element(page(client, "/?origin=standard"), "gain-1", "</td>")
     assert "non calculé par origine" in cell and "data-gain" not in cell
+
+
+# ---- the "Performance" curve -------------------------------------------------------------------
+
+
+def test_the_performance_curve_ends_like_the_key_figure(
+    everything_everywhere: None, view, pea: Envelope
+) -> None:
+    for envelope_id in (None, 1, pea.id):
+        for asset_id in (None, 1, 2, 3, 4):
+            result = view(envelope_id=envelope_id, asset_id=asset_id)
+            days = [point.day for point in result.curve.points]
+            for period in result.curve.periods:
+                performances = result.curve.performances[period.code]
+                # One per point of the Period, as app.js cuts them out.
+                assert len(performances) == sum(day >= period.start for day in days)
+                expected = result.progress.gains[period.code].performance
+                assert performances[-1] == (expected and pytest.approx(expected))
+
+
+def test_the_performance_curve_starts_from_zero(
+    view, session: Session, settings: Settings, etf_lot: int
+) -> None:
+    curve = view().curve
+    for period in curve.periods:
+        if period.start >= curve.points[0].day:
+            assert curve.performances[period.code][0] == 0
+        else:
+            # Zero is the day before the first purchase, which app.js adds; that evening,
+            # its fees already count: 10 x 80 + 2 €.
+            assert (curve.points[0].day - period.start).days >= 1
+            value = curve.points[0].value_eur
+            assert curve.performances[period.code][0] == pytest.approx((value - 802) / 802)
+
+
+def test_the_chart_offers_both_views(client: TestClient, etf_lot: int) -> None:
+    client.post("/history")
+    section = element(page(client), "history", "</section>")
+    views = element(section, "chart-views", "</div>")
+    assert re.findall(r">([^<>]+)</button>", views) == ["Valeur", "Performance"]
+    data = json.loads(section.split('x-ref="data">')[1].split("</script>")[0])
+    assert set(data["performances"]) == set(PERIODS)
+    assert len(data["performances"]["all"]) == len(data["points"])
