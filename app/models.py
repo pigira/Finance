@@ -158,8 +158,14 @@ class Transaction(Base):
         return self.type == "sell"
 
 
+# Ends the `source` of a past price or rate fetched later, to draw the curves
+# ("yahoo-history"). Such a row is never the current price or rate.
+BACKFILL_SUFFIX = "-history"
+
+
 class PriceHistory(Base):
-    """Price cache: one row per asset and per day on which a price was obtained."""
+    """Price cache: one row per asset and per day on which a price was obtained, plus past
+    closes (services/backfill.py). Every row of an asset is in the unit of its price_scale."""
 
     __tablename__ = "price_history"
 
@@ -168,6 +174,10 @@ class PriceHistory(Base):
     price: Mapped[float] = mapped_column(Float)  # raw quote, before price_scale
     source: Mapped[str] = mapped_column(String(20))
     fetched_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+
+    @hybrid_property
+    def is_backfilled(self) -> bool:
+        return self.source.endswith(BACKFILL_SUFFIX)
 
 
 class FxRate(Base):
@@ -183,3 +193,7 @@ class FxRate(Base):
     rate: Mapped[float] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(20))
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)  # UTC
+
+    @hybrid_property
+    def is_backfilled(self) -> bool:
+        return self.source.endswith(BACKFILL_SUFFIX)

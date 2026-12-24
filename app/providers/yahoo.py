@@ -30,6 +30,7 @@ from app.providers.base import (
     Listing,
     PricePoint,
     PriceProvider,
+    PriceSeries,
     ProviderError,
     Quote,
     normalize_currency,
@@ -178,9 +179,10 @@ class YahooProvider(PriceProvider):
         currency, price_scale = normalize_currency(quote_currency)
         return Quote(ticker=ticker, price=price, currency=currency, price_scale=price_scale)
 
-    def get_history(self, ticker: str, start: date, end: date) -> list[PricePoint]:
+    def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
         try:
-            history = yf.Ticker(ticker).history(
+            yf_ticker = yf.Ticker(ticker)
+            history = yf_ticker.history(
                 start=start.isoformat(),
                 end=(end + timedelta(days=1)).isoformat(),  # Yahoo's end is exclusive
                 interval="1d",
@@ -188,16 +190,18 @@ class YahooProvider(PriceProvider):
                 actions=False,
                 timeout=self._timeout,
             )
+            # Filled by the call above, read key by key: see get_quote.
+            quote_currency = str(yf_ticker.history_metadata.get("currency") or "")
         except Exception as exc:  # same reason as in _search_raw
             raise ProviderError(f"Yahoo history failed for {ticker}: {exc}") from exc
 
-        if "Close" not in history:
-            return []
-        closes = history["Close"].dropna()
-        return [
+        closes = history["Close"].dropna() if "Close" in history else None
+        points = [
             PricePoint(day=timestamp.date(), close=float(close))
-            for timestamp, close in closes.items()
+            for timestamp, close in (closes.items() if closes is not None else ())
         ]
+        currency, price_scale = normalize_currency(quote_currency)
+        return PriceSeries(points, currency, price_scale)
 
 
 class YahooFxProvider(FxProvider):
@@ -221,8 +225,9 @@ class YahooFxProvider(FxProvider):
             return FxQuote(currency=currency, rate_date=today, rate=quote.price, source=self.name)
 
         # A one-week window always contains the last business day before `on_date`.
-        points = self._prices.get_history(ticker, on_date - timedelta(days=7), on_date)
-        if not points:
-            return None
-        last = points[-1]
-        return FxQuote(currency=currency, rate_date=last.day, rate=last.close, source=self.name)
+        quotes = self.get_rates(currency, on_date - timedelta(days=7), on_date)
+        return quotes[-1] if quotes else None
+
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        series = self._prices.get_history(f"EUR{currency}=X", start, end)
+        return [FxQuote(currency, point.day, point.close, self.name) for point in series.points]

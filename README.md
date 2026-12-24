@@ -127,10 +127,22 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 - An FX rate is "units of foreign currency per 1 EUR" (EUR/USD = 1.09). For a
   weekend or holiday, the rate of the last previous business day is used.
 
+### Past prices, for the curves
+
+- The dashboard, once displayed, fetches in the background the past closes and rates it
+  misses: one request per asset (from its first purchase to yesterday) and one per
+  foreign currency. An earlier purchase, or days without the app, are filled the same way.
+- They are stored in the same two tables, marked `…-history` in `source`: daily for the last
+  3 months, before that one per week, plus the last of each year and those of the days
+  you traded.
+- They never replace an existing row, and never count as the current price: "Dernier
+  cours" and the "périmé" badge ignore them.
+- A failure is retried by a later refresh. Once stored, no request is needed to draw a curve.
+
 ### Refresh from cron
 
-`python -m app.refresh` refreshes everything once, ignoring the cache. It
-exits with code 1 if a price or a rate could not be fetched.
+`python -m app.refresh` refreshes everything once, ignoring the cache, and fetches the
+missing past prices. It exits with code 1 if a current price or rate could not be fetched.
 
 ```bash
 crontab -e
@@ -233,7 +245,7 @@ app/
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
-  services/          pricing.py (refresh), fx.py, portfolio.py, lots.py, sales.py,
+  services/          pricing.py (refresh), backfill.py (past prices), fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)

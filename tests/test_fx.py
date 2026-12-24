@@ -33,6 +33,9 @@ class BusinessDaysOnlyFx(FxProvider):
             return None
         return FxQuote(currency, on_date, 1.0 + on_date.day / 1000, self.name)
 
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        return [FxQuote(currency, start, 1.0, self.name)]
+
 
 class NeverPublishesFx(FxProvider):
     name = "ecb"
@@ -44,11 +47,17 @@ class NeverPublishesFx(FxProvider):
         self.calls += 1
         return None
 
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        return []
+
 
 class BrokenFx(FxProvider):
     name = "ecb"
 
     def get_rate(self, currency: str, on_date: date) -> FxQuote | None:
+        raise ProviderError("network down")
+
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
         raise ProviderError("network down")
 
 
@@ -183,6 +192,33 @@ def test_frankfurter_network_failure_raises_provider_error() -> None:
         frankfurter(handler).get_rate("USD", FRIDAY)
 
 
+def test_frankfurter_answers_a_range_in_one_request() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        # Asked from a Saturday, the real API starts with the Friday before it.
+        rates = {"2024-03-18": {"USD": 1.0892}, "2024-03-15": {"USD": 1.0891}}
+        return httpx.Response(200, json={"base": "EUR", "rates": rates})
+
+    quotes = frankfurter(handler).get_rates("USD", SATURDAY, date(2024, 3, 18))
+    assert quotes == [FxQuote("USD", date(2024, 3, 18), 1.0892, "ecb")]
+    assert seen == ["/v1/2024-03-16..2024-03-18"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500, text="boom"),
+        httpx.Response(200, json=[]),
+        httpx.Response(200, json={"rates": {"2024-03-15": {}}}),
+    ],
+)
+def test_frankfurter_bad_range_raises_provider_error(response: httpx.Response) -> None:
+    with pytest.raises(ProviderError):
+        frankfurter(lambda request: response).get_rates("USD", FRIDAY, FRIDAY)
+
+
 # ---- fallback chain -----------------------------------------------------------
 
 
@@ -198,6 +234,12 @@ def test_fallback_provider_is_not_used_when_the_primary_answers() -> None:
     quote = provider.get_rate("USD", FRIDAY)
     assert quote is not None
     assert quote.source == "ecb"
+
+
+@pytest.mark.parametrize("primary", [BrokenFx(), NeverPublishesFx()])
+def test_fallback_provider_also_answers_ranges(primary: FxProvider) -> None:
+    provider = FallbackFxProvider(primary=primary, fallback=MockFxProvider())
+    assert [quote.source for quote in provider.get_rates("USD", FRIDAY, SUNDAY)] == ["mock"]
 
 
 def test_fallback_failure_is_reported() -> None:

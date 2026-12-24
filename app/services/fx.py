@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import FxRate
+from app.models import BACKFILL_SUFFIX, FxRate
 from app.providers.base import FxProvider, FxQuote, ProviderError
 from app.timeutil import local_today, to_local, utc_now
 
@@ -38,7 +38,7 @@ def is_fresh(fetched_at: datetime, now: datetime, ttl_minutes: int) -> bool:
 def rate_reference_time(row: FxRate, tz_name: str) -> datetime:
     """The moment (UTC) at which a cached rate was "the current rate".
 
-    fx_rates mixes two kinds of rows:
+    Besides the past rates of the curves (`is_backfilled`), fx_rates mixes two kinds of rows:
     * live rates, fetched on the day they are dated (every refresh writes one);
     * historical rates, looked up later to prefill the form of an old purchase or Sale.
 
@@ -85,7 +85,9 @@ def get_rate_for_date(
     if cached is not None:
         is_final = on_date < today
         if is_final or is_fresh(cached.fetched_at, now, settings.price_ttl_minutes):
-            return FxQuote(currency, on_date, cached.rate, cached.source)
+            # The form shows who published the rate, not why it was fetched.
+            source = cached.source.removesuffix(BACKFILL_SUFFIX)
+            return FxQuote(currency, on_date, cached.rate, source)
 
     quote = fetch_rate_with_lookback(provider, currency, on_date)
     if quote is None:

@@ -6,6 +6,8 @@ Rules
   per day) and in fx_rates (one row per currency and per day).
 * An on-demand refresh skips whatever was fetched less than PRICE_TTL_MINUTES
   ago. The background task and the CLI pass force=True.
+* The past closes and rates of the curves live in the same tables, but are never the current
+  price or rate: see backfill.py.
 * A provider failure never raises out of `refresh_all`: it is recorded in
   `price_failures` / `fx_failures` and the previous price stays in use.
 """
@@ -16,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.calc import EUR
@@ -49,7 +51,8 @@ price_failures: dict[int, FetchFailure] = {}
 fx_failures: dict[str, FetchFailure] = {}
 
 # Two refreshes at once (page load + background task) would insert the same rows.
-_refresh_lock = threading.Lock()
+# The backfill takes it too, to store what it fetched.
+refresh_lock = threading.Lock()
 
 
 @dataclass
@@ -78,9 +81,11 @@ def held_assets(session: Session) -> list[Asset]:
 
 
 def latest_prices(session: Session) -> dict[int, PriceHistory]:
-    """Most recent price_history row of every asset, keyed by asset id."""
+    """Most recent price_history row of every asset, keyed by asset id. Backfilled rows do
+    not count: they never pass for the current price."""
     newest = (
         select(PriceHistory.asset_id, func.max(PriceHistory.price_date).label("price_date"))
+        .where(~PriceHistory.is_backfilled)
         .group_by(PriceHistory.asset_id)
         .subquery()
     )
@@ -95,9 +100,11 @@ def latest_prices(session: Session) -> dict[int, PriceHistory]:
 
 
 def latest_fx_rates(session: Session) -> dict[str, FxRate]:
-    """Most recent fx_rates row of every currency, keyed by currency code."""
+    """Most recent fx_rates row of every currency, keyed by currency code, backfilled rows
+    left out as in `latest_prices`."""
     newest = (
         select(FxRate.currency, func.max(FxRate.rate_date).label("rate_date"))
+        .where(~FxRate.is_backfilled)
         .group_by(FxRate.currency)
         .subquery()
     )
@@ -178,7 +185,7 @@ def refresh_all(
 ) -> RefreshReport:
     """Refresh prices and FX rates of everything currently held. Never raises
     because of a provider: failures are counted in the report."""
-    with _refresh_lock:
+    with refresh_lock:
         now = now or utc_now()
         today = local_today(settings.display_timezone, now)
         report = RefreshReport()
@@ -272,13 +279,26 @@ def _store_quote(
         # Wrong listing or wrong currency on the asset: storing this price
         # would silently produce a wrong valuation.
         return f"la cotation est en {quote.currency}, l'actif est enregistré en {asset.currency}"
-    if quote.currency and quote.price_scale != asset.price_scale:
+    if quote.currency:
         # The provider knows the quoted unit (pence vs pounds) better than a
         # manually typed listing does: trust it.
-        asset.price_scale = quote.price_scale
+        set_price_scale(session, asset, quote.price_scale)
 
     store_price(session, asset.id, today, quote.price, source, now)
     return None
+
+
+def set_price_scale(session: Session, asset: Asset, price_scale: float) -> None:
+    """Change the quoted unit of an asset, and re-express its stored prices in it: the
+    curves read them all with the one price_scale of the asset."""
+    if price_scale == asset.price_scale:
+        return
+    session.execute(
+        update(PriceHistory)
+        .where(PriceHistory.asset_id == asset.id)
+        .values(price=PriceHistory.price * (asset.price_scale / price_scale))
+    )
+    asset.price_scale = price_scale
 
 
 def store_price(

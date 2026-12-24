@@ -72,8 +72,22 @@ def test_mock_search_returns_listings_with_normalized_currency() -> None:
 
 
 def test_mock_history_has_business_days_only() -> None:
-    points = MockProvider().get_history("MSFT", date(2024, 3, 11), date(2024, 3, 17))
+    points = MockProvider().get_history("MSFT", date(2024, 3, 11), date(2024, 3, 17)).points
     assert [point.day.weekday() for point in points] == [0, 1, 2, 3, 4]
+
+
+def test_mock_history_leads_smoothly_to_the_current_price() -> None:
+    today = date(2026, 11, 16)
+    points = MockProvider(today).get_history("MSFT", date(2023, 11, 16), today).points
+    closes = [point.close for point in points]
+    assert closes[-1] == 500.0
+    assert closes[0] < 450
+    steps = [abs(after / before - 1) for before, after in zip(closes, closes[1:], strict=False)]
+    assert max(steps) < 0.02
+
+    rates = MockFxProvider(today).get_rates("USD", date(2026, 10, 16), today)
+    assert rates[-1].rate == 1.10
+    assert all(abs(b.rate / a.rate - 1) < 0.01 for a, b in zip(rates, rates[1:], strict=False))
 
 
 def test_mock_fail_tickers_raise() -> None:
@@ -283,12 +297,24 @@ def test_yahoo_quote_failure_raises_provider_error(fake_yfinance: None) -> None:
 
 
 def test_yahoo_history_returns_daily_closes(fake_yfinance: None) -> None:
-    points = YahooProvider().get_history("IWDA.AS", date(2024, 3, 13), date(2024, 3, 15))
-    assert points == [
+    series = YahooProvider().get_history("IWDA.AS", date(2024, 3, 13), date(2024, 3, 15))
+    assert series.points == [
         PricePoint(date(2024, 3, 13), 1.0),
         PricePoint(date(2024, 3, 14), 2.0),
         PricePoint(date(2024, 3, 15), 3.0),
     ]
+    assert (series.currency, series.price_scale) == ("EUR", 1.0)
+
+
+def test_yahoo_history_says_when_it_is_in_pence(fake_yfinance: None) -> None:
+    series = YahooProvider().get_history("SWDA.L", date(2024, 3, 13), date(2024, 3, 15))
+    assert (series.currency, series.price_scale) == ("GBP", 0.01)
+
+
+def test_yahoo_fx_range_is_one_history(fake_yfinance: None) -> None:
+    provider = YahooFxProvider(YahooProvider())
+    quotes = provider.get_rates("USD", date(2024, 3, 13), date(2024, 3, 15))
+    assert [(quote.rate_date.day, quote.rate) for quote in quotes] == [(13, 1), (14, 2), (15, 3)]
 
 
 def test_yahoo_fx_uses_eur_pair_tickers(fake_yfinance: None) -> None:

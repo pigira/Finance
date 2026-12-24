@@ -59,9 +59,9 @@ An Envelope whose exit tax is not filled in has an unknown tax (None), never 0. 
 total over several Envelopes keeps the part that is known, flagged as incomplete.
 """
 
-from collections.abc import Hashable, Sequence
+from collections.abc import Collection, Hashable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
 EUR = "EUR"
 
@@ -437,6 +437,38 @@ def compute_total_performance(
     # A Lot is either still open or sold, part by part: together, all that was ever bought.
     cost_eur = open_positions.cost_eur + realized.cost_eur
     return TotalPerformance(pl_eur=pl_eur, pl_pct=safe_ratio(pl_eur, cost_eur))
+
+
+# ---- history --------------------------------------------------------------------
+
+DAILY_MONTHS = 3  # recent enough for one point per day
+
+
+def months_before(day: date, months: int) -> date:
+    """Same day `months` earlier, or the last day of that month when it is shorter."""
+    month_index = day.year * 12 + day.month - 1 - months
+    first = date(month_index // 12, month_index % 12 + 1, 1)
+    next_month = (first + timedelta(days=31)).replace(day=1)
+    return min(first + timedelta(days=day.day - 1), next_month - timedelta(days=1))
+
+
+def days_to_keep(days: Iterable[date], today: date, also: Collection[date] = ()) -> list[date]:
+    """The days worth a point on a curve, among `days`: all of them for the last 3 months;
+    before that the last one of each week and of each year. The first one is kept, and so
+    are those of `also`."""
+    ordered = sorted(set(days))
+    daily_from = months_before(today, DAILY_MONTHS)
+    kept = []
+    for index, day in enumerate(ordered):
+        following = ordered[index + 1] if index + 1 < len(ordered) else None
+        ends_a_span = (
+            following is None
+            or following.year != day.year
+            or following.isocalendar()[:2] != day.isocalendar()[:2]
+        )
+        if index == 0 or day >= daily_from or ends_a_span or day in also:
+            kept.append(day)
+    return kept
 
 
 # ---- estimated costs ------------------------------------------------------------

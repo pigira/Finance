@@ -16,7 +16,7 @@ from app.providers import build_fx_provider, build_price_provider
 from app.routers import fragments, lots, pages, sales
 from app.routers import settings as settings_pages  # `settings` is the configuration below
 from app.security import SameOriginMiddleware
-from app.services import pricing
+from app.services import backfill, pricing
 from app.web import STATIC_DIR, build_templates
 
 logger = logging.getLogger(__name__)
@@ -83,14 +83,15 @@ async def _background_refresh_loop(app: FastAPI) -> None:
         try:
             # The refresh does blocking I/O: run it in a worker thread so the
             # event loop keeps serving pages meanwhile.
-            report = await asyncio.to_thread(
-                pricing.run_refresh,
-                app.state.session_factory,
-                app.state.price_provider,
-                app.state.fx_provider,
-                settings,
-            )
-            logger.info("background refresh: %s", report)
+            for run in (pricing.run_refresh, backfill.run):
+                report = await asyncio.to_thread(
+                    run,
+                    app.state.session_factory,
+                    app.state.price_provider,
+                    app.state.fx_provider,
+                    settings,
+                )
+                logger.info("background refresh: %s", report)
         except Exception:  # the loop must survive any failure
             logger.exception("background refresh failed")
 

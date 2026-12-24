@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
-from app.services import history, pricing
+from app.services import backfill, history, pricing
 from app.services.errors import FormError
 
 
@@ -117,7 +117,10 @@ def _apply_asset_fields(
     """
     asset.name = form.name
     asset.asset_type = form.asset_type
-    asset.ticker = form.ticker or None
+    ticker = form.ticker or None
+    if ticker != asset.ticker:
+        backfill.forget(session, asset)  # past closes of another listing
+    asset.ticker = ticker
     if form.ongoing_charges_pct is not None or not is_new_lot:
         asset.ongoing_charges_pct = form.ongoing_charges_pct
     # Only an ESPP lot shows this field: the other origins leave it alone.
@@ -128,9 +131,9 @@ def _apply_asset_fields(
     asset.manual_price = form.manual_price
     if becomes_manual and asset.price_scale != 1.0:
         # Manual prices are typed in the major unit. Re-express the last quote
-        # (e.g. 8250 pence) in that unit (82.50 pounds) before dropping the scale.
+        # (e.g. 8250 pence) in that unit (82.50 pounds), as today's price.
         last_price = pricing.latest_prices(session).get(asset.id)
         scaled_price = last_price.price * asset.price_scale if last_price else None
-        asset.price_scale = 1.0
+        pricing.set_price_scale(session, asset, 1.0)
         if scaled_price is not None:
             pricing.set_manual_price(session, asset, scaled_price, settings)
