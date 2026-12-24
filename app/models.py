@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -146,6 +147,15 @@ class Transaction(Base):
 
     asset: Mapped[Asset] = relationship(back_populates="transactions")
     envelope: Mapped[Envelope] = relationship(back_populates="transactions")
+
+    # Hybrids: they also work in a query, as in select(...).where(Transaction.is_lot).
+    @hybrid_property
+    def is_lot(self) -> bool:
+        return self.type == "buy"
+
+    @hybrid_property
+    def is_sale(self) -> bool:
+        return self.type == "sell"
 
 
 class PriceHistory(Base):

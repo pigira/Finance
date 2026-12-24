@@ -13,7 +13,7 @@ from app.services.errors import FormError
 def create_sale(session: Session, asset: Asset, envelope: Envelope, form: SaleForm) -> Transaction:
     """Sell from the Position of `asset` in `envelope`."""
     _check_fx_rate(asset, form)
-    history.check_change(session, asset, form=form, envelope=envelope)
+    history.check_add(session, asset, envelope, form)
     sale = Transaction(asset=asset, envelope=envelope, type="sell")
     _apply_fields(sale, form)
     session.add(sale)
@@ -24,7 +24,7 @@ def create_sale(session: Session, asset: Asset, envelope: Envelope, form: SaleFo
 def update_sale(session: Session, sale: Transaction, form: SaleForm) -> Transaction:
     """Edit the date, quantity, price, fees or FX rate of a Sale."""
     _check_fx_rate(sale.asset, form)
-    history.check_change(session, sale.asset, current=sale, form=form, envelope=sale.envelope)
+    history.check_edit(session, sale, sale.envelope, form)
     _apply_fields(sale, form)
     session.commit()
     return sale
@@ -32,7 +32,7 @@ def update_sale(session: Session, sale: Transaction, form: SaleForm) -> Transact
 
 def delete_sale(session: Session, sale: Transaction) -> None:
     """Delete a Sale: the Lots it consumed are open again."""
-    history.check_change(session, sale.asset, current=sale)
+    history.check_delete(session, sale)
     session.delete(sale)
     session.commit()
 

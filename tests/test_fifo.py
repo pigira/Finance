@@ -133,6 +133,26 @@ def test_a_sale_above_the_open_quantity_at_its_date_is_reported() -> None:
     assert allocation.realized["nothing left"].quantity == 0
 
 
+def test_the_open_quantity_changes_with_each_date_of_the_history() -> None:
+    day = date(2024, 2, 1)
+    history = [
+        Movement("sale", day, eur_sale(12)),  # leans on the purchase entered after it
+        Movement("lot 1", date(2024, 1, 10), eur_lot(10)),
+        Movement("lot 2", day, eur_lot(5)),
+    ]
+    assert calc.open_quantities(history) == [(date(2024, 1, 10), 10), (day, 3)]
+    assert calc.open_quantities([]) == []
+
+
+def test_a_sale_above_the_open_quantity_only_takes_what_is_held() -> None:
+    history = [
+        Movement("lot 1", date(2024, 1, 10), eur_lot(10)),
+        Movement("too much", date(2024, 2, 1), eur_sale(15)),
+        Movement("lot 2", date(2024, 3, 1), eur_lot(10)),
+    ]
+    assert [quantity for _day, quantity in calc.open_quantities(history)] == [10, 0, 10]
+
+
 def test_the_discount_gain_follows_the_quantity_sold() -> None:
     espp = Lot(quantity=10, unit_price=85.0, fees=0.0, fx_rate_buy=1.25, market_price=100.0)
     allocation = calc.allocate(

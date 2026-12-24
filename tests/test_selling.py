@@ -13,31 +13,20 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.formatting import NBSP
 from app.models import Envelope, Transaction
-from app.schemas import EnvelopeForm
-from app.services import envelopes, pricing
+from app.services import pricing
 from app.services.portfolio import build_portfolio
 from tests.conftest import (
+    ETF_SALE,
     EUR_ETF_LOT,
+    FULL_ETF_SALE,
     GBX_ETF_LOT,
     MSFT_LOT_A,
     MSFT_LOT_B,
+    MSFT_SALE,
+    OVERSOLD,
     add_lot,
+    sell,
 )
-from tests.test_sales import ETF_SALE, MSFT_SALE, sell
-
-FULL_ETF_SALE = {**ETF_SALE, "quantity": "10"}
-
-
-@pytest.fixture
-def pea(session: Session) -> Envelope:
-    form = EnvelopeForm(name="PEA", envelope_type="pea", order_fee_pct="0,5", order_fee_min_eur="2")
-    return envelopes.create_envelope(session, form)
-
-
-@pytest.fixture
-def etf_lot(session: Session, settings: Settings) -> int:
-    return add_lot(session, settings, EUR_ETF_LOT)
-
 
 # ---- what the portfolio lists ---------------------------------------------------
 
@@ -155,6 +144,17 @@ def test_selling_everything_leaves_no_float_residue(
     assert "Aucune position ouverte" in response.text
 
 
+def test_an_empty_position_has_an_open_quantity_of_zero(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    lot_id = add_lot(session, settings, {**EUR_ETF_LOT, "quantity": "0,3"})
+    for quantity in ("0,1", "0,2"):  # 0.3 - 0.1 - 0.2 is a little less than 0
+        sell(session, lot_id, {**ETF_SALE, "quantity": quantity})
+    lot = session.get(Transaction, lot_id)
+    last = form_state(client.get(new_sale_url(lot)).text)["openQuantities"][-1]
+    assert (last["quantity"], last["label"]) == ("0", "0")
+
+
 def test_create_a_sale(client: TestClient, session: Session, settings: Settings) -> None:
     lot = session.get(Transaction, add_lot(session, settings, GBX_ETF_LOT))
     values = {
@@ -181,23 +181,34 @@ def test_a_refused_sale_shows_the_form_again(
     client: TestClient, session: Session, etf_lot: int
 ) -> None:
     lot = session.get(Transaction, etf_lot)
-    values = {**ETF_SALE, "quantity": "11", "fees_suggested": "1"}
+    values = {**ETF_SALE, "quantity": "11", "fees_typed": ""}
     response = client.post(create_url(lot), data=values)
     assert response.status_code == 422
-    assert "Quantité supérieure à la position ouverte à cette date" in response.text
+    assert OVERSOLD in response.text
     state = form_state(response.text)
     assert (state["quantity"], state["fees"], state["feesTyped"]) == ("11", "1,00", False)
 
     response = client.post(create_url(lot), data={**ETF_SALE, "unit_price": ""})
     assert response.status_code == 422
     assert "Valeur invalide ou manquante" in response.text
-    assert form_state(response.text)["feesTyped"]
 
     # Backdated: enough was held that day, but a later Sale would then lack shares.
     client.post(create_url(lot), data=FULL_ETF_SALE)
     response = client.post(create_url(lot), data={**ETF_SALE, "trade_date": "01/12/2023"})
     assert response.status_code == 422
     assert "la vente du 10/01/2024 (quantité 10) dépasserait" in response.text
+
+
+def test_a_refused_sale_remembers_whether_its_fees_were_typed(
+    client: TestClient, session: Session, etf_lot: int
+) -> None:
+    lot = session.get(Transaction, etf_lot)
+    assert 'name="fees_typed"' in client.get(new_sale_url(lot)).text
+    # Empty fees: cleared by the user, or nothing could be suggested yet.
+    for fees, typed in (("1,00", "1"), ("", "1"), ("1,00", ""), ("", "")):
+        values = {**ETF_SALE, "unit_price": "", "fees": fees, "fees_typed": typed}
+        state = form_state(client.post(create_url(lot), data=values).text)
+        assert (state["fees"], state["feesTyped"]) == (fees, typed == "1")
 
 
 def test_edit_a_sale(client: TestClient, session: Session, settings: Settings) -> None:
@@ -220,7 +231,7 @@ def test_edit_a_sale(client: TestClient, session: Session, settings: Settings) -
 
     response = client.post(f"/sales/{sale.id}", data={**data, "quantity": "11"})
     assert response.status_code == 422
-    assert "Quantité supérieure à la position ouverte à cette date" in response.text
+    assert OVERSOLD in response.text
 
 
 def test_only_a_sale_or_a_position_opens_the_sale_pages(

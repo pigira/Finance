@@ -398,15 +398,29 @@ def test_transactions_export_gives_the_ongoing_charges_of_the_asset(client: Test
     assert row.split(",")[columns.index("ongoing_charges_pct")] == "0.2"
 
 
+def test_the_envelope_form_says_what_its_exit_tax_leaves_out(client: TestClient) -> None:
+    form = unescape(client.get("/settings/envelopes/new").text)
+    assert "positions ouvertes" in form and "plus-values déjà réalisées" in form
+    assert "majorant" not in form  # untrue once gains were realized
+
+
 def test_suggested_fees_stay_suggested_after_a_validation_error(client: TestClient) -> None:
     form = client.get("/lots/new").text
     assert '"envelopeFees": {"1": {"entryPct": 0, "orderMinEur": 0, "orderPct": 0}}' in form
     assert '"feesTyped": false' in form
 
-    invalid = {**EUR_ETF_LOT, "quantity": "0", "fees": "5", "fees_suggested": "1"}
-    assert '"feesTyped": false' in client.post("/lots", data=invalid).text
-    typed = {**EUR_ETF_LOT, "quantity": "0", "fees": "5"}
-    assert '"feesTyped": true' in client.post("/lots", data=typed).text
+    # The form says whether the user typed in the field: the value alone cannot tell.
+    assert 'name="fees_typed"' in form
+    invalid = {**EUR_ETF_LOT, "quantity": "0"}
+    for fees in ("5", ""):  # "": nothing could be suggested yet
+        posted = {**invalid, "fees": fees, "fees_typed": ""}
+        assert '"feesTyped": false' in client.post("/lots", data=posted).text
+
+
+def test_typed_fees_are_not_suggested_again_after_a_validation_error(client: TestClient) -> None:
+    for fees in ("5", ""):  # "": the user cleared the suggestion
+        posted = {**EUR_ETF_LOT, "quantity": "0", "fees": fees, "fees_typed": "1"}
+        assert '"feesTyped": true' in client.post("/lots", data=posted).text
 
 
 def test_ongoing_charges_come_after_the_original_columns_in_the_export(client: TestClient) -> None:

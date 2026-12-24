@@ -24,8 +24,7 @@ def replay(transactions: Iterable[Transaction], fallback_rate: float = 1.0) -> c
     A foreign transaction always has a rate (the forms require it). `fallback_rate`
     stands in for it should one be missing anyway.
     """
-    in_entry_order = sorted(transactions, key=lambda transaction: transaction.id)
-    return calc.allocate([_movement(row, fallback_rate) for row in in_entry_order])
+    return calc.allocate(_movements(transactions, fallback_rate))
 
 
 def open_lots(asset: Asset, fallback_rate: float = 1.0) -> list[tuple[Transaction, calc.Lot]]:
@@ -59,53 +58,68 @@ def open_quantities(
 ) -> list[tuple[date, float]]:
     """The Open quantity of a Position from each date on which it changed, oldest first.
     `without`: a Sale being edited, which must not count as already sold."""
-    by_date: dict[date, float] = {}
-    quantity = 0.0
-    for row in asset.transactions:  # oldest first
-        if row.envelope_id == envelope.id and row is not without:
-            quantity += -row.quantity if row.type == "sell" else row.quantity
-            by_date[row.trade_date] = round(quantity, 8)  # drops float residues
-    return list(by_date.items())
+    rows = [
+        row for row in asset.transactions if row.envelope_id == envelope.id and row is not without
+    ]
+    return calc.open_quantities(_movements(rows))
 
 
-def check_change(
-    session: Session,
-    asset: Asset,
-    *,
-    current: Transaction | None = None,
-    form: LotForm | SaleForm | None = None,
-    envelope: Envelope | None = None,
+# ---- checking a change ------------------------------------------------------------
+#
+# Every change to a Lot or a Sale is first simulated: it is refused (FormError) if a Sale
+# would then exceed the Open quantity at its date. Call these before touching any object,
+# so that a refusal leaves nothing to undo.
+
+# The stored history of an Asset, in order of entry: id -> (Envelope id, movement).
+_Entries = dict[int | None, tuple[int, calc.Movement]]
+_NEW = None  # the key of a transaction that has no id yet
+
+
+def check_add(session: Session, asset: Asset, envelope: Envelope, form: LotForm | SaleForm) -> None:
+    """Before adding a Lot or a Sale of `asset` in `envelope`."""
+    entries = _stored_entries(session, asset)
+    entries[_NEW] = (envelope.id, _movement_of_form(_NEW, form))
+    _refuse_oversold(entries, {envelope.id}, changed=_NEW)
+
+
+def check_edit(
+    session: Session, transaction: Transaction, envelope: Envelope, form: LotForm | SaleForm
 ) -> None:
-    """Refuse a change that would make a Sale exceed the Open quantity at its date.
+    """Before `transaction` becomes what the form says, in `envelope` (another one than
+    its own when a Lot is moved)."""
+    entries = _stored_entries(session, transaction.asset)
+    touched = {transaction.envelope_id, envelope.id}
+    # Same key, so it keeps its place in the order of entry.
+    entries[transaction.id] = (envelope.id, _movement_of_form(transaction.id, form))
+    _refuse_oversold(entries, touched, changed=transaction.id)
 
-    `current` is the Lot or Sale edited or deleted (None: a new one), `form` and
-    `envelope` what it becomes (None: deleted). The change is only simulated: call this
-    before touching any object, so that a refusal leaves nothing to undo.
-    """
+
+def check_delete(session: Session, transaction: Transaction) -> None:
+    """Before deleting a Lot or a Sale."""
+    entries = _stored_entries(session, transaction.asset)
+    del entries[transaction.id]
+    _refuse_oversold(entries, {transaction.envelope_id}, changed=transaction.id)
+
+
+def _stored_entries(session: Session, asset: Asset) -> _Entries:
     rows = session.scalars(
         select(Transaction).where(Transaction.asset_id == asset.id).order_by(Transaction.id)
     )
-    # In order of entry. An edited row keeps its place, a new one comes last.
-    changed_id = current.id if current is not None else None
-    entries = {row.id: (row.envelope_id, _movement(row)) for row in rows}
-    touched = set()
-    if current is not None:
-        touched.add(current.envelope_id)
-    if form is None:
-        entries.pop(changed_id, None)
-    else:
-        touched.add(envelope.id)
-        entries[changed_id] = (envelope.id, _movement_of_form(changed_id, form))
+    return {row.id: (row.envelope_id, _movement(row)) for row in rows}
 
+
+def _refuse_oversold(entries: _Entries, envelope_ids: set[int], changed: int | None) -> None:
+    """Replay these Envelopes. `changed`: the key of what the user is changing, whose own
+    excess is an error of its quantity field."""
     oversold: list[calc.Movement] = []
-    for envelope_id in touched:
+    for envelope_id in envelope_ids:
         history = [movement for owner_id, movement in entries.values() if owner_id == envelope_id]
         oversold += calc.allocate(history).oversold
     if not oversold:
         return
 
     first = min(oversold, key=lambda movement: movement.trade_date)
-    if form is not None and first.key == changed_id:
+    if first.key == changed:
         raise FormError("quantity", "Quantité supérieure à la position ouverte à cette date")
     raise FormError(
         "form",
@@ -115,11 +129,19 @@ def check_change(
     )
 
 
+def _movements(
+    transactions: Iterable[Transaction], fallback_rate: float = 1.0
+) -> list[calc.Movement]:
+    """In order of entry, as calc.py expects them."""
+    in_entry_order = sorted(transactions, key=lambda transaction: transaction.id)
+    return [_movement(row, fallback_rate) for row in in_entry_order]
+
+
 def _movement(transaction: Transaction, fallback_rate: float = 1.0) -> calc.Movement:
     is_foreign = transaction.asset.currency != EUR
     fx_rate = (transaction.fx_rate or fallback_rate) if is_foreign else 1.0
     content: calc.Lot | calc.Sale
-    if transaction.type == "sell":
+    if transaction.is_sale:
         content = calc.Sale(
             quantity=transaction.quantity,
             unit_price=transaction.unit_price,

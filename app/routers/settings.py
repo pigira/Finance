@@ -169,9 +169,8 @@ def _render_settings(
         price_provider_name=get_price_provider(request).name,
         fx_provider_name=get_fx_provider(request).name,
         asset_count=session.scalar(select(func.count()).select_from(Asset)),
-        lot_count=session.scalar(
-            select(func.count()).select_from(Transaction).where(Transaction.type == "buy")
-        ),
+        lot_count=session.scalar(select(func.count(Transaction.id)).where(Transaction.is_lot)),
+        sale_count=session.scalar(select(func.count(Transaction.id)).where(Transaction.is_sale)),
         envelopes=envelopes.all_envelopes(session),
         envelope_types=envelopes.ENVELOPE_TYPE_LABELS,
         effective_opening_date=envelopes.effective_opening_date,

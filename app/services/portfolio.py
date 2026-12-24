@@ -295,7 +295,7 @@ def _build_position(
     warnings: list[str] = []
     stale_after = timedelta(hours=settings.stale_after_hours)
     latest_lot = max(
-        (transaction for transaction in asset.transactions if transaction.type == "buy"),
+        (transaction for transaction in asset.transactions if transaction.is_lot),
         key=lambda lot: (lot.trade_date, lot.id),
     )
 
@@ -395,7 +395,7 @@ def _current_fx_rate(
 
 
 def _all_sales(session: Session, rates: dict[str, FxRate]) -> list[SaleView]:
-    sold = select(Asset).where(Asset.transactions.any(Transaction.type == "sell"))
+    sold = select(Asset).where(Asset.transactions.any(Transaction.is_sale))
     sales = []
     for asset in session.scalars(sold):
         fx_row = rates.get(asset.currency)

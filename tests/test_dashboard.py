@@ -10,13 +10,21 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.formatting import NBSP, NNBSP
+from app.models import Envelope
 from app.schemas import EnvelopeForm
 from app.services import envelopes, lots, pricing
 from app.services.portfolio import build_portfolio
-from tests.conftest import EUR_ETF_LOT, MSFT_LOT_A, MSFT_LOT_B, add_lot
-from tests.test_sales import ETF_SALE, MSFT_SALE, sell
+from tests.conftest import (
+    ETF_SALE,
+    EUR_ETF_LOT,
+    FULL_ETF_SALE,
+    MSFT_LOT_A,
+    MSFT_LOT_B,
+    MSFT_SALE,
+    add_lot,
+    sell,
+)
 
-FULL_ETF_SALE = {**ETF_SALE, "quantity": "10"}
 NEW_CARDS = ("Plus-value réalisée", "Performance totale")
 
 
@@ -33,6 +41,7 @@ def msft_lot(app: FastAPI, session: Session, settings: Settings) -> int:
 
 @pytest.fixture
 def etf_lot(msft_lot: int) -> int:
+    """Here, the ETF of the priced portfolio above."""
     return msft_lot + 2
 
 
@@ -75,9 +84,8 @@ def test_the_origin_filter_leaves_total_performance_alone(
 
 
 def test_realized_pl_is_subtotalled_by_envelope(
-    partly_sold: None, session: Session, settings: Settings
+    partly_sold: None, session: Session, settings: Settings, pea: Envelope
 ) -> None:
-    pea = envelopes.create_envelope(session, EnvelopeForm(name="PEA", envelope_type="pea"))
     closed = add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
     sell(session, closed, FULL_ETF_SALE)
     session.expire_all()
@@ -124,7 +132,9 @@ def test_the_new_cards_appear_with_the_first_sale(
     assert "(hors dividendes)" in realized
     assert "Calculée en FIFO, ce n'est pas la plus-value imposable" in realized
     assert f"+1{NNBSP}046,82{NBSP}€" in realized and f"+21,89{NBSP}%" in realized
-    fx_part = realized.split("when-fx-on")[1]
+    # Always shown, whatever the "Effet de change" toggle.
+    assert "when-fx-on" not in realized
+    fx_part = realized.split("dont effet de change")[1]
     assert f"−9,79{NBSP}€" in fx_part and f"−0,17{NBSP}%" in fx_part
 
     total = cards["Performance totale"]
@@ -157,9 +167,8 @@ def test_the_cards_with_only_closed_positions(
 
 
 def test_the_sales_by_envelope_close_with_a_subtotal(
-    client: TestClient, session: Session, settings: Settings, partly_sold: None
+    client: TestClient, session: Session, settings: Settings, partly_sold: None, pea: Envelope
 ) -> None:
-    pea = envelopes.create_envelope(session, EnvelopeForm(name="PEA", envelope_type="pea"))
     closed = add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
     sell(session, closed, FULL_ETF_SALE)
 

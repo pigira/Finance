@@ -17,12 +17,15 @@ from app.services import history, sales
 from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
+    fee_schedule,
     fx_field_context,
     get_settings,
     page_context,
     read_form,
     render,
     render_dashboard,
+    trade_form_state,
+    trade_values,
 )
 
 router = APIRouter()
@@ -49,15 +52,9 @@ def edit_sale_page(
     request: Request, sale_id: int, session: Session = Depends(get_session)
 ) -> HTMLResponse:
     sale = _get_sale_or_404(session, sale_id)
-    values = {
-        "trade_date": format_date(sale.trade_date),
-        "quantity": format_input_number(sale.quantity),
-        "unit_price": format_input_number(sale.unit_price),
-        "fees": format_input_number(sale.fees),
-        "fx_rate": format_input_number(sale.fx_rate),
-        "fx_source": sale.fx_source or "",
-    }
-    return _render_form(request, session, sale.asset, sale.envelope, values=values, sale=sale)
+    return _render_form(
+        request, session, sale.asset, sale.envelope, values=trade_values(sale), sale=sale
+    )
 
 
 # ---- actions -----------------------------------------------------------------
@@ -134,7 +131,7 @@ def _messages(error: ValidationError | FormError) -> dict[str, str]:
 
 def _get_sale_or_404(session: Session, sale_id: int) -> Transaction:
     sale = session.get(Transaction, sale_id)
-    if sale is None or sale.type != "sell":
+    if sale is None or not sale.is_sale:
         raise HTTPException(status_code=404, detail="Vente introuvable")
     return sale
 
@@ -162,22 +159,9 @@ def _render_form(
 ) -> HTMLResponse:
     # Initial state of the Alpine component that drives the form (see app.js).
     form_state: dict[str, Any] = {
+        **trade_form_state(values, is_new=sale is None),
         "priceCurrency": asset.currency,
-        "tradeDate": values.get("trade_date", ""),
-        "quantity": values.get("quantity", ""),
-        "unitPrice": values.get("unit_price", ""),
-        "fees": values.get("fees", ""),
-        "fxRate": values.get("fx_rate", ""),
-        "fxSource": values.get("fx_source", ""),
-        # The entry fee of the Envelope is for purchases only.
-        "feeSchedule": {
-            "orderPct": envelope.order_fee_pct or 0,
-            "orderMinEur": envelope.order_fee_min_eur or 0,
-            "entryPct": 0,
-        },
-        # Same rule as on the purchase form (see lots.py).
-        "feesTyped": sale is not None
-        or (values.get("fees", "") != "" and values.get("fees_suggested") != "1"),
+        "feeSchedule": fee_schedule(envelope, sale=True),
         # The reminder "Position ouverte" follows the date typed in the form.
         "openQuantities": [
             {

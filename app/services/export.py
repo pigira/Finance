@@ -67,7 +67,7 @@ def transactions_csv(session: Session) -> str:
                 transaction.created_at.isoformat(timespec="seconds"),
                 _number(asset.ongoing_charges_pct),
                 # How a Lot was acquired: a Sale has none (the column holds its default).
-                "" if transaction.type == "sell" else transaction.origin,
+                "" if transaction.is_sale else transaction.origin,
                 _number(transaction.market_price),
                 _number(asset.espp_discount_pct),
             ]

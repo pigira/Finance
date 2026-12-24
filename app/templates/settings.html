@@ -70,7 +70,7 @@
     </header>
     <dl class="settings-list">
       <div><dt>Base de données</dt><dd><code>{{ settings.database_url }}</code></dd></div>
-      <div><dt>Contenu</dt><dd>{{ lot_count }} achat{{ "s" if lot_count != 1 }}, {{ asset_count }} actif{{ "s" if asset_count != 1 }}</dd></div>
+      <div><dt>Contenu</dt><dd>{{ lot_count }} achat{{ "s" if lot_count != 1 }}, {{ sale_count }} vente{{ "s" if sale_count != 1 }}, {{ asset_count }} actif{{ "s" if asset_count != 1 }}</dd></div>
     </dl>
     <p class="settings-actions">
       <a class="btn btn-primary" href="/export/transactions.csv" download>{{ icon("download") }}Exporter CSV</a>

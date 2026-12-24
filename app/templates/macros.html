@@ -99,7 +99,7 @@
   <input id="fees" name="fees" type="text" inputmode="decimal" autocomplete="off"
          placeholder="0" x-model="fees" @input="feesTyped = true; feesSuggested = false"
          {{ describedby(errors, "fees") }}>
-  <input type="hidden" name="fees_suggested" :value="feesSuggested ? '1' : ''">
+  <input type="hidden" name="fees_typed" :value="feesTyped ? '1' : ''">
   {{ field_error(errors, "fees") }}
 </div>
 {%- endmacro %}

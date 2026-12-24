@@ -21,7 +21,7 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.
-- **Foreign currencies**: the P/L of a USD or GBP holding or sale can be split into
+- **Foreign currencies**: the P/L of a USD or GBP Position or sale can be split into
   local performance and FX effect.
 - **Prices** come from Yahoo Finance, **FX rates** from the ECB (Frankfurter API).
   Both are cached in SQLite, so the page always renders, even offline.
@@ -275,8 +275,9 @@ This report describes the first version, before Envelopes, origins and sales.
 ## Known limitations
 
 - No dividends: neither the unrealized nor the realized P/L includes income.
-- The purchases of a position sold in full are not shown. To correct one, delete
-  the sale, edit the purchase, then enter the sale again.
+- A purchase sold in full is not shown, even when its position is still open. To
+  correct one, delete the sales that consumed it, edit the purchase, then enter the
+  sales again.
 - "Rechercher la cotation" finds listings on other exchanges by name. They are
   flagged "même nom, ISIN à vérifier": Yahoo can return a different line of the
   same company (an ADR, for instance), so check the ticker before saving.

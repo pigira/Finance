@@ -362,9 +362,12 @@
           ["quantity", "unitPrice", "fxRate", "priceCurrency", "feeSchedule"].forEach((name) => {
             this.$watch(name, () => this.suggestFees());
           });
+          // A form shown again after an error: restores what goes with a suggestion.
+          this.suggestFees();
         },
 
-        // Fees suggested from the envelope's schedule, until the user types some:
+        // Fees suggested from the envelope's schedule, until the user types some or clears
+        // the field (the hidden field fees_typed tells the server which it was):
         // max(order fee % x amount, minimum) + entry fee % x amount, in the asset currency
         // (the order fee is the same formula as calc.estimate_costs). The minimum is in
         // EUR: converted with the rate of the form (units per 1 EUR), skipped without one.

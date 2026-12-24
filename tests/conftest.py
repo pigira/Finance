@@ -22,14 +22,17 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.schemas import LotForm  # noqa: E402
-from app.services import lots, pricing  # noqa: E402
+from app.models import Envelope, Transaction  # noqa: E402
+from app.schemas import EnvelopeForm, LotForm, SaleForm  # noqa: E402
+from app.services import envelopes, lots, pricing, sales  # noqa: E402
 
 # The app only answers to its own host names (see app/security.py).
 BASE_URL = "http://127.0.0.1:8000"
 
 # Every new database starts with "Compte par défaut", whose id is therefore 1.
 DEFAULT_ENVELOPE_ID = "1"
+
+TODAY = date(2026, 11, 16)  # for the forms: nothing can be dated later
 
 MSFT = {
     "isin": "US5949181045",
@@ -100,6 +103,19 @@ MANUAL_FUND_LOT = {
     "unit_price": "10,00",
 }
 
+# Sales of the Lots above. Their Realized P/L is worked out by hand in test_fifo.py.
+ETF_SALE = {"trade_date": "10/01/2024", "quantity": "4", "unit_price": "95,00", "fees": "1,00"}
+FULL_ETF_SALE = {**ETF_SALE, "quantity": "10"}
+MSFT_SALE = {
+    "trade_date": "01/09/2025",
+    "quantity": "12",
+    "unit_price": "500,00",
+    "fees": "6,00",
+    "fx_rate": "1,1000",
+    "fx_source": "ecb",
+}
+OVERSOLD = "Quantité supérieure à la position ouverte à cette date"
+
 
 @pytest.fixture(autouse=True)
 def _clean_failure_registry() -> Iterator[None]:
@@ -139,10 +155,36 @@ def session(app: FastAPI) -> Iterator[Session]:
         yield db_session
 
 
+def lot_form(values: dict[str, str]) -> LotForm:
+    return LotForm.model_validate(values, context={"today": TODAY})
+
+
+def sale_form(values: dict[str, str]) -> SaleForm:
+    return SaleForm.model_validate(values, context={"today": TODAY})
+
+
 def add_lot(session: Session, settings: Settings, form_values: dict[str, str]) -> int:
     """Create a lot straight through the service layer; returns its id."""
-    form = LotForm.model_validate(form_values, context={"today": date(2026, 11, 16)})
-    return lots.create_lot(session, form, settings).id
+    return lots.create_lot(session, lot_form(form_values), settings).id
+
+
+def sell(session: Session, lot_id: int, values: dict[str, str]) -> Transaction:
+    """Sell from the Position the lot belongs to."""
+    lot = session.get(Transaction, lot_id)
+    return sales.create_sale(session, lot.asset, lot.envelope, sale_form(values))
+
+
+@pytest.fixture
+def pea(session: Session) -> Envelope:
+    """A second Envelope, with order fees."""
+    form = EnvelopeForm(name="PEA", envelope_type="pea", order_fee_pct="0,5", order_fee_min_eur="2")
+    return envelopes.create_envelope(session, form)
+
+
+@pytest.fixture
+def etf_lot(session: Session, settings: Settings) -> int:
+    """10 shares of the EUR ETF, bought on 12/09/2023 in "Compte par défaut"."""
+    return add_lot(session, settings, EUR_ETF_LOT)
 
 
 @pytest.fixture

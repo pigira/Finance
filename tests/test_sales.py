@@ -11,39 +11,21 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.models import Asset, Envelope, Transaction
-from app.schemas import EnvelopeForm, LotForm, SaleForm
 from app.services import envelopes, history, lots, pricing, sales
 from app.services.errors import FormError
 from app.services.portfolio import build_portfolio
-from tests.conftest import EUR_ETF_LOT, MSFT_LOT_A, MSFT_LOT_B, add_lot
-
-TODAY = date(2026, 11, 16)
-OVERSOLD = "Quantité supérieure à la position ouverte à cette date"
-
-# EUR_ETF_LOT: 10 shares bought on 12/09/2023.
-ETF_SALE = {"trade_date": "10/01/2024", "quantity": "4", "unit_price": "95,00", "fees": "1,00"}
-MSFT_SALE = {
-    "trade_date": "01/09/2025",
-    "quantity": "12",
-    "unit_price": "500,00",
-    "fees": "6,00",
-    "fx_rate": "1,1000",
-    "fx_source": "ecb",
-}
-
-
-def sale_form(values: dict[str, str]) -> SaleForm:
-    return SaleForm.model_validate(values, context={"today": TODAY})
-
-
-def lot_form(values: dict[str, str]) -> LotForm:
-    return LotForm.model_validate(values, context={"today": TODAY})
-
-
-def sell(session: Session, lot_id: int, values: dict[str, str]) -> Transaction:
-    """Sell from the Position the lot belongs to."""
-    lot = session.get(Transaction, lot_id)
-    return sales.create_sale(session, lot.asset, lot.envelope, sale_form(values))
+from tests.conftest import (
+    ETF_SALE,
+    EUR_ETF_LOT,
+    MSFT_LOT_A,
+    MSFT_LOT_B,
+    MSFT_SALE,
+    OVERSOLD,
+    add_lot,
+    lot_form,
+    sale_form,
+    sell,
+)
 
 
 def database_rows(session: Session) -> list[tuple]:
@@ -71,16 +53,6 @@ def broken_sale(day: str, quantity: str) -> str:
         f"Modification refusée : la vente du {day} (quantité {quantity}) dépasserait "
         "la position ouverte à cette date"
     )
-
-
-@pytest.fixture
-def pea(session: Session) -> Envelope:
-    return envelopes.create_envelope(session, EnvelopeForm(name="PEA", envelope_type="pea"))
-
-
-@pytest.fixture
-def etf_lot(session: Session, settings: Settings) -> int:
-    return add_lot(session, settings, EUR_ETF_LOT)
 
 
 # ---- creating a Sale ------------------------------------------------------------
@@ -403,6 +375,6 @@ def test_pages_count_purchases_and_show_what_is_left_of_a_lot(
     lot_a = add_lot(session, settings, MSFT_LOT_A)
     add_lot(session, settings, MSFT_LOT_B)
     sell(session, lot_a, {**MSFT_SALE, "quantity": "7"})
-    assert "2 achats, 1 actif" in client.get("/settings").text
+    assert "2 achats, 1 vente, 1 actif" in client.get("/settings").text
     lots_table = client.get("/").text.split('class="lots"')[1]
     assert '<td data-label="Quantité">3</td>' in lots_table

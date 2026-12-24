@@ -67,7 +67,8 @@ EUR = "EUR"
 
 # Quantities closer than this are the same: 0.1 + 0.2 bought is 0.3 sold, although the
 # floats differ. It is also the precision of a quantity in the forms (8 decimals).
-QUANTITY_TOLERANCE = 1e-8
+QUANTITY_DECIMALS = 8
+QUANTITY_TOLERANCE = 10**-QUANTITY_DECIMALS
 
 
 @dataclass(frozen=True)
@@ -329,7 +330,7 @@ def allocate(history: Sequence[Movement]) -> Allocation:
     open_lots: dict[Hashable, Lot] = {}
     realized: dict[Hashable, SaleResult] = {}
     oversold: list[Movement] = []
-    for movement in sorted(history, key=lambda m: (m.trade_date, isinstance(m.content, Sale))):
+    for movement in _in_fifo_order(history):
         if isinstance(movement.content, Lot):
             open_lots[movement.key] = movement.content
             continue
@@ -339,6 +340,26 @@ def allocate(history: Sequence[Movement]) -> Allocation:
             oversold.append(movement)
         realized[movement.key] = _compute_sale(sale, sold, missing)
     return Allocation(open_lots, realized, oversold)
+
+
+def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
+    """The Open quantity of a Position at the end of each day on which it changed, oldest
+    first. Same `history` and same rules as `allocate`: it is what the Lots have left."""
+    open_lots: dict[Hashable, Lot] = {}
+    by_date: dict[date, float] = {}
+    for movement in _in_fifo_order(history):
+        if isinstance(movement.content, Lot):
+            open_lots[movement.key] = movement.content
+        else:
+            _consume(open_lots, movement.content.quantity)
+        held = sum((lot.quantity for lot in open_lots.values()), 0.0)
+        by_date[movement.trade_date] = round(held, QUANTITY_DECIMALS)  # drops float residues
+    return list(by_date.items())
+
+
+def _in_fifo_order(history: Sequence[Movement]) -> list[Movement]:
+    """By date, Lots before Sales on the same day, then in the order given."""
+    return sorted(history, key=lambda m: (m.trade_date, isinstance(m.content, Sale)))
 
 
 def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[list[Lot], float]:

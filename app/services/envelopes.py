@@ -58,7 +58,7 @@ def last_used_envelope(session: Session) -> Envelope | None:
     """The envelope of the latest purchase typed in; the oldest envelope before any."""
     latest = session.scalar(
         select(Transaction)
-        .where(Transaction.type == "buy")
+        .where(Transaction.is_lot)
         .order_by(Transaction.created_at.desc(), Transaction.id.desc())
         .limit(1)
     )
@@ -81,7 +81,7 @@ def effective_opening_date(envelope: Envelope) -> date | None:
     """The opening date typed in; without one, the date of its oldest purchase."""
     if envelope.opening_date is not None:
         return envelope.opening_date
-    purchases = (row for row in envelope.transactions if row.type == "buy")
+    purchases = (row for row in envelope.transactions if row.is_lot)
     return min((lot.trade_date for lot in purchases), default=None)
 
 
@@ -126,7 +126,7 @@ def update_envelope(session: Session, envelope: Envelope, form: EnvelopeForm) ->
     _check_name_is_free(session, form.name, own_id=envelope.id)
     oldest = session.scalar(
         select(func.min(Transaction.trade_date)).where(
-            Transaction.envelope_id == envelope.id, Transaction.type == "buy"
+            Transaction.envelope_id == envelope.id, Transaction.is_lot
         )
     )
     if form.opening_date is not None and oldest is not None and oldest < form.opening_date:

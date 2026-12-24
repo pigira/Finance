@@ -5,8 +5,8 @@
 
 {# Edit and delete a Lot or a Sale. #}
 {% macro row_actions(transaction, asset) -%}
-{% set url = ("/sales/%d" if transaction.type == "sell" else "/lots/%d") | format(transaction.id) %}
-{% set this_one, the_one = ("cette vente", "la vente") if transaction.type == "sell" else ("cet achat", "l'achat") %}
+{% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) %}
+{% set this_one, the_one = ("cette vente", "la vente") if transaction.is_sale else ("cet achat", "l'achat") %}
 <a class="icon-btn" href="{{ url }}/edit" title="Modifier {{ this_one }}"
    aria-label="Modifier {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
 <button type="button" class="icon-btn icon-btn-danger" title="Supprimer {{ this_one }}"
@@ -290,9 +290,10 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
 {%- endmacro %}
 
 {# "dont effet de change": the FX part of the Realized P/L of several Sales, whose
-   currencies may differ (no local performance to show). With the "Effet de change" toggle. #}
-{% macro realized_fx_note(realized) -%}
-<span class="cell-note when-fx-on" title="Part de la plus-value réalisée due à la variation des taux de change entre l'achat et la vente">dont effet de change {{ pl(realized.fx_effect_eur, realized.fx_effect_pct) }}</span>
+   currencies may differ (no local performance to show). `always`: whatever the "Effet de
+   change" toggle, as on the KPI card. #}
+{% macro realized_fx_note(realized, always=false) -%}
+<span class="cell-note{% if not always %} when-fx-on{% endif %}" title="Part de la plus-value réalisée due à la variation des taux de change entre l'achat et la vente">dont effet de change {{ pl(realized.fx_effect_eur, realized.fx_effect_pct) }}</span>
 {%- endmacro %}
 
 {# "Par compte": the header row of an Envelope. #}
@@ -418,7 +419,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
       <span class="when-pct">soit {{ realized.pl_eur | money(signed=true) }}</span>
       · {% set tip = "Calculée en FIFO, ce n'est pas la plus-value imposable" -%}
       <span class="has-tip" tabindex="0" data-tip="{{ tip }}">méthode FIFO<span class="sr-only"> : {{ tip }}</span></span>
-      {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
+      {% if view.has_foreign_sale %}{{ realized_fx_note(realized, always=true) }}{% endif %}
     </p>
   </article>
   <article class="card kpi">
