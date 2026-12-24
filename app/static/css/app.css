@@ -638,6 +638,16 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .history-plot { position: relative; height: 300px; }
 .history-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-top: 12px; font-size: 0.8125rem; }
 .history-legend[hidden] { display: none; }
+/* "Détailler": one row per curve, with its number on the chart and its last figure. */
+.detail-button { float: right; margin: 8px 0 0 16px; }
+.detail-button[aria-pressed="true"] { border-color: var(--link); color: var(--link); }
+.history-parts { gap: 8px 24px; }
+.history-parts li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.history-parts + .card-note { margin-top: 8px; }
+.part-number { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border: 2px solid; border-radius: 50%; font-size: 0.6875rem; font-weight: 600; line-height: 1; }
+.part-name { min-width: 0; overflow-wrap: anywhere; }
+.part-figure { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.line-key.total-key { flex: none; width: 20px; margin: 0; background: var(--text); }
 .line-key { display: inline-block; width: 16px; height: 3px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
 .history-status { margin-bottom: 8px; color: var(--text-2); font-size: 0.8125rem; }
 .history-status .icon { width: 14px; height: 14px; vertical-align: -2px; }
@@ -651,6 +661,10 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .history-figures th:first-child { padding-left: 0; text-align: left; }
 .history-figures thead th { color: var(--muted); font-weight: 600; }
 .history-figures tbody th { font-weight: 500; }
+/* Up to eight columns: it scrolls sideways, its dates stay. */
+.parts-table { position: relative; overflow-x: auto; }
+.parts-table thead th { min-width: 104px; vertical-align: bottom; white-space: normal; }
+.parts-table th:first-child { position: sticky; left: 0; background: var(--surface); background-clip: padding-box; }
 
 /* Allocation */
 .allocation-body { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 40px; }
@@ -964,6 +978,9 @@ th[aria-sort="descending"] .sort::after { content: "↓"; opacity: 1; }
   .history .card-header { gap: 10px 16px; }
   .periods button { flex: 1 0 auto; min-width: 0; padding: 3px 8px; }
   .history-figures { font-size: 0.75rem; }
+  .detail-button { margin-bottom: 8px; }
+  .history-parts { flex-direction: column; align-items: stretch; clear: both; }
+  .part-figure { margin-left: auto; }
   .history-figures th, .history-figures td { padding-left: 6px; }
 
   /* Legend rows on two lines: the full name, then share and value under it. */

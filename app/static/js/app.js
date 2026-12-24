@@ -49,7 +49,8 @@
 
   // Same output as the server-side `money` filter: "1 234,56 €", "500,00 $", "12,00 CHF", "−5,00 €".
   function formatMoney(value, currency) {
-    const amount = twoDecimals.format(value).replace("-", "\u2212");
+    const rounded = Math.round(value * 100) / 100 || 0; // no "−0,00 €"
+    const amount = twoDecimals.format(rounded).replace("-", "\u2212");
     return amount + "\u00a0" + (CURRENCY_SYMBOLS[currency] || currency);
   }
 
@@ -338,6 +339,10 @@
         savePreference("chart-view", code);
       },
 
+      // The selection (its address) whose chart "Détailler" splits. In memory only, and
+      // forgotten as soon as something else is selected: see `valueChart`.
+      detailedSelection: null,
+
       toggleTheme() {
         this.theme = this.theme === "dark" ? "light" : "dark";
         root.dataset.theme = this.theme;
@@ -361,6 +366,7 @@
       let data = null;
       let onThemeChanged = null;
       const TABLE_ROWS = 12;
+      const isOthers = (part) => part.color === 0; // OTHER_SLICE_COLOR in portfolio.py
 
       // A vertical line under the pointer: one reads a date, not a line.
       const crosshair = {
@@ -380,14 +386,95 @@
         },
       };
 
+      // The number of each part, written on its curve as in the legend: lines cross, and some
+      // of their colours look alike to a colour-blind reader. It goes where there is room,
+      // in the thickest place of an area, or far from the other lines. `places` gives lists of
+      // possible { x, y, room, part } in pixels, one per line or area: a part whose Net
+      // contributions become negative has an area on each side of zero.
+      const partNumbers = ({ places, smallestRoom }, numbers, colors, ink, surface) => ({
+        id: "partNumbers",
+        afterDatasetsDraw(target) {
+          const { ctx, chartArea } = target;
+          const RADIUS = 9;
+          const zones = chartArea.width > 560 ? 3 : 2;
+          const width = chartArea.width / zones;
+          const drawn = [];
+          const isFree = (place) =>
+            drawn.every((other) => Math.hypot(place.x - other.x, place.y - other.y) > 2 * RADIUS + 3);
+          // Not at the very start or end of an area: the room is that of the whole number.
+          const everywhere = places(target);
+          const candidates = everywhere.map((list) =>
+            list
+              .filter((place) => place.x > chartArea.left + RADIUS && place.x < chartArea.right - RADIUS)
+              .map((place) => {
+                const around = list.filter((other) => Math.abs(other.x - place.x) <= RADIUS + 3);
+                return { ...place, room: Math.min(...around.map((other) => other.room)) };
+              })
+          );
+          const center = (chartArea.left + chartArea.right) / 2;
+          const best = (list, score) =>
+            list.reduce((a, b) => (a === null || score(b) > score(a) ? b : a), null);
+
+          for (let zone = 0; zone < zones; zone++) {
+            const middle = chartArea.left + width * (zone + 0.5);
+            candidates.forEach(function (list, own) {
+              const inside = list.filter(
+                (place) => Math.abs(place.x - middle) <= width / 2 && place.room >= smallestRoom && isFree(place)
+              );
+              const place = best(inside, (p) => Math.min(p.room, 40) - (20 * Math.abs(p.x - middle)) / width);
+              if (place) drawn.push({ ...place, own });
+            });
+          }
+          // At least once each, even on a thin area; not on a second one too thin to be seen.
+          candidates.forEach(function (list, own) {
+            if (drawn.some((place) => place.own === own)) return;
+            const highest = Math.max(0, ...everywhere[own].map((place) => place.room));
+            if (highest < RADIUS && drawn.some((place) => place.part === everywhere[own][0].part)) return;
+            let visible = list.filter((place) => place.room > 0);
+            if (visible.length === 0) {
+              // Bought a few days ago: too narrow for its number, which then overlaps the edge.
+              const [left, right] = [chartArea.left + RADIUS, chartArea.right - RADIUS];
+              visible = everywhere[own]
+                .filter((place) => place.room > 0)
+                .map((place) => ({ ...place, x: Math.min(Math.max(place.x, left), right) }));
+            }
+            const free = visible.filter(isFree);
+            const score = (p) => Math.min(p.room, 2 * RADIUS) - (4 * Math.abs(p.x - center)) / chartArea.width;
+            const place = best(free.length ? free : visible, score);
+            if (place) drawn.push({ ...place, own });
+          });
+
+          ctx.save();
+          ctx.font = "600 11px " + getComputedStyle(root).getPropertyValue("--font");
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          drawn.forEach(function ({ x, y, part }) {
+            ctx.beginPath();
+            ctx.arc(x, y, RADIUS, 0, 2 * Math.PI);
+            ctx.fillStyle = surface;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = colors[part];
+            ctx.stroke();
+            ctx.fillStyle = ink;
+            ctx.fillText(numbers[part], x, y + 0.5);
+          });
+          ctx.restore();
+        },
+      });
+
       return {
         canDraw: typeof Chart !== "undefined", // false: CDN unreachable, the table remains
         summary: "",
         isEstimated: false,
         hasNoPerformance: false,
         rows: [], // the text equivalent: some points of the Period
+        detailNote: "", // how to read the parts together
+        partFigures: [], // of each part at the end of the Period, for the legend
 
         init() {
+          const ui = this.$store.ui;
+          if (ui.detailedSelection !== this.$root.dataset.selection) ui.detailedSelection = null;
           if (!this.$refs.data) return; // the history is still loading
           data = JSON.parse(this.$refs.data.textContent);
           data.points = data.points.map(([day, value, contributions]) => ({
@@ -397,6 +484,7 @@
           document.addEventListener("pecule:theme-changed", onThemeChanged);
           this.$watch("$store.ui.period", () => this.show());
           this.$watch("$store.ui.chartView", () => this.show());
+          this.$watch("$store.ui.detailedSelection", () => this.show());
           this.show();
         },
 
@@ -418,14 +506,45 @@
           });
           // The Period starts the day before the first purchase, from zero: that evening, the
           // purchase and its fees already count. "Valeur" starts with what was bought.
-          if (inside[0].time > start && this.view !== "value") {
+          const startsBefore = inside[0].time > start && (this.view !== "value" || this.isDetailed);
+          if (startsBefore) {
             points.unshift({ time: start, value: 0, contributions: 0, periodGain: 0, performance: 0 });
           }
+          if (this.isDetailed) this.splitPoints(points, period, startsBefore);
           return points;
+        },
+
+        // Gives each point its `parts`: the same figures, one level down.
+        splitPoints(points, period, startsBefore) {
+          const offset = data.points.length - points.length;
+          points.forEach(function (point, index) {
+            point.parts = data.parts.map(function (part) {
+              if (startsBefore && index === 0) {
+                const opensPeriod = Date.parse(part.first) === data.points[0].time;
+                return { value: 0, contributions: 0, performance: opensPeriod ? 0 : null };
+              }
+              const [value, contributions] = part.points[index + offset];
+              const performance = part.performances[period][index - (startsBefore ? 1 : 0)];
+              return { value, contributions, performance };
+            });
+          });
         },
 
         get view() {
           return this.$store.ui.chartView;
+        },
+
+        get isDetailed() {
+          return this.$store.ui.detailedSelection === this.$root.dataset.selection && data.parts.length > 0;
+        },
+
+        toggleDetail() {
+          this.$store.ui.detailedSelection = this.isDetailed ? null : this.$root.dataset.selection;
+        },
+
+        // As in the legend: "Autres" has no rank.
+        numberOf(part) {
+          return isOthers(data.parts[part]) ? "A" : String(part + 1);
         },
 
         show() {
@@ -455,6 +574,25 @@
               formatMoney(last.contributions, "EUR") + ". Le détail figure sous le graphique.";
           }
 
+          // A figure of the view shown, of a point or of one of its parts.
+          const figure = (item) =>
+            view === "performance" ? ratio(item.performance) : formatMoney(item[view], "EUR");
+          this.partFigures = this.isDetailed ? last.parts.map(figure) : [];
+          if (this.isDetailed) {
+            const isBelowZero = points.some((point) => point.parts.some((part) => part[view] < 0));
+            this.detailNote =
+              view === "performance"
+                ? "Chaque courbe a son propre capital moyen : les pourcentages ne s'additionnent pas."
+                : isBelowZero
+                  ? "Sous zéro : des ventes ont rapporté plus que les achats n'ont coûté. Le total est " +
+                    "ce qui est au-dessus de zéro, moins ce qui est en dessous."
+                  : "Les surfaces s'additionnent : leur somme est le total.";
+            const named = data.parts.map((part, index) => part.label + " " + this.partFigures[index]);
+            this.summary =
+              span + ", à la fin de la période : " + named.join(" ; ") + " ; total " + figure(last) +
+              ". Le détail figure sous le graphique.";
+          }
+
           // Evenly spread in time: the points themselves are closer together lately.
           const chosen = new Set();
           for (let n = 0; n < TABLE_ROWS; n++) {
@@ -470,6 +608,8 @@
             gain: formatSignedMoney(point.value - point.contributions),
             periodGain: formatSignedMoney(point.periodGain),
             performance: ratio(point.performance),
+            parts: this.isDetailed ? point.parts.map(figure) : [],
+            total: figure(point),
           }));
           this.draw();
         },
@@ -482,11 +622,19 @@
           const color = (name) => styles.getPropertyValue(name).trim();
           const [start, end] = [points[0].time, points[points.length - 1].time];
           const alone = points.length === 1; // bought today: a line would be invisible
-          const plotted = points.flatMap((point) => ({
+          const isDetailed = this.isDetailed;
+          const plotted = isDetailed ? [] : points.flatMap((point) => ({
             value: [point.value, point.contributions],
             performance: [(point.performance || 0) * 100],
             contributions: [point.contributions],
           })[view]);
+          if (isDetailed && showsPerformance) {
+            points.forEach((point) =>
+              [point, ...point.parts].forEach((item) => plotted.push((item.performance || 0) * 100))
+            );
+          } else if (isDetailed) {
+            points.forEach((point) => plotted.push(0, point[view]));
+          }
           const isNarrowRange = Math.max(...plotted) - Math.min(...plotted) < (showsPerformance ? 4 : 10);
           const axisFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: isNarrowRange ? 2 : 0 });
           let ticks = null;
@@ -504,8 +652,15 @@
             pointHoverBorderWidth: 2,
           });
           const wash = color("--series-1") + "1a"; // 10 % opaque: the gain
+          const plugins = [crosshair];
           let lines;
-          if (showsPerformance) {
+          if (isDetailed) {
+            const split = showsPerformance ? this.partLines(points, line) : this.partAreas(points, line);
+            lines = split.datasets;
+            const colors = data.parts.map((part) => color("--series-" + part.color));
+            const numbers = data.parts.map((_part, index) => this.numberOf(index));
+            plugins.unshift(partNumbers(split, numbers, colors, color("--text"), color("--surface")));
+          } else if (showsPerformance) {
             const performance = line("Performance", "performance", "--series-1");
             performance.fill = { target: { value: 0 }, above: wash, below: wash };
             lines = [performance];
@@ -521,7 +676,7 @@
           chart = new Chart(this.$refs.canvas, {
             type: "line",
             data: { datasets: lines },
-            plugins: [crosshair],
+            plugins,
             options: {
               responsive: true,
               maintainAspectRatio: false,
@@ -547,10 +702,11 @@
                 },
                 y: {
                   grace: "8%",
+                  beginAtZero: isDetailed, // stacked areas are read from zero
                   // Zero stands out: a performance starts there, and contributions can be negative.
                   grid: {
                     color: (grid) =>
-                      color(view !== "value" && grid.tick.value === 0 ? "--border-strong" : "--border"),
+                      color((view !== "value" || isDetailed) && grid.tick.value === 0 ? "--border-strong" : "--border"),
                   },
                   border: { display: false },
                   ticks: {
@@ -576,13 +732,31 @@
                   boxWidth: 12,
                   boxHeight: 2,
                   boxPadding: 6,
+                  // An area below zero is a second dataset of its part.
+                  filter: (item) => !item.dataset.isBelow,
+                  // The total is drawn over the parts, and read after them.
+                  itemSort: isDetailed
+                    ? (a, b) => (a.datasetIndex || Infinity) - (b.datasetIndex || Infinity)
+                    : undefined,
                   callbacks: {
+                    labelColor: (item) => {
+                      const own = item.dataset.keyColor || item.dataset.borderColor;
+                      return { borderColor: own, backgroundColor: own };
+                    },
                     title: (items) =>
                       dayFormat({ day: "numeric", month: "long", year: "numeric" }).format(items[0].parsed.x),
-                    label: (item) =>
-                      (showsPerformance ? formatSignedPercent(item.parsed.y) : formatMoney(item.parsed.y, "EUR")) +
-                      "  " + item.dataset.label,
+                    label: (item) => {
+                      // On an area, y is the top of the stack.
+                      const amount = item.raw.amount === undefined ? item.raw.y : item.raw.amount;
+                      const room = item.chart.width < 560 ? 20 : 60;
+                      const name = item.dataset.label;
+                      return (
+                        (showsPerformance ? formatSignedPercent(amount) : formatMoney(amount, "EUR")) + "  " +
+                        (name.length > room ? name.slice(0, room - 1).trimEnd() + "…" : name)
+                      );
+                    },
                     footer: (items) => {
+                      if (isDetailed) return "";
                       const point = points[items[0].dataIndex];
                       return {
                         value: formatSignedMoney(point.value - point.contributions) + "  Gain total",
@@ -597,6 +771,86 @@
               },
             },
           });
+        },
+
+        // "Performance" one level down: percentages do not add up, so the lines are laid over
+        // each other, with the total as a reference. `line` makes a dataset, as in `draw`.
+        partLines(points, line) {
+          const total = line("Total", "performance", "--text");
+          // Behind the parts, and wider: it must not hide one that is close to it.
+          total.borderWidth = 4;
+          total.order = 1;
+          const lines = data.parts.map((part, index) => {
+            const own = line(this.numberOf(index) + " · " + part.label, "performance", "--series-" + part.color);
+            own.data = points.map((point) => ({ x: point.time, y: point.parts[index].performance }));
+            return own;
+          });
+          const datasets = [total, ...lines];
+
+          const places = ({ scales }) => {
+            const heights = datasets.map((set) =>
+              set.data.map(({ y }) => (y === null ? null : scales.y.getPixelForValue(y)))
+            );
+            return data.parts.map((_part, index) =>
+              points.flatMap((point, n) => {
+                const y = heights[index + 1][n];
+                if (y === null) return [];
+                const others = heights.filter((own, k) => k !== index + 1 && own[n] !== null);
+                const room = 2 * Math.min(...others.map((own) => Math.abs(own[n] - y)));
+                return [{ x: scales.x.getPixelForValue(point.time), y, room, part: index }];
+              })
+            );
+          };
+          return { datasets, places, smallestRoom: 9 }; // a number may touch the next line
+        },
+
+        // "Valeur" and "Versements" one level down: areas stacked up from zero. Net
+        // contributions can be negative: such a part is stacked down from zero instead. The
+        // line of the total is what is above zero minus what is below.
+        partAreas(points, line) {
+          const view = this.view;
+          const total = line("Total", view, "--text");
+          const datasets = [total];
+          const edges = data.parts.map(() => ({})); // [from, to] of each area, by side
+
+          const stack = (side, amountOf) => {
+            let base = points.map(() => 0);
+            let target = { value: 0 };
+            data.parts.forEach((part, index) => {
+              const amounts = points.map((point) => amountOf(point.parts[index][view]));
+              const top = base.map((value, n) => value + amounts[n]);
+              edges[index][side] = [base, top];
+              // Nothing to draw, but the tooltip reads the parts from the areas above zero.
+              if (side === "below" && amounts.every((amount) => amount === 0)) return;
+              const area = line(this.numberOf(index) + " · " + part.label, view, "--surface");
+              area.keyColor = getComputedStyle(root).getPropertyValue("--series-" + part.color).trim();
+              area.isBelow = side === "below";
+              area.data = points.map((point, n) => ({ x: point.time, y: top[n], amount: point.parts[index][view] }));
+              area.fill = { target, above: area.keyColor + "cc", below: area.keyColor + "cc" };
+              area.borderWidth = 1.5; // a gap between two areas, none where there is no area
+              area.segment = {
+                borderColor: ({ p0DataIndex, p1DataIndex }) =>
+                  amounts[p0DataIndex] === 0 && amounts[p1DataIndex] === 0 ? "transparent" : undefined,
+              };
+              area.pointRadius = 0;
+              area.pointHoverRadius = 0;
+              target = datasets.push(area) - 1;
+              base = top;
+            });
+          };
+          stack("above", (amount) => Math.max(amount, 0));
+          stack("below", (amount) => Math.min(amount, 0));
+
+          const places = ({ scales }) =>
+            ["above", "below"].flatMap((side) =>
+              edges.map(({ [side]: [from, to] }, part) =>
+                points.map((point, n) => {
+                  const [a, b] = [scales.y.getPixelForValue(from[n]), scales.y.getPixelForValue(to[n])];
+                  return { x: scales.x.getPixelForValue(point.time), y: (a + b) / 2, room: Math.abs(a - b), part };
+                })
+              )
+            );
+          return { datasets, places, smallestRoom: 18 }; // the height of a number
         },
       };
     });

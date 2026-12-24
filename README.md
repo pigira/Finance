@@ -23,6 +23,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   to the percentage of the key figure.
 - **Net contributions over time** ("Versements"): a third view, with what was put in since the
   first purchase, and what was added during the period.
+- **"Détailler"** splits any of the three views one level down: the portfolio by Envelope, an
+  Envelope by asset. It shows the five largest and "Autres" for the rest, assets sold since
+  included. Values and net contributions are stacked up to the total, performances are laid
+  over each other.
 - **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
   average capital: buying more is never a gain.
@@ -280,7 +284,7 @@ app/
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
-                     curves.py (value over time, period gains), envelopes.py, export.py
+                     curves.py (value over time, its parts, period gains), envelopes.py, export.py
   routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/
