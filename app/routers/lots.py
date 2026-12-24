@@ -125,9 +125,15 @@ def delete_lot(
     settings: Settings = Depends(get_settings),
 ) -> HTMLResponse:
     """HTMX: delete the lot and answer with the refreshed portfolio fragment."""
-    lots.delete_lot(session, _get_lot_or_404(session, lot_id))
+    lot = _get_lot_or_404(session, lot_id)
+    flash_error = None
+    try:
+        lots.delete_lot(session, lot)
+    except FormError as exc:
+        flash_error = exc.message
     view = build_portfolio(session, settings, origin=current_origin_filter(request))
-    return render(request, "partials/portfolio_content.html", {"view": view})
+    context = {"view": view, "flash_error": flash_error}
+    return render(request, "partials/portfolio_content.html", context)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -141,7 +147,7 @@ def _validate(data: dict[str, str], settings: Settings) -> LotForm:
 
 def _get_lot_or_404(session: Session, lot_id: int) -> Transaction:
     lot = session.get(Transaction, lot_id)
-    if lot is None:
+    if lot is None or lot.type != "buy":
         raise HTTPException(status_code=404, detail="Achat introuvable")
     return lot
 

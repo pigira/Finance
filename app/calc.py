@@ -7,8 +7,6 @@ Conventions
   means 1 EUR buys 1.09 USD). Converting a local amount to EUR therefore
   *divides* by the rate. For an EUR asset the rate is 1.0.
 * Everything is a float; rounding happens only when values are displayed.
-* Only purchases exist in v1. A 'sell' transaction raises NotImplementedError
-  rather than silently producing wrong numbers.
 
 FX decomposition
 ----------------
@@ -26,6 +24,16 @@ The same split exists as EUR amounts that add up exactly to pl_eur:
 
     pl_local_eur  = (value_local - cost_local) / r_buy   (local gain at the purchase rate)
     fx_effect_eur = value_local / r_now - value_local / r_buy
+
+Sales
+-----
+A Sale consumes the oldest Lots of its Position first (FIFO, see docs/adr/0001). The
+allocation is derived from the whole history by `allocate`, never stored. A Lot sold in
+part is cut in proportion to quantity, purchase fees included; the fees of a Sale are
+shared the same way between the Lots it consumes, and lower its proceeds.
+
+Realized P/L is the P/L above with the proceeds in place of today's value and the rate of
+the Sale in place of today's rate, so its FX split is the same.
 
 Discount gain
 -------------
@@ -51,11 +59,15 @@ An Envelope whose exit tax is not filled in has an unknown tax (None), never 0. 
 total over several Envelopes keeps the part that is known, flagged as incomplete.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 
 EUR = "EUR"
+
+# Quantities closer than this are the same: 0.1 + 0.2 bought is 0.3 sold, although the
+# floats differ. It is also the precision of a quantity in the forms (8 decimals).
+QUANTITY_TOLERANCE = 1e-8
 
 
 @dataclass(frozen=True)
@@ -66,9 +78,27 @@ class Lot:
     unit_price: float  # in the asset currency
     fees: float  # in the asset currency
     fx_rate_buy: float  # asset-currency units per 1 EUR at purchase; 1.0 for EUR
-    tx_type: str = "buy"
     # Per share on the acquisition date, asset currency. None: same as unit_price.
     market_price: float | None = None
+
+
+@dataclass(frozen=True)
+class Sale:
+    """One Sale, as entered by the user."""
+
+    quantity: float
+    unit_price: float  # in the asset currency
+    fees: float  # in the asset currency
+    fx_rate: float  # asset-currency units per 1 EUR on the day of the Sale; 1.0 for EUR
+
+
+@dataclass(frozen=True)
+class Movement:
+    """A Lot or a Sale in the history of one Position."""
+
+    key: Hashable  # how the caller recognises it in an Allocation
+    trade_date: date
+    content: Lot | Sale
 
 
 @dataclass(frozen=True)
@@ -96,6 +126,38 @@ class LotResult:
     # Part of the P/L, not an addition to it.
     discount_gain_local: float
     discount_gain_eur: float
+
+
+@dataclass(frozen=True)
+class SaleResult:
+    """What a Sale realized, over all the Lots it consumed."""
+
+    quantity: float
+    cost_local: float
+    cost_eur: float  # cost of the quantity sold, at the FX rate of each purchase
+    proceeds_local: float  # net of the fees of the Sale
+    proceeds_eur: float  # at the FX rate of the Sale
+    pl_eur: float
+    pl_pct: float  # on the cost of the quantity sold
+    local_perf: float
+    fx_effect: float
+    pl_local_eur: float
+    fx_effect_eur: float
+    # Part of the P/L, not an addition to it.
+    discount_gain_local: float
+    discount_gain_eur: float
+
+
+@dataclass(frozen=True)
+class Allocation:
+    """The history of one Position, once every Sale has consumed its Lots."""
+
+    # What is left of each Lot, oldest first. A Lot sold in full is absent.
+    open_lots: dict[Hashable, Lot]
+    realized: dict[Hashable, SaleResult]  # one per Sale, oldest first
+    # Sales above the Open quantity at their date, oldest first. The services refuse to
+    # save one; should one exist anyway, only the quantity held counts as sold.
+    oversold: list[Movement]
 
 
 @dataclass(frozen=True)
@@ -141,16 +203,16 @@ def scaled_price(market: Market) -> float:
 
 def compute_lot(lot: Lot, market: Market) -> LotResult:
     """Value one purchase at the current market price and FX rate."""
-    if lot.tx_type != "buy":
-        raise NotImplementedError(f"transaction type {lot.tx_type!r} is not supported in v1")
+    return _value_lot(lot, lot.quantity * scaled_price(market), market.fx_rate_now)
 
+
+def _value_lot(lot: Lot, value_local: float, r_now: float) -> LotResult:
+    """P/L of a Lot against what it is worth (or was sold for), at the FX rate `r_now`."""
     r_buy = lot.fx_rate_buy
-    r_now = market.fx_rate_now
 
     # Fees are part of the cost: they lower the P/L from day one.
     cost_local = lot.quantity * lot.unit_price + lot.fees
     cost_eur = cost_local / r_buy
-    value_local = lot.quantity * scaled_price(market)
     value_eur = value_local / r_now
     pl_eur = value_eur - cost_eur
 
@@ -233,6 +295,82 @@ def compute_portfolio(assets: Sequence[AssetResult]) -> PortfolioResult:
         fx_effect_eur=fx_effect_eur,
         fx_effect_pct=safe_ratio(fx_effect_eur, value_eur_at_buy_rates),
         discount_gain_eur=sum(asset.discount_gain_eur for asset in assets),
+    )
+
+
+# ---- Sales ----------------------------------------------------------------------
+
+
+def allocate(history: Sequence[Movement]) -> Allocation:
+    """Allocate the Sales of one Position (one Asset in one Envelope) to its Lots, FIFO.
+
+    `history` is given in order of entry, which breaks ties: Lots and Sales are taken by
+    date and, on the same day, Lots before Sales.
+    """
+    open_lots: dict[Hashable, Lot] = {}
+    realized: dict[Hashable, SaleResult] = {}
+    oversold: list[Movement] = []
+    for movement in sorted(history, key=lambda m: (m.trade_date, isinstance(m.content, Sale))):
+        if isinstance(movement.content, Lot):
+            open_lots[movement.key] = movement.content
+            continue
+        sale = movement.content
+        sold, missing = _consume(open_lots, sale.quantity)
+        if missing:
+            oversold.append(movement)
+        realized[movement.key] = _compute_sale(sale, sold, missing)
+    return Allocation(open_lots, realized, oversold)
+
+
+def _consume(open_lots: dict[Hashable, Lot], quantity: float) -> tuple[list[Lot], float]:
+    """Take `quantity` out of the oldest Lots, updating `open_lots`. Returns the parts
+    taken, and the quantity that could not be (0 when the Lots were enough)."""
+    sold: list[Lot] = []
+    missing = quantity
+    for key, lot in list(open_lots.items()):
+        if lot.quantity - missing <= QUANTITY_TOLERANCE:
+            sold.append(open_lots.pop(key))
+            missing -= lot.quantity
+            if missing <= QUANTITY_TOLERANCE:
+                return sold, 0.0
+        else:
+            sold.append(_part_of(lot, missing))
+            open_lots[key] = _part_of(lot, lot.quantity - missing)
+            return sold, 0.0
+    return sold, missing
+
+
+def _part_of(lot: Lot, quantity: float) -> Lot:
+    """`quantity` shares of a Lot, with their share of its purchase fees."""
+    return replace(lot, quantity=quantity, fees=lot.fees * quantity / lot.quantity)
+
+
+def _compute_sale(sale: Sale, sold: Sequence[Lot], missing: float) -> SaleResult:
+    """Realized P/L of a Sale, from the parts of Lots it consumed."""
+    proceeds_local = sale.quantity * sale.unit_price - sale.fees
+    # Not sale.quantity: the parts may differ from it by a float residue, and the
+    # proceeds must be shared out exactly.
+    shared_over = sum(part.quantity for part in sold) + missing
+    total = compute_asset(
+        [
+            _value_lot(part, proceeds_local * part.quantity / shared_over, sale.fx_rate)
+            for part in sold
+        ]
+    )
+    return SaleResult(
+        quantity=total.quantity,
+        cost_local=total.cost_local,
+        cost_eur=total.cost_eur,
+        proceeds_local=total.value_local,
+        proceeds_eur=total.value_eur,
+        pl_eur=total.pl_eur,
+        pl_pct=total.pl_pct,
+        local_perf=total.local_perf,
+        fx_effect=total.fx_effect,
+        pl_local_eur=total.pl_local_eur,
+        fx_effect_eur=total.fx_effect_eur,
+        discount_gain_local=total.discount_gain_local,
+        discount_gain_eur=total.discount_gain_eur,
     )
 
 

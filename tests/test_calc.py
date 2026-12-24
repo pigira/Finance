@@ -84,12 +84,6 @@ def test_gbx_quote_is_scaled_to_pounds() -> None:
     assert result.value_eur == approx(388.24)
 
 
-def test_sell_is_not_implemented() -> None:
-    sell = Lot(quantity=1, unit_price=100.0, fees=0.0, fx_rate_buy=1.0, tx_type="sell")
-    with pytest.raises(NotImplementedError):
-        calc.compute_lot(sell, Market(last_price=100.0, price_scale=1.0, fx_rate_now=1.0))
-
-
 def _random_lot_and_market(rng: random.Random) -> tuple[Lot, Market]:
     lot = Lot(
         quantity=rng.uniform(0.001, 5000),

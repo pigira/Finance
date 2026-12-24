@@ -14,7 +14,7 @@
       x-data='lotForm({{ form_state | tojson }})'>
 
   {% if errors %}
-  <p class="flash flash-error" role="alert">{{ icon("alert") }}L'achat n'a pas été enregistré : corrigez les champs signalés ci-dessous.</p>
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{% if errors.form %}{{ errors.form }}{% else %}L'achat n'a pas été enregistré : corrigez les champs signalés ci-dessous.{% endif %}</p>
   {% endif %}
 
   <section class="card form-section" aria-labelledby="asset-section-title">

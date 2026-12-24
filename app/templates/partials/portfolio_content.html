@@ -93,7 +93,7 @@ Courtage à la vente : {{ costs.order_fee_eur | money }}
                 {{ transaction.trade_date | date_fr }}
                 {% if not group %}<span class="lot-envelope">{{ transaction.envelope.name }}</span>{% endif %}
               </td>
-              <td data-label="Quantité">{{ transaction.quantity | qty }}</td>
+              <td data-label="Quantité">{{ lot.result.quantity | qty }}</td>
               <td data-label="Prix unitaire">
                 {{ transaction.unit_price | money(asset.currency) }}
                 {% if lot.result.discount_gain_local %}<span class="cell-note" title="Cours du marché à la date d'achat">marché {{ transaction.market_price | money(asset.currency) }}</span>{% endif %}

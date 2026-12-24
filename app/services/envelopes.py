@@ -1,4 +1,4 @@
-"""Envelopes ("comptes"): the tax wrappers that hold lots."""
+"""Envelopes ("comptes"): the tax wrappers that hold Lots and Sales."""
 
 from datetime import date
 
@@ -57,7 +57,10 @@ def all_envelopes(session: Session) -> list[Envelope]:
 def last_used_envelope(session: Session) -> Envelope | None:
     """The envelope of the latest purchase typed in; the oldest envelope before any."""
     latest = session.scalar(
-        select(Transaction).order_by(Transaction.created_at.desc(), Transaction.id.desc()).limit(1)
+        select(Transaction)
+        .where(Transaction.type == "buy")
+        .order_by(Transaction.created_at.desc(), Transaction.id.desc())
+        .limit(1)
     )
     if latest is not None:
         return latest.envelope
@@ -78,7 +81,8 @@ def effective_opening_date(envelope: Envelope) -> date | None:
     """The opening date typed in; without one, the date of its oldest purchase."""
     if envelope.opening_date is not None:
         return envelope.opening_date
-    return min((lot.trade_date for lot in envelope.transactions), default=None)
+    purchases = (row for row in envelope.transactions if row.type == "buy")
+    return min((lot.trade_date for lot in purchases), default=None)
 
 
 def has_exit_tax(envelope: Envelope) -> bool:
@@ -121,7 +125,9 @@ def update_envelope(session: Session, envelope: Envelope, form: EnvelopeForm) ->
     """Edit an envelope. Its opening date cannot come after one of its purchases."""
     _check_name_is_free(session, form.name, own_id=envelope.id)
     oldest = session.scalar(
-        select(func.min(Transaction.trade_date)).where(Transaction.envelope_id == envelope.id)
+        select(func.min(Transaction.trade_date)).where(
+            Transaction.envelope_id == envelope.id, Transaction.type == "buy"
+        )
     )
     if form.opening_date is not None and oldest is not None and oldest < form.opening_date:
         raise FormError("opening_date", "Un achat de ce compte est antérieur à cette date")
@@ -135,8 +141,8 @@ def delete_envelope(session: Session, envelope: Envelope) -> None:
     if envelope.transactions:
         raise FormError(
             "form",
-            f"« {envelope.name} » contient des achats : déplacez-les vers un autre compte "
-            "ou supprimez-les d'abord.",
+            f"« {envelope.name} » contient des achats ou des ventes : supprimez-les d'abord, "
+            "ou déplacez les achats vers un autre compte.",
         )
     if session.scalar(select(func.count()).select_from(Envelope)) == 1:
         raise FormError("form", "Il faut au moins un compte pour enregistrer un achat.")
