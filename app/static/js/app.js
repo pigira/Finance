@@ -4,7 +4,8 @@
      CSS, and is saved in localStorage.
    - What is selected (Tous › Compte › Actif) lives in the address: the server renders
      it. Here: clicks on a whole row, and keeping one's place across a redraw.
-   - `valueChart` draws the value or the performance over time, `allocation` the donut, both with Chart.js.
+   - `valueChart` draws the value, the performance or the Net contributions over time,
+     `allocation` the donut, both with Chart.js.
      The Period and the view of the chart are saved in localStorage.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
@@ -46,9 +47,10 @@
   const CURRENCY_SYMBOLS = { EUR: "€", USD: "$", GBP: "£", JPY: "¥" };
   const twoDecimals = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  // Same output as the server-side `money` filter: "1 234,56 €", "500,00 $", "12,00 CHF".
+  // Same output as the server-side `money` filter: "1 234,56 €", "500,00 $", "12,00 CHF", "−5,00 €".
   function formatMoney(value, currency) {
-    return twoDecimals.format(value) + "\u00a0" + (CURRENCY_SYMBOLS[currency] || currency);
+    const amount = twoDecimals.format(value).replace("-", "\u2212");
+    return amount + "\u00a0" + (CURRENCY_SYMBOLS[currency] || currency);
   }
 
   // As the server does: "+12,00 €", "−12,00 €", "0,00 €".
@@ -307,6 +309,8 @@
 
   const PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]; // see calc.period_starts
   const savedPeriod = readPreference("period");
+  const CHART_VIEWS = ["value", "performance", "contributions"];
+  const savedChartView = readPreference("chart-view");
 
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
@@ -326,8 +330,8 @@
         if (sortState.key === "gain") applySort();
       },
 
-      // What the chart shows: "value" or "performance".
-      chartView: readPreference("chart-view") === "performance" ? "performance" : "value",
+      // What the chart shows, one of CHART_VIEWS.
+      chartView: CHART_VIEWS.includes(savedChartView) ? savedChartView : "value",
 
       chooseChartView(code) {
         this.chartView = code;
@@ -412,31 +416,37 @@
             const [periodGain, performance] = data.gains[period][index];
             return { ...point, periodGain, performance };
           });
-          // The Period starts the day before the first purchase, from 0 %: that evening, the
-          // fees already count.
-          if (inside[0].time > start && this.showsPerformance) {
+          // The Period starts the day before the first purchase, from zero: that evening, the
+          // purchase and its fees already count. "Valeur" starts with what was bought.
+          if (inside[0].time > start && this.view !== "value") {
             points.unshift({ time: start, value: 0, contributions: 0, periodGain: 0, performance: 0 });
           }
           return points;
         },
 
-        get showsPerformance() {
-          return this.$store.ui.chartView === "performance";
+        get view() {
+          return this.$store.ui.chartView;
         },
 
         show() {
-          const points = this.points;
+          const { points, view } = this;
           const [first, last] = [points[0], points[points.length - 1]];
+          const paidIn = (point) => formatSignedMoney(point.contributions - first.contributions);
           const long = dayFormat({ day: "2-digit", month: "2-digit", year: "numeric" });
           this.isEstimated = data.estimatedUntil !== null && Date.parse(data.estimatedUntil) > first.time;
           const ratio = (value) => (value === null ? "—" : formatSignedPercent(value));
           this.hasNoPerformance =
-            this.showsPerformance && points.every((point) => point.performance === null);
+            view === "performance" && points.every((point) => point.performance === null);
           const span = "Du " + long.format(first.time) + " au " + long.format(last.time);
-          if (this.showsPerformance) {
+          if (view === "performance") {
             this.summary =
               span + " : performance de " + ratio(last.performance) + ", soit un gain de " +
               formatSignedMoney(last.periodGain) + ". Le détail figure sous le graphique.";
+          } else if (view === "contributions") {
+            this.summary =
+              span + " : versements de " + formatMoney(first.contributions, "EUR") + " à " +
+              formatMoney(last.contributions, "EUR") + ", soit " + paidIn(last) +
+              ". Le détail figure sous le graphique.";
           } else {
             this.summary =
               span + " : valeur de " + formatMoney(first.value, "EUR") + " à " +
@@ -456,6 +466,7 @@
             date: long.format(point.time),
             value: formatMoney(point.value, "EUR"),
             contributions: formatMoney(point.contributions, "EUR"),
+            paidIn: paidIn(point),
             gain: formatSignedMoney(point.value - point.contributions),
             periodGain: formatSignedMoney(point.periodGain),
             performance: ratio(point.performance),
@@ -465,15 +476,17 @@
 
         draw() {
           if (!this.canDraw) return;
-          const points = this.points;
-          const showsPerformance = this.showsPerformance;
+          const { points, view } = this;
+          const showsPerformance = view === "performance";
           const styles = getComputedStyle(root);
           const color = (name) => styles.getPropertyValue(name).trim();
           const [start, end] = [points[0].time, points[points.length - 1].time];
           const alone = points.length === 1; // bought today: a line would be invisible
-          const plotted = points.flatMap((point) =>
-            showsPerformance ? [(point.performance || 0) * 100] : [point.value, point.contributions]
-          );
+          const plotted = points.flatMap((point) => ({
+            value: [point.value, point.contributions],
+            performance: [(point.performance || 0) * 100],
+            contributions: [point.contributions],
+          })[view]);
           const isNarrowRange = Math.max(...plotted) - Math.min(...plotted) < (showsPerformance ? 4 : 10);
           const axisFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: isNarrowRange ? 2 : 0 });
           let ticks = null;
@@ -496,6 +509,8 @@
             const performance = line("Performance", "performance", "--series-1");
             performance.fill = { target: { value: 0 }, above: wash, below: wash };
             lines = [performance];
+          } else if (view === "contributions") {
+            lines = [line("Versements", "contributions", "--series-2")]; // its colour in "Valeur"
           } else {
             const value = line("Valeur", "value", "--series-1");
             value.fill = { target: 1, above: wash, below: wash };
@@ -532,10 +547,10 @@
                 },
                 y: {
                   grace: "8%",
-                  // The zero of the performance stands out: it is where the Period starts.
+                  // Zero stands out: a performance starts there, and contributions can be negative.
                   grid: {
                     color: (grid) =>
-                      color(showsPerformance && grid.tick.value === 0 ? "--border-strong" : "--border"),
+                      color(view !== "value" && grid.tick.value === 0 ? "--border-strong" : "--border"),
                   },
                   border: { display: false },
                   ticks: {
@@ -569,9 +584,13 @@
                       "  " + item.dataset.label,
                     footer: (items) => {
                       const point = points[items[0].dataIndex];
-                      return showsPerformance
-                        ? formatSignedMoney(point.periodGain) + "  Gain de la période"
-                        : formatSignedMoney(point.value - point.contributions) + "  Gain total";
+                      return {
+                        value: formatSignedMoney(point.value - point.contributions) + "  Gain total",
+                        performance: formatSignedMoney(point.periodGain) + "  Gain de la période",
+                        contributions:
+                          formatSignedMoney(point.contributions - points[0].contributions) +
+                          "  Depuis le début de la période",
+                      }[view];
                     },
                   },
                 },

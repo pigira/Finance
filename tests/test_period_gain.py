@@ -359,11 +359,12 @@ def test_the_performance_curve_starts_from_zero(
             assert curve.gains[period.code][0].performance == pytest.approx((value - 802) / 802)
 
 
-def test_the_chart_offers_both_views(client: TestClient, etf_lot: int) -> None:
+def test_the_chart_offers_three_views(client: TestClient, etf_lot: int) -> None:
     client.post("/history")
     section = element(page(client), "history", "</section>")
     views = element(section, "chart-views", "</div>")
-    assert re.findall(r">([^<>]+)</button>", views) == ["Valeur", "Performance"]
+    assert re.findall(r">([^<>]+)</button>", views) == ["Valeur", "Performance", "Versements"]
+    assert "depuis le début de la période" in section.split("Voir les chiffres")[1]
     data = json.loads(section.split('x-ref="data">')[1].split("</script>")[0])
     assert set(data["gains"]) == set(PERIODS)
     assert len(data["gains"]["all"]) == len(data["points"])

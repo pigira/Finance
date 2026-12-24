@@ -514,7 +514,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <header class="card-header">
     <h2 id="history-title" class="card-title">Évolution</h2>
     <div class="segmented" id="chart-views" role="group" aria-label="Courbe affichée">
-      {% for code, label in [("value", "Valeur"), ("performance", "Performance")] %}
+      {% for code, label in [("value", "Valeur"), ("performance", "Performance"), ("contributions", "Versements")] %}
       <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
               :aria-pressed="$store.ui.chartView === '{{ code }}'"
               aria-pressed="{{ (code == 'value') | tojson }}">{{ label }}</button>
@@ -545,6 +545,9 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <ul class="history-legend" :hidden="$store.ui.chartView !== 'performance'" hidden>
     <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen ; achats et ventes exclus</span></li>
   </ul>
+  <ul class="history-legend" :hidden="$store.ui.chartView !== 'contributions'" hidden>
+    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté</span></li>
+  </ul>
   <ul class="history-legend" :hidden="$store.ui.chartView !== 'value'">
     <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
     <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
@@ -564,6 +567,15 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
       <tbody>
         <template x-for="row in rows" :key="row.date">
           <tr><th scope="row" x-text="row.date"></th><td x-text="row.periodGain"></td><td x-text="row.performance"></td></tr>
+        </template>
+      </tbody>
+    </table>
+    <table :hidden="$store.ui.chartView !== 'contributions'" hidden>
+      <caption class="sr-only">Versements à plusieurs dates, et depuis le début de la période</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Versements</th><th scope="col">Sur la période</th></tr></thead>
+      <tbody>
+        <template x-for="row in rows" :key="row.date">
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.contributions"></td><td x-text="row.paidIn"></td></tr>
         </template>
       </tbody>
     </table>

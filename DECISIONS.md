@@ -158,3 +158,9 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 104 | The key figure says "historique estimé" when the starting value is estimated (#88); the rows and the bar do not. | The chart explains it; repeated on every line, it would be noise. |
 | 105 | Each point of the "Performance" curve is the Period performance from the start of the Period to that day. With a first purchase inside the Period, the curve starts from 0 % the day before it. Days without a positive average capital leave a gap; when there are no others, a sentence says so. | The last point is then the key figure by construction. The fees of the first purchase already count on its evening: starting there would not be 0 %. |
 | 106 | The card is titled "Évolution", and the last view chosen is saved in localStorage, like the Period. | "Valeur dans le temps" named one view only. |
+
+## Net contributions and breakdown
+
+| # | Decision | Why |
+|---|---|---|
+| 107 | "Versements" shows the Net contributions since the first purchase, as in "Valeur" and in the same colour, not only those of the Period; its tooltip and its table add what was put in since the start of the Period. It starts from zero the day before a first purchase. | Two curves with the same name must have the same values. |

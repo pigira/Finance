@@ -21,6 +21,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   drawn from the prices you typed, and the chart then says "historique estimé".
 - **Performance over time**: a second view of the same chart, from 0 % at the start of the period
   to the percentage of the key figure.
+- **Net contributions over time** ("Versements"): a third view, with what was put in since the
+  first purchase, and what was added during the period.
 - **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
   average capital: buying more is never a gain.
