@@ -180,7 +180,7 @@ def test_failed_tickers_are_not_retried_by_automatic_refreshes(
 
     # The "Actualiser" button (retry_failed=True) does try again.
     pricing.refresh_all(session, provider, fx, settings, retry_failed=True, now=soon)
-    assert provider.asked == ["MSFT"]
+    assert provider.asked == ["MSFT", "MSFT"]  # twice: see fetching.py
 
     # After the TTL the automatic refresh retries too.
     assert pricing.refresh_is_due(session, settings, now=NOON + timedelta(minutes=16))

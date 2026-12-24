@@ -499,7 +499,11 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
     </div>
   </header>
   {% if curve.is_loading %}
+  {# A page that refreshes today's prices first gets this section again with the answer: ask
+     for the past ones only then, not all at once. Such a page is never an HTMX fragment. #}
+  {% if not view.refresh_is_due or request.headers.get("HX-Request") %}
   <div hidden hx-post="/history" hx-trigger="load" hx-swap="none"></div>
+  {% endif %}
   <p class="history-status{% if not curve.is_ready %} is-alone{% endif %}" role="status">Chargement de l'historique des cours…</p>
   {% endif %}
   {% if curve.is_ready %}
@@ -512,6 +516,11 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
     <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
     <li class="card-note">L'écart entre les deux est le gain total.</li>
   </ul>
+  {% if curve.failed and not curve.is_loading %}
+  <p class="history-status" role="status">Certains cours passés n'ont pas pu être chargés ({{ curve.failed | join(" ; ") }}) : la courbe est incomplète.
+    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
+  </p>
+  {% endif %}
   <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
   <details class="history-figures">
     <summary>Voir les chiffres</summary>

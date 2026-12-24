@@ -8,13 +8,13 @@ Rules
   ago. The background task and the CLI pass force=True.
 * The past closes and rates of the curves live in the same tables, but are never the current
   price or rate: see backfill.py.
-* A provider failure never raises out of `refresh_all`: it is recorded in
-  `price_failures` / `fx_failures` and the previous price stays in use.
+* A failed request is tried a second time at once (fetching.py). A failure never raises out
+  of `refresh_all`: it is recorded in `price_failures` / `fx_failures` and the previous price
+  stays in use.
 """
 
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -26,6 +26,7 @@ from app.config import Settings
 from app.models import Asset, FxRate, PriceHistory, Transaction
 from app.providers.base import FxProvider, PriceProvider, ProviderError, Quote
 from app.services import history
+from app.services.fetching import fetch_all
 from app.services.fx import (
     fetch_rate_with_lookback,
     is_fresh,
@@ -35,8 +36,6 @@ from app.services.fx import (
 from app.timeutil import local_today, utc_now
 
 logger = logging.getLogger(__name__)
-
-MAX_PARALLEL_REQUESTS = 8
 
 
 @dataclass(frozen=True)
@@ -234,7 +233,8 @@ def _refresh_prices(
         else:
             report.prices_skipped += 1
 
-    results = _fetch_quotes(provider, [asset.ticker for asset in due if asset.ticker])
+    tickers = list(dict.fromkeys(asset.ticker for asset in due if asset.ticker))
+    results = dict(zip(tickers, fetch_all(provider.get_quote, tickers), strict=True))
     for asset in due:
         result = results[asset.ticker]
         if isinstance(result, Quote):
@@ -249,26 +249,6 @@ def _refresh_prices(
             logger.warning("price refresh failed for %s (%s): %s", asset.ticker, asset.isin, error)
             price_failures[asset.id] = FetchFailure(error, now)
             report.prices_failed += 1
-
-
-def _fetch_quotes(provider: PriceProvider, tickers: list[str]) -> dict[str, Quote | ProviderError]:
-    """Fetch several quotes in parallel. Errors are returned, not raised."""
-
-    def fetch_one(ticker: str) -> Quote | ProviderError:
-        try:
-            return provider.get_quote(ticker)
-        except ProviderError as exc:
-            return exc
-        except Exception as exc:  # a buggy provider must not break the page
-            logger.exception("unexpected provider error for %s", ticker)
-            return ProviderError(f"unexpected error: {exc}")
-
-    unique_tickers = list(dict.fromkeys(tickers))
-    if not unique_tickers:
-        return {}
-    workers = min(MAX_PARALLEL_REQUESTS, len(unique_tickers))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return dict(zip(unique_tickers, pool.map(fetch_one, unique_tickers), strict=True))
 
 
 def _store_quote(
@@ -328,26 +308,25 @@ def _refresh_fx(
     report: RefreshReport,
 ) -> None:
     rates = latest_fx_rates(session)
+    due: list[str] = []
     for currency in foreign_currencies(assets):
         row = rates.get(currency)
         # A historical rate cached for a form prefill does not count as fresh.
         fetched_at = rate_reference_time(row, settings.display_timezone) if row else None
-        if not _is_due(fetched_at, fx_failures.get(currency), now, settings, force, retry_failed):
+        if _is_due(fetched_at, fx_failures.get(currency), now, settings, force, retry_failed):
+            due.append(currency)
+        else:
             report.fx_skipped += 1
-            continue
 
+    results = fetch_all(lambda currency: fetch_rate_with_lookback(provider, currency, today), due)
+    for currency, result in zip(due, results, strict=True):
         error: str | None = None
-        try:
-            quote = fetch_rate_with_lookback(provider, currency, today)
-            if quote is None:
-                error = "aucun taux publié récemment"
-            else:
-                store_rate(session, quote, rate_date=today, fetched_at=now)
-        except ProviderError as exc:
-            error = str(exc)
-        except Exception as exc:  # same reason as in _fetch_quotes
-            logger.exception("unexpected FX provider error for %s", currency)
-            error = f"unexpected error: {exc}"
+        if result is None:
+            error = "aucun taux publié récemment"
+        elif isinstance(result, ProviderError):
+            error = str(result)
+        else:
+            store_rate(session, result, rate_date=today, fetched_at=now)
 
         if error is None:
             fx_failures.pop(currency, None)
