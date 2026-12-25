@@ -244,7 +244,7 @@ def test_the_total_gain_adds_what_was_realized_and_has_no_percentage(
     assert "%" not in total_gain()
 
 
-def test_the_order_of_the_page_and_its_single_mention_of_dividends(
+def test_the_order_of_the_page(
     client: TestClient, session: Session, settings: Settings, etf_lot: int, pea: Envelope
 ) -> None:
     add_lot(session, settings, {**EUR_ETF_LOT, "envelope_id": str(pea.id)})
@@ -255,7 +255,7 @@ def test_the_order_of_the_page_and_its_single_mention_of_dividends(
         for landmark in ("Gain total", 'id="positions-title"', 'id="sales-title"')
     ] + [html.index('id="allocation-title"')]
     assert places == sorted(places)
-    assert html.count("hors dividendes") == 1
-    assert "hors dividendes" in html.split("Gain total</h2>")[1].split("</article>")[0]
+    assert "hors dividendes" not in html
+    assert "latent, réalisé et revenus" in html.split("Gain total</h2>")[1].split("</article>")[0]
     # The donut no longer repeats the total.
     assert html.count("Valeur totale") == 1

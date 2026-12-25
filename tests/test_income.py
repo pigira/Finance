@@ -26,7 +26,7 @@ from app.services import envelopes
 from app.services.income_file import COLUMNS
 from app.services.portfolio import build_portfolio
 from app.web import PRIVATE_COOKIE
-from tests.conftest import BASE_URL, add_lot, sale_form
+from tests.conftest import BASE_URL, add_lot, sale_form, shown
 from tests.conftest import sales as sales_service
 
 DEMO_FILE = (FIXTURES_DIR / "dividendes_demo.csv").read_text(encoding="utf-8")
@@ -517,21 +517,123 @@ def test_there_is_no_section_without_income(client: TestClient) -> None:
     assert "income-title" not in client.get("/").text
 
 
-def test_the_gains_do_not_change_yet(
+def test_the_gains_count_income_and_the_contributions_do_not(
     client: TestClient, session: Session, settings: Settings
 ) -> None:
+    expected = EXPECTED["valeurs_de_controle"]
+
     def figures() -> tuple[float, float]:
         session.expire_all()
         view = build_portfolio(session, settings)
         return view.total_performance.pl_eur, view.curve.points[-1].contributions_eur
 
     gain, contributions = figures()
-    assert gain == pytest.approx(250)
+    assert gain == pytest.approx(expected["gain_total_hors_revenus_eur"])
     import_file(client, DEMO_FILE)
-    # The Lot of the Reinvested dividend still counts as a contribution, until issue 29.
-    assert figures() == (pytest.approx(gain), pytest.approx(contributions + 12))
-    value = EXPECTED["valeurs_de_controle"]["valeur_totale_eur"]
-    assert build_portfolio(session, settings).totals.value_eur == pytest.approx(value, abs=0.005)
+    assert figures() == (
+        pytest.approx(expected["gain_total_eur"], abs=0.005),
+        pytest.approx(contributions),  # the Reinvested dividend added a Lot, not a contribution
+    )
+    assert contributions == pytest.approx(expected["versements_eur"], abs=0.005)
+    view = build_portfolio(session, settings)
+    assert view.totals.value_eur == pytest.approx(expected["valeur_totale_eur"], abs=0.005)
+    percentage = expected["performance_totale_pct"]
+    assert view.total_performance.pl_pct * 100 == pytest.approx(percentage, abs=0.005)
+    assert view.totals.pl_eur + view.realized.pl_eur == pytest.approx(250)  # without dividends
+    for name, amount in expected["gain_total_par_compte_eur"].items():
+        own = build_portfolio(session, settings, envelope_id=envelope(session, name).id)
+        assert own.total_performance.pl_eur == pytest.approx(amount, abs=0.005)
+
+
+def assert_the_gains_agree(session: Session, settings: Settings) -> None:
+    """Total gain, Period gain since the first purchase and end of the chart, everywhere."""
+    session.expire_all()
+    everything = build_portfolio(session, settings)
+    envelope_ids = [None] + [entry.envelope.id for entry in everything.envelope_bar]
+    for envelope_id in envelope_ids:
+        level = build_portfolio(session, settings, envelope_id=envelope_id)
+        for asset_id in [None] + [position.asset.id for position in level.positions]:
+            view = build_portfolio(session, settings, envelope_id=envelope_id, asset_id=asset_id)
+            total = view.total_performance.pl_eur
+            assert view.progress.gains["all"].gain_eur == pytest.approx(total)
+            if view.curve:
+                assert view.curve.points[-1].gain_eur == pytest.approx(total)
+                for code, gains in view.curve.gains.items():
+                    in_period = view.progress.gains[code]
+                    assert gains[-1].gain_eur == pytest.approx(in_period.gain_eur)
+                    assert gains[-1].performance == pytest.approx(in_period.performance)
+
+
+def test_every_total_gain_is_the_gain_since_the_first_purchase(
+    session: Session, settings: Settings, imported: None
+) -> None:
+    assert_the_gains_agree(session, settings)
+
+
+def test_income_counts_in_the_period_of_its_payment(
+    session: Session, settings: Settings, imported: None
+) -> None:
+    gains = build_portfolio(session, settings).progress.gains
+    # The prices of the demo are flat this year: Income is all there is.
+    assert gains["ytd"].gain_eur == pytest.approx(EXPECTED["recu_2026_eur"], abs=0.005)
+
+
+def test_an_attached_lot_leaves_the_contributions(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    def contributions() -> float:
+        session.expire_all()
+        return build_portfolio(session, settings).curve.points[-1].contributions_eur
+
+    before = contributions()
+    # Bought 5 days before the payment, for 0,06 EUR more than was paid.
+    values = lot_values(session, IUSA, "Demo AV", trade_date="2025-12-10", unit_price="60.3")
+    add_lot(session, settings, values)
+    assert contributions() == pytest.approx(before + 12.06)  # typed by hand: still counts
+    import_file(client, HEADER + REINVESTED)
+    assert contributions() == pytest.approx(before)
+    assert_the_gains_agree(session, settings)
+
+    client.delete(f"/income/{all_rows(session)[0].id}")
+    assert contributions() == pytest.approx(before + 12.06)
+
+
+def test_income_paid_before_the_first_purchase(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    default = envelope(session, "Compte par défaut")
+    interest = {"compte": default.name, "type": "interet", "isin": ""}
+    text = HEADER + "".join(
+        income_row(**interest, date_paiement=day, net=net)
+        for day, net in [("2023-01-10", "100"), ("2026-02-10", "10"), ("2026-06-29", "1")]
+    )
+    import_file(client, text)
+    values = lot_values(session, IUSA, default.name, trade_date="2026-06-25", origin="standard")
+    add_lot(session, settings, {**values, "quantity": "1"})
+    assert_the_gains_agree(session, settings)
+
+    view = build_portfolio(session, settings, envelope_id=default.id)
+    own = view.totals.pl_eur  # of the purchase
+    gains = {code: gain.gain_eur - own for code, gain in view.progress.gains.items()}
+    expected = {"1w": 1, "1m": 1, "3m": 1, "ytd": 11, "1y": 11, "5y": 111, "all": 111}
+    assert gains == pytest.approx(expected)
+
+
+def test_the_gains_of_an_envelope_with_income_only(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    default = envelope(session, "Compte par défaut")
+    interest = {"compte": default.name, "type": "interet", "isin": ""}
+    old = income_row(**interest, date_paiement="2025-03-02", net="7")
+    import_file(client, HEADER + income_row(**interest) + old)
+    view = build_portfolio(session, settings, envelope_id=default.id)
+    assert view.total_performance.pl_eur == 17
+    assert view.total_performance.pl_pct is None
+    assert view.progress.gains["ytd"].gain_eur == 10
+    assert view.progress.gains["all"].gain_eur == 17
+    assert view.progress.gains["all"].performance is None
+    assert view.curve is None
+    assert_the_gains_agree(session, settings)
 
 
 def test_an_account_with_income_cannot_be_deleted(client: TestClient, session: Session) -> None:
@@ -563,6 +665,61 @@ def test_a_portfolio_with_income_only(client: TestClient, session: Session) -> N
     page = client.get("/")
     assert page.status_code == 200
     assert "portefeuille est vide" not in page.text and "income-title" in page.text
+
+
+def key_figure(page: str, label: str) -> str:
+    return shown(unescape(page).split(f"{label}</h2>")[1].split("</article>")[0])
+
+
+def test_the_key_figures_state_the_income(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    page = client.get("/").text
+    total = key_figure(page, "Gain total")
+    assert f"+475,62{NBSP}€" in total
+    assert f"dont 21,67{NBSP}€ sans titre" in total
+    for label in ("Plus-value latente", "Plus-value réalisée"):
+        assert "hors revenus" in key_figure(page, label)
+    assert "hors dividendes" not in page and "non compris dans les gains" not in page
+    # Nothing was sold in this Envelope, but its Total performance is not that of the P/L.
+    av = envelope(session, "Demo AV").id
+    page = client.get(f"/?envelope={av}").text
+    assert f"+212,00{NBSP}€" in key_figure(page, "Performance totale")
+    assert "sans titre" not in key_figure(page, "Gain total")
+
+    client.cookies.set(PRIVATE_COOKIE, "1")
+    assert f"dont {HIDDEN} sans titre" in key_figure(client.get("/").text, "Gain total")
+
+
+def test_income_whose_last_purchase_was_deleted_is_stated_too(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    lot_id = add_lot(session, settings, lot_values(session, IUSA, "Demo PEA", origin="standard"))
+    lot = session.get(Transaction, lot_id)
+    other_lots = [row.id for row in lot.asset.transactions if row.id != lot_id]
+    import_file(client, HEADER + income_row(titre="S&P", isin=IUSA["isin"]))
+    assert "sans titre" not in key_figure(client.get("/").text, "Gain total")
+    for own_id in [lot_id, *other_lots]:
+        client.delete(f"/lots/{own_id}")
+    assert f"dont 10,00{NBSP}€ sans titre" in key_figure(client.get("/").text, "Gain total")
+
+
+def test_the_chart_states_the_income(client: TestClient, imported: None) -> None:
+    page = client.get("/").text
+    chart = page.split('id="history"')[1].split("</section>")[0]
+    data = json.loads(chart.split('x-ref="data">')[1].split("</script>")[0])
+    _day, value, contributions, income, reinvested = data["points"][-1]
+    assert income == pytest.approx(EXPECTED["recu_total_eur"], abs=0.005)
+    assert reinvested == pytest.approx(12)
+    assert value - contributions + income - reinvested == pytest.approx(475.62, abs=0.005)
+    assert "Dont revenus</th>" in chart
+    assert "plus les revenus non réinvestis" in unescape(chart)
+
+
+def test_the_chart_is_the_same_without_income(client: TestClient) -> None:
+    chart = client.get("/").text.split('id="history"')[1].split("</section>")[0]
+    assert "revenus" not in chart
+    assert "L'écart entre les deux est le gain total." in unescape(chart)
 
 
 def test_private_mode_hides_amounts_and_quantities(

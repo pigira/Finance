@@ -144,7 +144,7 @@ class EnvelopeValue:
 
     envelope: Envelope
     value_eur: float
-    progress: curves.Progress | None  # None: it only has Income
+    progress: curves.Progress
 
 
 @dataclass(frozen=True)
@@ -165,7 +165,7 @@ class PortfolioView:
     envelope_groups: list[EnvelopeGroupView]  # only the Envelopes with an open Position
     envelope_bar: list[EnvelopeValue]  # every Envelope that has transactions or Income
     portfolio_value_eur: float
-    portfolio_progress: curves.Progress | None  # None without any transaction
+    portfolio_progress: curves.Progress | None  # None when empty
     is_empty: bool  # no transaction nor Income at all
 
     selection: Selection
@@ -182,9 +182,9 @@ class PortfolioView:
     # selected: they are where the others are, to switch to one of them.
     table: PositionsTableView
     allocations: dict[str, list[AllocationSlice]]  # empty without an open Position
-    # Of the selection; None without any transaction.
-    curve: curves.CurveView | None
-    progress: curves.Progress | None
+    # Of the selection.
+    curve: curves.CurveView | None  # None without any transaction
+    progress: curves.Progress | None  # None without any transaction nor Income
     # Whether something was sold at that level: the exit tax ignores what it realized.
     exit_tax_ignores_sales: bool
 
@@ -213,6 +213,13 @@ class PortfolioView:
     def income_eur(self) -> float:
         """Net, each payment at the rate of its own date."""
         return sum(row.net_eur for row in self.income)
+
+    @property
+    def income_without_asset_eur(self) -> float | None:
+        """The part of the Total gain that no Asset shows: it has none, or one whose last
+        purchase was deleted. None: no such Income."""
+        amounts = [row.net_eur for row in self.income if not (row.asset and row.asset.transactions)]
+        return sum(amounts) if amounts else None
 
     @property
     def has_foreign(self) -> bool:
@@ -348,6 +355,7 @@ def build_portfolio(
         settings,
         now,
         current={p.asset.id: curves.Current(p.last_price, p.fx_rate_now) for p in positions},
+        income=income,
     )
     bar = _build_envelope_bar(groups, all_sales, income, histories)
 
@@ -398,7 +406,12 @@ def build_portfolio(
         sales=selected_sales,
         income=income,
         realized=realized,
-        total_performance=calc.compute_total_performance(totals, realized),
+        total_performance=calc.compute_total_performance(
+            totals,
+            realized,
+            income_eur=sum(row.net_eur for row in income),
+            reinvested_eur=sum(history.cost_eur(row.lot) for row in income if row.lot),
+        ),
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),
         curve=histories.curve(
@@ -715,7 +728,8 @@ def _build_parts(
         held_ids = {e.id for position in positions for e in position.envelopes}
         held = [(e.envelope.name, (e.envelope.id, None)) for e in bar if e.envelope.id in held_ids]
         # An Envelope that only has Income never held anything: no curve.
-        sold = [(e.envelope.id, None) for e in bar if e.progress and e.envelope.id not in held_ids]
+        sold_ids = {sale.transaction.envelope_id for sale in sales} - held_ids
+        sold = [(e.envelope.id, None) for e in bar if e.envelope.id in sold_ids]
     else:
         held = [(p.label, (envelope.id, p.asset.id)) for p in positions]
         held_ids = {position.asset.id for position in positions}

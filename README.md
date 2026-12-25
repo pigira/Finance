@@ -16,7 +16,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   CSV file ("Importer des revenus", in Paramètres). A preview shows what each row will do before
   anything is written, and importing the same file twice adds nothing. A reinvested dividend
   creates its DRIP purchase, or is attached to the one you already typed. Income is listed on the
-  dashboard and on the page of its asset; it is **not part of the gains yet**.
+  dashboard and on the page of its asset. It counts in the total gain, the total performance and
+  the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
   its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
@@ -26,7 +27,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   menu. Sales and allocation donuts (by asset, type, currency) close the page.
 - **Value over time**: the value of the selection and its net contributions ("Versements":
   purchases minus sales, fees counted) on one chart, over 1 week to 5 years or since the first
-  purchase. The gap between the two lines is the total gain. An asset without past prices is
+  purchase. The gap between the two lines, plus the income that was not reinvested, is the total
+  gain; the tooltip states the income. An asset without past prices is
   drawn from the prices you typed, and the chart then says "historique estimé".
 - **Performance over time**: a second view of the same chart, from 0 % at the start of the period
   to the percentage of the key figure.
@@ -279,7 +281,8 @@ local_perf = value_local / cost_local - 1    fx_effect = r_buy / r_now - 1
 
 Per asset, quantities and EUR amounts are summed and percentages are
 recomputed from the sums (never averaged). PRU = total EUR cost / total quantity.
-These figures are an unrealised gain, **excluding dividends**.
+These figures are an unrealised gain, **excluding dividends**: income is added in the total gain,
+the total performance and the gain of a period only.
 
 A sale takes its quantity from the oldest purchases first (FIFO), each with its
 share of the purchase fees, and the rules above then cover what is left. With
@@ -288,8 +291,14 @@ share of the purchase fees, and the rules above then cover what is left. With
 ```
 proceeds_eur = (qty * unit_price - fees) / r_sale
 realized_pl  = proceeds_eur - cost_eur of the quantity sold
-total_pct    = (pl_eur + realized_pl) / cost_eur of everything ever bought
+total_gain   = pl_eur + realized_pl + income
+total_pct    = total_gain / cost_eur of everything ever bought
 ```
+
+`income` is the net amount of each payment, at the FX rate of its payment date. A purchase paid
+for by an imported reinvested dividend is left out of "everything ever bought" and of the net
+contributions; a DRIP purchase you typed without its income is not
+(see `docs/adr/0002-income-counts-in-gains-not-contributions.md`).
 
 FIFO is a convention of this app: the realized P/L is a performance figure, not
 the taxable gain (see `docs/adr/0001-derived-fifo-allocation.md`).
@@ -299,19 +308,20 @@ Over time, for the curves, quantities come from the purchases and sales up to ea
 ```
 value(day)             = sum of quantity * price / fx_rate, all three on that day
 net_contributions(day) = cost_eur of everything bought - proceeds_eur of everything sold
-value - net_contributions = total gain
+total_gain(day)        = value - net_contributions + income received so far and not reinvested
 ```
 
 Over a Period, from the closing value of its first day to today:
 
 ```
-period_gain        = value(end) - value(start) - purchases + sales in between, fees counted
+period_gain        = value(end) - value(start) - purchases + sales + income in between, fees counted
 average_capital    = value(start) + each purchase (+) or sale (-) * share of the Period left after it
 period_performance = period_gain / average_capital          (Modified Dietz)
 ```
 
 A Period that starts before the first purchase starts at that purchase, which then counts in
-full: "Depuis l'achat", the period gain is the total gain. Without a positive average
+full: "Depuis l'achat", the period gain is the total gain, income paid before that purchase
+included. Income is never capital: it does not change the average. Without a positive average
 capital there is no percentage.
 
 ## Project layout
@@ -384,8 +394,10 @@ This report describes the first version, before Envelopes, origins and sales.
   older than their first day.
 - The percentage of a period follows the average capital: after selling almost everything early
   in the period, or buying again late in it, that capital is small and the percentage very large.
-- Income is listed but counted in no gain yet. The purchase of a reinvested dividend still counts
-  in "Versements", as if you had paid for it.
+- Cash is not tracked: a dividend paid in cash and used to buy shares adds to "Versements" like any
+  purchase. The total gain stays right.
+- Income without an asset (interest) counts for its Envelope but for no asset: the gains of the
+  assets then add up to less than the gain of the Envelope. "Gain total" states that part.
 - "Rechercher la cotation" finds listings on other exchanges by name. They are
   flagged "même nom, ISIN à vérifier": Yahoo can return a different line of the
   same company (an ADR, for instance), so check the ticker before saving.

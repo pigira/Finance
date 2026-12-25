@@ -532,8 +532,10 @@
           if (ui.detailedSelection !== this.$root.dataset.selection) ui.detailedSelection = null;
           if (!this.$refs.data) return; // the history is still loading
           data = JSON.parse(this.$refs.data.textContent);
-          data.points = data.points.map(([day, value, contributions]) => ({
-            time: Date.parse(day), value, contributions,
+          // Same sum as HistoryPoint.gain_eur in calc.py.
+          data.points = data.points.map(([day, value, contributions, income, reinvested]) => ({
+            time: Date.parse(day), value, contributions, income,
+            gain: value - contributions + income - reinvested,
           }));
           onThemeChanged = () => this.draw();
           document.addEventListener("pecule:theme-changed", onThemeChanged);
@@ -563,7 +565,9 @@
           // purchase and its fees already count. "Valeur" starts with what was bought.
           const startsBefore = inside[0].time > start && (this.view !== "value" || this.isDetailed);
           if (startsBefore) {
-            points.unshift({ time: start, value: 0, contributions: 0, periodGain: 0, performance: 0 });
+            points.unshift({
+              time: start, value: 0, contributions: 0, income: 0, gain: 0, periodGain: 0, performance: 0,
+            });
           }
           if (this.isDetailed) this.splitPoints(points, period, startsBefore);
           return points;
@@ -660,7 +664,8 @@
             value: formatAmount(point.value),
             contributions: formatAmount(point.contributions),
             paidIn: paidIn(point),
-            gain: formatGain(point.value - point.contributions),
+            gain: formatGain(point.gain),
+            income: formatAmount(point.income),
             periodGain: formatGain(point.periodGain),
             performance: ratio(point.performance),
             parts: this.isDetailed ? point.parts.map(figure) : [],
@@ -814,8 +819,11 @@
                     footer: (items) => {
                       if (isDetailed) return "";
                       const point = points[items[0].dataIndex];
+                      const total = [formatGain(point.gain) + "  Gain total"];
+                      // The gap between the two lines is not the whole gain then.
+                      if (Math.abs(point.income) >= 0.005) total.push(formatAmount(point.income) + "  dont revenus");
                       return {
-                        value: formatGain(point.value - point.contributions) + "  Gain total",
+                        value: total,
                         performance: formatGain(point.periodGain) + "  Gain de la période",
                         contributions:
                           formatSignedAmount(point.contributions - points[0].contributions) +

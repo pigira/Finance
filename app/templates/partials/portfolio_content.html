@@ -173,7 +173,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
           {{ select_attributes(dashboard_url(selection, envelope=entry.envelope, asset=none)) }}>
     <span class="envelope-tab-name">{{ entry.envelope.name }}</span>
     <span class="envelope-tab-value">{{ entry.value_eur | money }}</span>
-    <span class="envelope-tab-performance" id="envelope-performance-{{ entry.envelope.id }}">{% if entry.progress %}{{ period_performance(entry.progress) }}{% endif %}</span>
+    <span class="envelope-tab-performance" id="envelope-performance-{{ entry.envelope.id }}">{{ period_performance(entry.progress) }}</span>
   </button>
   {% endfor %}
 </div>

@@ -172,7 +172,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 <section class="card sales-card positions-card" aria-labelledby="income-title">
   <header class="card-header">
     <h2 id="income-title" class="card-title">Revenus</h2>
-    <p class="card-note">{{ view.income_eur | money }} nets reçus, non compris dans les gains</p>
+    <p class="card-note">{{ view.income_eur | money }} nets reçus, compris dans le gain total</p>
     <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
   </header>
   <table class="positions sales income">

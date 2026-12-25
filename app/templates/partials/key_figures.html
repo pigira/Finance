@@ -25,7 +25,7 @@
     <article class="card kpi">
       <h2 class="kpi-label">Gain total</h2>
       <p class="kpi-value">{{ gain(performance.pl_eur) }}</p>
-      <p class="kpi-sub">latent et réalisé, hors dividendes</p>
+      <p class="kpi-sub">latent, réalisé et revenus{% if view.income_without_asset_eur is not none %} · dont {{ view.income_without_asset_eur | money }} sans titre{% endif %}</p>
     </article>
   </div>
   <button type="button" class="btn btn-quiet more-button" id="more-figures-button" aria-controls="more-figures"
@@ -41,7 +41,7 @@
     <article class="card kpi">
       <h2 class="kpi-label">Plus-value latente</h2>
       <p class="kpi-value">{{ pl(totals.pl_eur, totals.pl_pct) }}</p>
-      {% if totals.discount_gain_eur %}<p class="kpi-sub">{{ discount_note(totals) }}</p>{% endif %}
+      {% if totals.discount_gain_eur or view.income %}<p class="kpi-sub">{% if view.income %}hors revenus {% endif %}{{ discount_note(totals) }}</p>{% endif %}
     </article>
     {% if view.sales %}
     {% set realized = view.realized %}
@@ -51,13 +51,16 @@
       <p class="kpi-sub">
         {% set tip = "Calculée en FIFO, ce n'est pas la plus-value imposable" -%}
         <span class="has-tip" tabindex="0" data-tip="{{ tip }}">méthode FIFO<span class="sr-only"> : {{ tip }}</span></span>
+        {% if view.income %}· hors revenus{% endif %}
         {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
       </p>
     </article>
+    {% endif %}
+    {% if view.sales or view.income %}
     <article class="card kpi">
       <h2 class="kpi-label">Performance totale</h2>
       <p class="kpi-value">{{ pl(performance.pl_eur, performance.pl_pct) }}</p>
-      <p class="kpi-sub">latente et réalisée, sur tous les achats, vendus compris</p>
+      <p class="kpi-sub">latent, réalisé et revenus, sur tous les achats, vendus compris</p>
     </article>
     {% endif %}
     {% if view.has_foreign %}
