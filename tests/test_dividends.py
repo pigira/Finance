@@ -371,6 +371,21 @@ def test_the_rate_of_a_dividend_in_another_currency_is_fetched(
     assert expected.build(session, settings).plan_eur == pytest.approx(210.53, abs=0.01)
 
 
+def test_a_failed_rate_is_reported_and_the_last_one_kept(
+    app: FastAPI, session: Session, settings: Settings, provider
+) -> None:
+    class NoRates(DemoFxProvider):
+        def get_rate(self, currency, on_date):
+            raise ProviderError("timed out")
+
+    session.delete(session.get(FxRate, ("USD", TODAY)))
+    session.get(FxRate, ("USD", date(2026, 6, 29))).source = "demo"  # fetched yesterday
+    session.commit()
+    report = expected.run(app.state.session_factory, provider, NoRates(), settings)
+    assert (report.failed, report.rates_failed) == (0, 1)
+    assert expected.build(session, settings).plan_eur == pytest.approx(210.53, abs=0.01)
+
+
 def test_yahoo_never_creates_income(refresh, session: Session) -> None:
     refresh()
     assert session.scalar(select(func.count()).select_from(Income)) == 0

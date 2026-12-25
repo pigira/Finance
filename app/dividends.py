@@ -25,7 +25,7 @@ from app.providers.base import PublishedDividend
 # Statuses. A confirmed date does not make the amount certain.
 ESTIMATED = "estime"
 CONFIRMED = "confirme"
-PENDING = "attendu"
+PENDING = "attendu"  # "En attente" in the interface, for less than 60 days
 NOT_RECEIVED = "attendu_non_recu"
 
 REPLACES_WITHIN = timedelta(days=30)
@@ -130,14 +130,28 @@ def _with_projections(published: Iterable[PublishedDividend]) -> list[_Dated]:
             if model is not None:
                 amount, currency = model.amount, model.currency
         is_estimated = event.amount is None
-        row = _Dated(event.ex_date, event.pay_date, amount, currency, False, is_estimated)
+        row = _Dated(
+            ex_date=event.ex_date,
+            pay_date=event.pay_date,
+            amount=amount,
+            currency=currency,
+            is_projection=False,
+            amount_is_estimated=is_estimated,
+        )
         rows.append(row)
         if not is_estimated:
             last_paid = row
 
     taken = set(replaced.values())
     rows += [
-        _Dated(day, None, rows[n].amount, rows[n].currency, True, True)
+        _Dated(
+            ex_date=day,
+            pay_date=None,
+            amount=rows[n].amount,
+            currency=rows[n].currency,
+            is_projection=True,
+            amount_is_estimated=True,
+        )
         for n, day in enumerate(projected)
         if n not in taken
     ]

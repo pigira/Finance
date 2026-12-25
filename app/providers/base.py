@@ -145,7 +145,7 @@ class PriceProvider(ABC):
     @abstractmethod
     def get_dividends(self, ticker: str) -> list[PublishedDividend]:
         """Return the past dividends, oldest first. Raises ProviderError when unavailable;
-        a security that never paid any is not an error."""
+        an Asset that never paid any is not an error."""
 
     @abstractmethod
     def get_announced_dividend(self, ticker: str) -> PublishedDividend | None:

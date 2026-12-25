@@ -39,6 +39,7 @@ SETTLING_TYPES = ("dividende", REINVESTED)
 class DividendReport:
     fetched: int = 0  # Assets, not dividends
     failed: int = 0
+    rates_failed: int = 0  # currencies of dividends without a rate of today
 
 
 @dataclass(frozen=True)
@@ -189,7 +190,7 @@ def run(
                 else:
                     report.fetched += 1
             session.commit()
-        _refresh_rates(session, fx_provider, list(asset_tickers), today, now)
+        report.rates_failed = _refresh_rates(session, fx_provider, list(asset_tickers), today, now)
     return report
 
 
@@ -248,9 +249,9 @@ def _in_major_unit(event: PublishedDividend, asset: Asset) -> PublishedDividend:
 
 def _refresh_rates(
     session: Session, provider: FxProvider, asset_ids: list[int], today: date, now: datetime
-) -> None:
+) -> int:
     """The rates that the price refresh does not fetch: a dividend in another currency than
-    its Asset, or an Asset sold since."""
+    its Asset, or an Asset sold since. Returns how many failed."""
     paid_in = select(DividendEvent.currency).where(DividendEvent.asset_id.in_(asset_ids)).distinct()
     rates = pricing.latest_fx_rates(session)
     missing = [
@@ -260,10 +261,13 @@ def _refresh_rates(
     ]
     session.rollback()  # as in `run`
     quotes = fetch_all(lambda code: fetch_rate_with_lookback(provider, code, today), missing)
+    failed = 0
     with pricing.refresh_lock:
         for currency, quote in zip(missing, quotes, strict=True):
             if quote is None or isinstance(quote, ProviderError):
                 logger.warning("rate of the dividends in %s failed: %s", currency, quote)
+                failed += 1
             else:
                 store_rate(session, quote, rate_date=today, fetched_at=now)
         session.commit()
+    return failed
