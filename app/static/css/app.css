@@ -1079,3 +1079,23 @@ a.asset-name:hover { color: var(--link); }
 .envelope-item .badge { margin-left: 6px; }
 .envelope-item .dd-note { display: block; margin-top: 2px; }
 
+
+/* ---- Revenus: the section and the preview of an import ---- */
+.income .col-asset .cell-note { white-space: normal; }
+.income-columns { margin: 8px 0; overflow-wrap: anywhere; }
+.income-rules { display: grid; gap: 6px; padding-left: 20px; color: var(--text-2); }
+.income-choice { display: flex; flex-direction: column; gap: 4px; max-width: 420px; margin-top: 8px; font-size: 0.8125rem; }
+.income-choice.checkbox { flex-direction: row; align-items: center; gap: 10px; }
+.income-warning { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; color: var(--warn); font-size: 0.8125rem; }
+.income-warning .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.income-refused { display: grid; list-style: none; }
+.income-refused li { padding: 10px 0; border-top: 1px solid var(--border); }
+.income-refused li:first-child { border-top: 0; }
+.income-envelopes { margin-top: 8px; padding: 0; border: 0; }
+.income-envelopes legend { margin-bottom: 12px; padding: 0; }
+@media (min-width: 1241px) { .income .col-envelope { white-space: nowrap; } }
+@media (min-width: 761px) and (max-width: 1240px) {
+  .income .position-row { grid-template-columns: repeat(auto-fill, minmax(95px, 1fr)); }
+}
+.position:target { background: var(--surface-raised); }
+input[type="file"] { max-width: 100%; }

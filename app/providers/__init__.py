@@ -41,6 +41,10 @@ def build_price_provider(settings: Settings) -> PriceProvider:
         from app.providers.mock import MockProvider
 
         return MockProvider()
+    if settings.price_provider == "demo":
+        from app.providers.demo import DemoProvider
+
+        return DemoProvider()
 
     # Imported only when needed: yfinance pulls in pandas, which is slow to load.
     from app.providers.yahoo import YahooProvider
@@ -54,6 +58,10 @@ def build_fx_provider(settings: Settings) -> FxProvider:
         from app.providers.mock import MockFxProvider
 
         return MockFxProvider()
+    if kind == "demo":
+        from app.providers.demo import DemoFxProvider
+
+        return DemoFxProvider()
 
     from app.providers.yahoo import YahooFxProvider, YahooProvider
 

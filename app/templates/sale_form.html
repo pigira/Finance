@@ -1,15 +1,8 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon, date_field, describedby, fees_field, field_error %}
+{% from "macros.html" import icon, date_field, describedby, fees_field, field_error, locked_field %}
 {% set page_title = "Modifier une vente" if sale else "Vendre" %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block heading %}{{ page_title }}{% endblock %}
-
-{% macro locked_field(id, label, value, wide=false) -%}
-<div class="field{% if wide %} field-wide{% endif %}">
-  <label for="{{ id }}">{{ label }}</label>
-  <input id="{{ id }}" type="text" value="{{ value }}" readonly>
-</div>
-{%- endmacro %}
 
 {% block content %}
 <form class="lot-form" method="post" action="{{ coming_from('/sales/%d' | format(sale.id) if sale else '/sales?asset_id=%d&envelope_id=%d' | format(asset.id, envelope.id), from_asset) }}" novalidate

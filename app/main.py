@@ -13,10 +13,11 @@ from app import APP_NAME
 from app.config import Settings, get_settings
 from app.db import init_db, make_engine, make_session_factory
 from app.providers import build_fx_provider, build_price_provider
-from app.routers import fragments, lots, pages, sales
+from app.routers import fragments, income, lots, pages, sales
 from app.routers import settings as settings_pages  # `settings` is the configuration below
 from app.security import SameOriginMiddleware
 from app.services import backfill, pricing
+from app.timeutil import freeze_today
 from app.web import STATIC_DIR, build_templates
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the application. Tests pass their own settings (temp database, mock providers)."""
     settings = settings or get_settings()
+    freeze_today(settings.demo_today)
     engine = make_engine(settings.database_url)
     init_db(engine)
 
@@ -50,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages.router)
     app.include_router(lots.router)
     app.include_router(sales.router)
+    app.include_router(income.router)
     app.include_router(settings_pages.router)
     app.include_router(fragments.router)
     return app

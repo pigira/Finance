@@ -11,8 +11,8 @@
       <p class="card-note">Lecture seule. Ces réglages se modifient dans le fichier <code>.env</code>, puis en redémarrant l'application.</p>
     </header>
     <dl class="settings-list">
-      <div><dt>Cours</dt><dd>{{ {"yahoo": "Yahoo Finance (yfinance)", "mock": "Démonstration, hors ligne (mock)"}.get(price_provider_name, price_provider_name) }}</dd></div>
-      <div><dt>Taux de change</dt><dd>{{ {"ecb": "BCE via Frankfurter, repli sur Yahoo Finance", "yahoo": "Yahoo Finance", "mock": "Démonstration, hors ligne (mock)"}.get(fx_provider_name, fx_provider_name) }}</dd></div>
+      <div><dt>Cours</dt><dd>{{ {"yahoo": "Yahoo Finance (yfinance)", "mock": "Démonstration, hors ligne (mock)", "demo": "Démonstration des dividendes, hors ligne (demo)"}.get(price_provider_name, price_provider_name) }}</dd></div>
+      <div><dt>Taux de change</dt><dd>{{ {"ecb": "BCE via Frankfurter, repli sur Yahoo Finance", "yahoo": "Yahoo Finance", "mock": "Démonstration, hors ligne (mock)", "demo": "Démonstration des dividendes, hors ligne (demo)"}.get(fx_provider_name, fx_provider_name) }}</dd></div>
       {% if fx_provider_name == "ecb" %}
       <div><dt>API Frankfurter</dt><dd><code>{{ settings.frankfurter_base_url }}</code></dd></div>
       {% endif %}
@@ -70,12 +70,17 @@
     </header>
     <dl class="settings-list">
       <div><dt>Base de données</dt><dd><code>{{ settings.database_url }}</code></dd></div>
-      <div><dt>Contenu</dt><dd>{{ lot_count }} achat{{ "s" if lot_count != 1 }}, {{ sale_count }} vente{{ "s" if sale_count != 1 }}, {{ asset_count }} actif{{ "s" if asset_count != 1 }}</dd></div>
+      <div><dt>Contenu</dt><dd>{{ lot_count }} achat{{ "s" if lot_count != 1 }}, {{ sale_count }} vente{{ "s" if sale_count != 1 }}, {{ asset_count }} actif{{ "s" if asset_count != 1 }}, {{ income_count }} revenu{{ "s" if income_count > 1 }}</dd></div>
     </dl>
+    <p class="settings-actions">
+      <a class="btn" href="/income/import">{{ icon("plus") }}Importer des revenus</a>
+      <span class="hint">Dividendes, intérêts et indemnités, depuis un fichier CSV.</span>
+    </p>
     <p class="settings-actions">
       <a class="btn btn-primary" href="/export/transactions.csv" download>{{ icon("download") }}Exporter CSV</a>
       <a class="btn" href="/export/envelopes.csv" download>{{ icon("download") }}Exporter les comptes</a>
-      <span class="hint">Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal).</span>
+      <a class="btn" href="/export/income.csv" download>{{ icon("download") }}Exporter les revenus</a>
+      <span class="hint">Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal). Les revenus sont au format de l'import.</span>
     </p>
   </section>
 </div>

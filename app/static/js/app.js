@@ -91,6 +91,14 @@
       location.reload();
       return;
     }
+    // The preview of an import answers a POST: asked for again with its choices, not reloaded.
+    const preview = document.getElementById("income-preview");
+    if (preview) {
+      preview.style.visibility = "hidden";
+      preview.action = "/income/preview";
+      preview.submit();
+      return;
+    }
     root.toggleAttribute("data-private", isPrivateSaved());
     Alpine.store("ui").isPrivate = isPrivate();
   }
@@ -1115,6 +1123,18 @@
           return known.length > 0 ? known[known.length - 1] : { quantity: "0", label: "0" };
         },
       });
+    });
+
+    // A linked Lot: the price follows the quantity, for the same total cost.
+    Alpine.data("splitForm", function (initial) {
+      return {
+        quantity: initial.quantity,
+        get unitPrice() {
+          const quantity = parseFrenchNumber(this.quantity);
+          if (quantity === null || quantity <= 0) return "";
+          return String(Number((initial.cost / quantity).toFixed(6))).replace(".", ",");
+        },
+      };
     });
 
     Alpine.data("lotForm", function (initial) {

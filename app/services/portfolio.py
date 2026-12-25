@@ -15,9 +15,10 @@ from app import calc
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
-from app.models import ORIGINS, Asset, Envelope, FxRate, PriceHistory, Transaction
+from app.models import ORIGINS, Asset, Envelope, FxRate, Income, PriceHistory, Transaction
 from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
+from app.services.income import all_income
 from app.timeutil import local_today, utc_now
 
 ASSET_TYPE_LABELS = {"etf": "ETF", "stock": "Actions", "fund": "Fonds"}
@@ -143,7 +144,7 @@ class EnvelopeValue:
 
     envelope: Envelope
     value_eur: float
-    progress: curves.Progress
+    progress: curves.Progress | None  # None: it only has Income
 
 
 @dataclass(frozen=True)
@@ -162,10 +163,10 @@ class PortfolioView:
     # The whole portfolio, whatever is selected.
     consolidated_positions: list[PositionView]  # one per Asset
     envelope_groups: list[EnvelopeGroupView]  # only the Envelopes with an open Position
-    envelope_bar: list[EnvelopeValue]  # every Envelope that has transactions
+    envelope_bar: list[EnvelopeValue]  # every Envelope that has transactions or Income
     portfolio_value_eur: float
     portfolio_progress: curves.Progress | None  # None without any transaction
-    is_empty: bool  # no transaction at all
+    is_empty: bool  # no transaction nor Income at all
 
     selection: Selection
     # The key figures: they add up `positions` and `sales`, both of the selection. The
@@ -174,6 +175,7 @@ class PortfolioView:
     totals: calc.PortfolioResult
     costs: calc.CostEstimate
     sales: list[SaleView]  # most recent first, Closed positions included
+    income: list[Income]  # most recent first; with an Asset, only what belongs to it
     realized: calc.RealizedResult
     total_performance: calc.TotalPerformance
     # These two stay at the level of the Envelope (or of the portfolio) when an Asset is
@@ -206,6 +208,11 @@ class PortfolioView:
         return sorted(
             {n for position in self.positions for n in position.envelopes_without_exit_tax}
         )
+
+    @property
+    def income_eur(self) -> float:
+        """Net, each payment at the rate of its own date."""
+        return sum(row.net_eur for row in self.income)
 
     @property
     def has_foreign(self) -> bool:
@@ -303,7 +310,7 @@ def build_portfolio(
     accept_sold_asset: bool = False,
 ) -> PortfolioView:
     """`envelope_id` and `asset_id` select what the page is about; an Envelope without
-    transaction, or an Asset without open Position there, is ignored (unless
+    transaction nor Income, or an Asset without open Position there, is ignored (unless
     `accept_sold_asset`: its own page exists as long as it has Sales). `origin` reduces the
     positions table to the lots of that origin."""
     now = now or utc_now()
@@ -335,13 +342,14 @@ def build_portfolio(
         position.costs = calc.add_up_costs(costs_by_asset[position.asset.id])
 
     all_sales = _all_sales(session, rates)
+    income = all_income(session)
     histories = curves.Histories(
         session,
         settings,
         now,
         current={p.asset.id: curves.Current(p.last_price, p.fx_rate_now) for p in positions},
     )
-    bar = _build_envelope_bar(groups, all_sales, histories)
+    bar = _build_envelope_bar(groups, all_sales, income, histories)
 
     # First the Envelope...
     envelope = next((e.envelope for e in bar if e.envelope.id == envelope_id), None)
@@ -356,6 +364,7 @@ def build_portfolio(
             for position in group.positions
         ]
         level_sales = [s for s in all_sales if s.transaction.envelope_id == envelope.id]
+        income = [row for row in income if row.envelope_id == envelope.id]
 
     # ... then the Asset inside it.
     selected_positions, selected_sales = level_positions, level_sales
@@ -366,6 +375,7 @@ def build_portfolio(
     if asset is not None:
         selected_positions = [p for p in level_positions if p.asset.id == asset.id]
         selected_sales = [s for s in level_sales if s.transaction.asset_id == asset.id]
+        income = [row for row in income if row.asset_id == asset.id]
 
     level_id = envelope.id if envelope else None
     for position in level_positions:
@@ -380,12 +390,13 @@ def build_portfolio(
         envelope_bar=bar,
         portfolio_value_eur=sum(group.totals.value_eur for group in groups),
         portfolio_progress=histories.progress(envelope_id=None, asset_id=None),
-        is_empty=not positions and not all_sales,  # a Closed position always has a Sale
+        is_empty=not bar,
         selection=Selection(envelope, asset, origin),
         positions=selected_positions,
         totals=totals,
         costs=calc.add_up_costs([position.costs for position in selected_positions]),
         sales=selected_sales,
+        income=income,
         realized=realized,
         total_performance=calc.compute_total_performance(totals, realized),
         table=_build_table(level_positions, origin),
@@ -590,11 +601,15 @@ def _build_envelope_groups(
 
 
 def _build_envelope_bar(
-    groups: list[EnvelopeGroupView], sales: list[SaleView], histories: curves.Histories
+    groups: list[EnvelopeGroupView],
+    sales: list[SaleView],
+    income: list[Income],
+    histories: curves.Histories,
 ) -> list[EnvelopeValue]:
-    """Largest Envelope first, then those left with Closed positions only, by name."""
+    """Largest Envelope first, then those left with Closed positions or Income only, by name."""
     held = [(group.envelope, group.totals.value_eur) for group in groups]
-    emptied = {sale.transaction.envelope for sale in sales} - {envelope for envelope, _ in held}
+    emptied = {sale.transaction.envelope for sale in sales} | {row.envelope for row in income}
+    emptied -= {envelope for envelope, _ in held}
     entries = held + [(envelope, 0.0) for envelope in sorted(emptied, key=lambda e: e.name)]
     return [
         EnvelopeValue(envelope, value, histories.progress(envelope_id=envelope.id, asset_id=None))
@@ -699,7 +714,8 @@ def _build_parts(
     if envelope is None:
         held_ids = {e.id for position in positions for e in position.envelopes}
         held = [(e.envelope.name, (e.envelope.id, None)) for e in bar if e.envelope.id in held_ids]
-        sold = [(e.envelope.id, None) for e in bar if e.envelope.id not in held_ids]
+        # An Envelope that only has Income never held anything: no curve.
+        sold = [(e.envelope.id, None) for e in bar if e.progress and e.envelope.id not in held_ids]
     else:
         held = [(p.label, (envelope.id, p.asset.id)) for p in positions]
         held_ids = {position.asset.id for position in positions}

@@ -128,6 +128,14 @@
 {% if errors.get(name) %}<p class="field-error" id="{{ name }}-error">{{ icon("alert") }}{{ errors[name] }}</p>{% endif %}
 {%- endmacro %}
 
+{# A value that this form does not change. #}
+{% macro locked_field(id, label, value, wide=false) -%}
+<div class="field{% if wide %} field-wide{% endif %}">
+  <label for="{{ id }}">{{ label }}</label>
+  <input id="{{ id }}" type="text" value="{{ value }}" readonly>
+</div>
+{%- endmacro %}
+
 {# Fields shared by the purchase form and the Sale form (both built on tradeForm in app.js). #}
 {% macro date_field(errors, label, today_iso) -%}
 <div class="field">

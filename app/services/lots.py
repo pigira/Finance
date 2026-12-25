@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
-from app.services import backfill, history, pricing
+from app.services import backfill, history, income, pricing
 from app.services.errors import FormError
 
 
@@ -53,6 +53,7 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
     transaction = Transaction(asset=asset, type="buy")
     _apply_lot_fields(transaction, form, envelope)
     session.add(transaction)
+    income.attach_to_asset(session, asset, envelope)
     session.commit()
     return transaction
 
@@ -61,11 +62,13 @@ def update_lot(
     session: Session, transaction: Transaction, form: LotForm, settings: Settings
 ) -> Transaction:
     """Edit a purchase. ISIN, exchange and currency of its asset are not editable."""
+    _check_not_linked(transaction)
     envelope = _get_envelope(session, form, current=transaction.envelope)
     # Before anything is changed: _apply_asset_fields may commit.
     history.check_edit(session, transaction, envelope, form)
     _apply_asset_fields(session, transaction.asset, form, settings)
     _apply_lot_fields(transaction, form, envelope)
+    income.attach_to_asset(session, transaction.asset, envelope)
     session.commit()
     return transaction
 
@@ -73,9 +76,31 @@ def update_lot(
 def delete_lot(session: Session, transaction: Transaction) -> None:
     """Delete a purchase. The asset row is kept even when this was its last lot:
     it simply disappears from the positions and stays available for autocomplete."""
+    _check_not_linked(transaction)
     history.check_delete(session, transaction)
     session.delete(transaction)
     session.commit()
+
+
+def correct_split(session: Session, transaction: Transaction, quantity: float) -> None:
+    """The one change allowed on a linked Lot: another quantity for the same total cost, so
+    that the price per share follows (as after a split)."""
+    history.check_quantity(session, transaction, quantity)
+    ratio = transaction.quantity / quantity
+    transaction.quantity = quantity
+    transaction.unit_price *= ratio
+    if transaction.market_price is not None:
+        transaction.market_price *= ratio
+    session.commit()
+
+
+def _check_not_linked(transaction: Transaction) -> None:
+    if transaction.income is not None:
+        raise FormError(
+            "form",
+            "Cet achat vient d'un dividende réinvesti : seule sa quantité peut être corrigée, "
+            "et il se supprime depuis « Revenus ».",
+        )
 
 
 def _get_envelope(session: Session, form: LotForm, current: Envelope | None = None) -> Envelope:

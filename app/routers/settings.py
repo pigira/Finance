@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number
-from app.models import Asset, Envelope, Transaction
+from app.models import Asset, Envelope, Income, Transaction
 from app.schemas import EnvelopeForm, french_errors
 from app.services import envelopes
 from app.services.errors import FormError
@@ -171,6 +171,7 @@ def _render_settings(
         asset_count=session.scalar(select(func.count()).select_from(Asset)),
         lot_count=session.scalar(select(func.count(Transaction.id)).where(Transaction.is_lot)),
         sale_count=session.scalar(select(func.count(Transaction.id)).where(Transaction.is_sale)),
+        income_count=session.scalar(select(func.count(Income.id))),
         envelopes=envelopes.all_envelopes(session),
         envelope_types=envelopes.ENVELOPE_TYPE_LABELS,
         effective_opening_date=envelopes.effective_opening_date,

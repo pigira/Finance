@@ -26,6 +26,7 @@ from app.main import create_app  # noqa: E402
 from app.models import Envelope, Transaction  # noqa: E402
 from app.schemas import EnvelopeForm, LotForm, SaleForm  # noqa: E402
 from app.services import backfill, envelopes, fetching, lots, pricing, sales  # noqa: E402
+from app.timeutil import freeze_today  # noqa: E402
 
 # The app only answers to its own host names (see app/security.py).
 BASE_URL = "http://127.0.0.1:8000"
@@ -128,6 +129,13 @@ def _clean_failure_registry() -> Iterator[None]:
     pricing.price_failures.clear()
     pricing.fx_failures.clear()
     backfill.clear_memory()
+
+
+@pytest.fixture(autouse=True)
+def _running_clock() -> Iterator[None]:
+    """The dividends demo stops it for the whole process."""
+    yield
+    freeze_today(None)
 
 
 @pytest.fixture(autouse=True)

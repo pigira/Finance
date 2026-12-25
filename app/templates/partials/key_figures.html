@@ -19,8 +19,8 @@
     </article>
     <article class="card kpi" id="period-gain">
       <h2 class="kpi-label">{{ gain_label() }}</h2>
-      <p class="kpi-value">{{ period_gain(view.progress) }}</p>
-      <p class="kpi-sub">hors achats et ventes{% if view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
+      <p class="kpi-value">{% if view.progress %}{{ period_gain(view.progress) }}{% else %}{{ gain(0) }}{% endif %}</p>
+      <p class="kpi-sub">hors achats et ventes{% if view.progress and view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
     </article>
     <article class="card kpi">
       <h2 class="kpi-label">Gain total</h2>

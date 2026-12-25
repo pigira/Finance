@@ -3,7 +3,7 @@
    endpoints that change data (refresh, delete a lot or a Sale, manual price). #}
 {% set selection = view.selection %}
 {% from "macros.html" import icon, pl, gain_label, period_gain, period_performance %}
-{% from "portfolio_macros.html" import delete_attributes, discount_note, not_by_origin, position_summary, sales_table with context %}
+{% from "portfolio_macros.html" import delete_attributes, discount_note, income_section, not_by_origin, position_summary, sales_table with context %}
 
 {# What a button needs to select something else: `url` comes from dashboard_url. Only the
    last click counts when several are waiting for an answer. #}
@@ -32,9 +32,13 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
   {% endif %}
   {% if not position.has_several_lots %}
   {% set lot = position.lots[0].transaction %}
+  {% if lot.income %}
+  <a href="/lots/{{ lot.id }}/edit">Corriger la quantité</a>
+  {% else %}
   <a href="/lots/{{ lot.id }}/edit">Modifier l'achat</a>
   <button type="button" class="menu-danger" popovertarget="{{ menu_id }}" popovertargetaction="hide"
           {{ delete_attributes(lot, asset) }}>Supprimer l'achat</button>
+  {% endif %}
   {% endif %}
   {% if position.open_quantities | length > 1 %}
   <p id="{{ menu_id }}-sell">Vendre depuis quel compte ?</p>
@@ -162,14 +166,14 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
           {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>
     <span class="envelope-tab-name">Tous</span>
     <span class="envelope-tab-value">{{ view.portfolio_value_eur | money }}</span>
-    <span class="envelope-tab-performance" id="envelope-performance-all">{{ period_performance(view.portfolio_progress) }}</span>
+    <span class="envelope-tab-performance" id="envelope-performance-all">{% if view.portfolio_progress %}{{ period_performance(view.portfolio_progress) }}{% endif %}</span>
   </button>
   {% for entry in view.envelope_bar %}
   <button type="button" class="envelope-tab" id="envelope-{{ entry.envelope.id }}" aria-pressed="{{ (selection.envelope is not none and selection.envelope.id == entry.envelope.id) | tojson }}"
           {{ select_attributes(dashboard_url(selection, envelope=entry.envelope, asset=none)) }}>
     <span class="envelope-tab-name">{{ entry.envelope.name }}</span>
     <span class="envelope-tab-value">{{ entry.value_eur | money }}</span>
-    <span class="envelope-tab-performance" id="envelope-performance-{{ entry.envelope.id }}">{{ period_performance(entry.progress) }}</span>
+    <span class="envelope-tab-performance" id="envelope-performance-{{ entry.envelope.id }}">{% if entry.progress %}{{ period_performance(entry.progress) }}{% endif %}</span>
   </button>
   {% endfor %}
 </div>
@@ -204,7 +208,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {% set gain_ids = ["#period-gain", "#envelope-performance-all"] %}
 {% for entry in view.envelope_bar %}{% set _ = gain_ids.append("#envelope-performance-%d" | format(entry.envelope.id)) %}{% endfor %}
 {% for position in table.positions %}{% set _ = gain_ids.append("#gain-%d" | format(position.asset.id)) %}{% endfor %}
-{% include "partials/history.html" %}
+{% if view.curve %}{% include "partials/history.html" %}{% endif %}
 
 <section class="card positions-card" aria-labelledby="positions-title">
   <header class="card-header">
@@ -245,6 +249,8 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
   {{ sales_table(view.sales, names_envelope=not selection.envelope) }}
 </section>
 {% endif %}
+
+{{ income_section(view, names_envelope=not selection.envelope) }}
 
 {% if view.positions %}
 <section class="card allocation" x-data="allocation" aria-labelledby="allocation-title">

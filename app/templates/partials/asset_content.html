@@ -2,7 +2,7 @@
    with the Asset selected from "Tous". Like the dashboard, it is the #portfolio-content that
    the HTMX endpoints answer with when something changes. #}
 {% from "macros.html" import icon, pl, pl_cell, gain_label, period_gain, local_perf_title, fx_effect_title %}
-{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, position_summary, row_actions, sales_table with context %}
+{% from "portfolio_macros.html" import annual_cost_figure, exit_cost_figure, discount_tip, discount_note, income_section, position_summary, row_actions, sales_table with context %}
 {% set asset = page.asset %}
 {% set position = page.position %}
 {% set page_url = asset_url(asset) %}
@@ -162,6 +162,8 @@
   {{ sales_table(view.sales, names_asset=false, from_asset=asset.id) }}
 </section>
 {% endif %}
+
+{{ income_section(view, names_asset=false) }}
 
 <section class="card" aria-labelledby="facts-title"{% if position %} x-data="{ editing: false }"{% endif %}>
   <header class="card-header">

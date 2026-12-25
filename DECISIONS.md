@@ -15,7 +15,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 6 | An asset without listing (manual fund) has `exchange = ''`, not NULL. | SQLite treats NULLs as distinct, which would defeat `unique(isin, exchange)`. |
 | 7 | Dates are typed as `jj/mm/aaaa` in a text field with an automatic mask; a button opens the browser's calendar. | `<input type="date">` follows the browser language and would show mm/dd/yyyy in an English browser. |
 | 8 | Numbers are typed with a decimal comma or point ("1 234,56" and "1234.56" both work). | French UI, but brokers' statements use both. |
-| 9 | The CSV export is comma-separated with ISO dates and decimal points. It holds what was typed, nothing computed: a Sale is a `type=sell` row with its Envelope and a positive quantity, and an empty `origin` (only a Lot has one). | It is a machine-readable backup, not a report. |
+| 9 | The CSV export is comma-separated with ISO dates and decimal points. It holds what was typed, nothing computed: a Sale is a `type=sell` row with its Envelope and a positive quantity, and an empty `origin` (only a Lot has one). Income has its own export, in the format of its import (#137). | It is a machine-readable backup, not a report. |
 | 10 | `python -m app.seed_demo` refuses to run on a database that already has transactions. | It must never pollute real data. |
 
 ## Prices and currencies
@@ -34,7 +34,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 20 | On-demand refreshes respect the TTL. The background task and the CLI ignore it. A ticker that just failed is not retried by the automatic page-load refresh, only by the button. | Avoids one timeout per page view for a dead ticker, while keeping a manual retry. |
 | 21 | The reason of the last failed refresh is kept in memory, not in the database. | It only feeds a tooltip; no extra table for it. |
 | 22 | "Today" (which cache row is today's, whether a purchase or Sale date is in the future) is taken in `DISPLAY_TIMEZONE`. Datetimes are stored as naive UTC. | SQLite has no time-zone type; one convention avoids off-by-one days around midnight. |
-| 23 | `PRICE_PROVIDER=mock` also switches FX to the mock unless `FX_PROVIDER` says otherwise. | "Mock" should mean fully offline. |
+| 23 | `PRICE_PROVIDER=mock` also switches FX to the mock (and `demo` to the demo) unless `FX_PROVIDER` says otherwise. | "Mock" should mean fully offline. |
 
 ## Yahoo and Frankfurter (checked against the live services)
 
@@ -108,7 +108,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 69 | The Asset and the Envelope of a Sale are read-only: to change them, delete it and enter it again. | It would be another Sale, on another history. |
 | 70 | A Closed position leaves the table, the donuts, the costs and the price refresh; its Sales stay listed and count in the KPIs. ~~A Lot sold in full cannot be reached in the interface.~~ Superseded by #116: it is on the page of its Asset. "Votre portefeuille est vide" means no transaction at all. | The dashboard is about what is held. |
 | 71 | "Vendre" and "Ventes" ignore the origin filter: the menu of Envelopes gives whole Open quantities, and every Sale stays listed. | FIFO ignores the Origin, so a Sale has none. |
-| 72 | "Ventes" lists the most recent Sale first. The Envelope bar shows the largest Envelope first, then those with only Closed positions, by name, at 0,00 €. | An emptied Envelope stays selectable, for its Sales and its Realized P/L. |
+| 72 | "Ventes" lists the most recent Sale first. The Envelope bar shows the largest Envelope first, then those with only Closed positions or only Income, by name, at 0,00 €. | An emptied Envelope stays selectable, for its Sales and its Realized P/L. |
 | 73 | In the Sale form, "Position ouverte" and "Tout vendre" give the Open quantity at the date typed, leaving out the Sale being edited. The unit price starts empty. | That is the limit the Sale is checked against. The price is the one on the broker's statement, not today's quote. |
 | 74 | "Investi" covers the open quantity only. "Plus-value réalisée" and "Performance totale" appear with the first Sale. The realized % is measured on the cost of what was sold, the total % on the cost of everything ever bought, the realized FX % as in #31. With a foreign Sale, the card shows the FX part. | Before any Sale, the two cards would repeat the others or show zero. |
 | 75 | Estimated costs cover the open quantity, and the Latent exit tax ignores the Realized P/L. Once a Sale exists, its tooltip says so and no longer calls the tax an upper bound. | An Envelope taxed only at exit (PEA, assurance-vie) will also owe tax on gains already realized. |
@@ -194,3 +194,19 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 125 | It protects from a glance or a screenshot, not from someone using the computer: the data of the charts is still in the page. The forms, Paramètres and the CSV export hide nothing. | One cannot type a hidden amount, and opening them is deliberate. |
 | 126 | The choice is a cookie, not localStorage: the server writes "•••" itself, in the `money` and `qty` filters; the `price` filter, for prices per share, never hides. The server renews the cookie at each page. | No amount shows for an instant at load, and a new figure is hidden unless one decides otherwise. Safari drops a cookie set by a script after 7 days. |
 | 127 | Switching loads the page again, except on a form, which keeps what was typed. A page shown again (another tab, "Back") checks the choice first. "Plus de chiffres" and "Détailler" close (#35, #112). | A redraw could be overtaken by a refresh asked for before the switch, with its amounts. |
+
+## Income
+
+| # | Decision | Why |
+|---|---|---|
+| 128 | Income is imported from Paramètres, and from the "Revenus" section once it exists. The sidebar does not change. | Importing is rare; the section only exists when there is Income. |
+| 129 | The preview writes nothing and asks for no FX rate. The file travels in the page, and "Importer" works everything out again: if the result differs from what was shown, the new preview is shown instead. | Nothing to store or clean up on the server, and nobody imports rows they have not seen. |
+| 130 | An import is all or nothing for the rows it announces: one missing FX rate and nothing is saved. An invalid row, by contrast, is left out from the preview on. | A half-done import is hard to check. An invalid row is known beforehand. |
+| 131 | Two rows are the same Income with the same Envelope, date, type, ISIN (or title without one), currency and net. Those already in the database are counted, not just looked for: accepting a duplicate once is enough. | GitHub issue #28: importing the same file again must add nothing, accepted duplicates included. |
+| 132 | An Income is attached to an Asset only if its ISIN has a purchase in the same Envelope; otherwise it is saved without one, and attached with the first purchase entered later. With several listings, the preview asks. | An ISIN alone does not say which listing is held. |
+| 133 | A Reinvested dividend is attached to an existing DRIP Lot of the same Asset and Envelope, at most 7 days and 1 % of the quantity apart; "Créer un autre achat" declines. Otherwise it creates its Lot, without fees, at the price of the file converted into the currency of the Asset. | A Lot already typed by hand would count twice. |
+| 134 | A linked Lot is read-only except for its quantity: the new one is typed, and the price follows at constant total cost. | It covers a stock split without letting the Lot and its Income disagree. |
+| 135 | Deleting the Income deletes the Lot it created, and only detaches one typed by hand. A linked Lot has no delete button. A deletion that would leave a Sale without shares is refused. | One place to undo an import, and nothing typed by hand disappears with it. |
+| 136 | Until the gains include Income (GitHub issue #29), "Revenus" says "non compris dans les gains", and the Lot of a Reinvested dividend counts in the Net contributions like a DRIP Lot typed by hand. | Changing one without the other would make the gains wrong. |
+| 137 | The export of the Income has the columns of the import. The shares and the price of a Reinvested dividend come from its Lot. | It can be imported again, here (0 rows) or in an empty copy. After a split, it holds the corrected quantity. |
+| 138 | The dividends demo has its own database, script and providers, and a frozen date accepted only with them. It ignores the environment and never overwrites. Its past prices are flat. | The expected figures depend on the date, and a frozen date on real data would be wrong without anyone noticing. |
