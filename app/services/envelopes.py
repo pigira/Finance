@@ -1,4 +1,4 @@
-"""Envelopes ("comptes"): the tax wrappers that hold Lots and Sales."""
+"""Envelopes ("comptes"): the tax wrappers that hold Lots, Sales and Income."""
 
 from datetime import date
 
@@ -143,6 +143,10 @@ def delete_envelope(session: Session, envelope: Envelope) -> None:
             "form",
             f"« {envelope.name} » contient des achats ou des ventes : supprimez-les d'abord, "
             "ou déplacez les achats vers un autre compte.",
+        )
+    if envelope.income:
+        raise FormError(
+            "form", f"« {envelope.name} » contient des revenus : supprimez-les d'abord."
         )
     if session.scalar(select(func.count()).select_from(Envelope)) == 1:
         raise FormError("form", "Il faut au moins un compte pour enregistrer un achat.")

@@ -12,6 +12,10 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 
 {# Edit and delete a Lot or a Sale. `from_asset`: id of the Asset, on its own page. #}
 {% macro row_actions(transaction, asset, from_asset=none, is_last=false) -%}
+{% if transaction.is_lot and transaction.income %}
+<a class="icon-btn" href="{{ coming_from("/lots/%d/edit" | format(transaction.id), from_asset) }}" title="Corriger la quantité (division de l'action)"
+   aria-label="Corriger la quantité de l'achat du {{ transaction.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
+{% else %}
 {% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) %}
 {% set this_one, the_one = ("cette vente", "la vente") if transaction.is_sale else ("cet achat", "l'achat") %}
 <a class="icon-btn" href="{{ coming_from(url ~ "/edit", from_asset) }}" title="Modifier {{ this_one }}"
@@ -19,6 +23,7 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 <button type="button" class="icon-btn icon-btn-danger" title="Supprimer {{ this_one }}"
         aria-label="Supprimer {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})"
         {{ delete_attributes(transaction, asset, is_last) }}>{{ icon("trash") }}</button>
+{% endif %}
 {%- endmacro %}
 
 {# Estimated costs (calc.CostEstimate). The exit tax is unknown (None) for an Envelope
@@ -159,4 +164,59 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   </tbody>
   {% endfor %}
   </table>
+{%- endmacro %}
+
+{# The "Revenus" section, beside "Ventes". `names_asset`: not on the page of an Asset. #}
+{% macro income_section(view, names_asset=true, names_envelope=true) -%}
+{% if view.income %}
+<section class="card sales-card positions-card" aria-labelledby="income-title">
+  <header class="card-header">
+    <h2 id="income-title" class="card-title">Revenus</h2>
+    <p class="card-note">{{ view.income_eur | money }} nets reçus, non compris dans les gains</p>
+    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
+  </header>
+  <table class="positions sales income">
+    <thead>
+      <tr>
+        <th scope="col" class="col-date">Date</th>
+        <th scope="col" class="col-asset">{{ "Titre" if names_asset else "Type" }}</th>
+        {% if names_envelope %}<th scope="col" class="col-envelope">Compte</th>{% endif %}
+        <th scope="col">Brut</th>
+        <th scope="col">Retenue</th>
+        <th scope="col">Net</th>
+        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    {% for row in view.income %}
+    {% set type_label = income_type_labels[row.type] %}
+    <tbody class="position" id="income-{{ row.id }}">
+      <tr class="position-row">
+        <td data-label="Date" class="col-date">{{ row.pay_date | date_fr }}</td>
+        <td class="col-asset">
+          {% if not names_asset %}<span class="asset-name">{{ type_label }}</span>
+          {% else %}
+          {% if row.asset and row.asset.transactions %}<a class="asset-name" href="{{ asset_url(row.asset) }}" title="Ouvrir la fiche">{{ row.asset.name }}</a>
+          {% else %}<span class="asset-name">{{ row.title }}</span>{% endif %}
+          <span class="cell-note">{{ type_label }}{% if row.isin and not row.asset %} · {{ row.isin }}, sans achat dans ce compte{% endif %}</span>
+          {% endif %}
+          {% if row.lot %}<span class="cell-note">{{ row.lot.quantity | qty }} parts à {{ row.lot.unit_price | price(row.lot.asset.currency) }}</span>{% endif %}
+        </td>
+        {% if names_envelope %}<td data-label="Compte" class="col-envelope">{{ row.envelope.name }}</td>{% endif %}
+        <td data-label="Brut">{{ row.gross | money(row.currency) }}</td>
+        <td data-label="Retenue">{{ row.withholding | money(row.currency) }}</td>
+        <td data-label="Net">{{ row.net | money(row.currency) }}
+          {% if row.fx_rate %}<span class="cell-note" title="1 EUR = {{ row.fx_rate | rate }} {{ row.currency }} à la date de paiement">soit {{ row.net_eur | money }}</span>{% endif %}
+        </td>
+        <td class="col-actions"><div class="actions">
+          <button type="button" class="icon-btn icon-btn-danger" title="Supprimer ce revenu"
+                  aria-label="Supprimer le revenu du {{ row.pay_date | date_fr }} ({{ row.title }})"
+                  hx-delete="/income/{{ row.id }}" hx-target="#portfolio-content" hx-swap="outerHTML"
+                  hx-confirm="Supprimer le revenu du {{ row.pay_date | date_fr }} ({{ row.title }}{% if not private_mode() %}, {{ row.net | money(row.currency) }}{% endif %}) ?{% if row.lot_created %} L'achat DRIP créé par l'import sera supprimé avec lui.{% elif row.lot %} L'achat DRIP auquel il est rattaché est conservé.{% endif %}">{{ icon("trash") }}</button>
+        </div></td>
+      </tr>
+    </tbody>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
 {%- endmacro %}

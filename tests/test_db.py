@@ -406,3 +406,54 @@ def test_an_unknown_origin_is_refused_by_the_database(tmp_path: Path, script: st
     )
     with engine.connect() as connection, pytest.raises(IntegrityError, match="origin"):
         connection.execute(text(insert))
+
+
+# ---- version 5: the table of the Income -------------------------------------------
+
+V4_DATABASE = (
+    V3_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (3,", "INSERT INTO schema_version VALUES (4,"
+    )
+    + "".join(
+        f"ALTER TABLE {table} ADD COLUMN {name} {sql_type};\n"
+        for table, columns in db.V4_COLUMNS.items()
+        for name, sql_type in columns.items()
+    )
+    + """
+UPDATE transactions SET origin = 'drip', market_price = 92.5 WHERE id = 2;
+INSERT INTO price_history VALUES (1, '2026-11-20', 95.0, 'yahoo', '2026-11-20 10:00:00');
+INSERT INTO fx_rates VALUES ('USD', '2026-11-20', 1.1, 'ecb', '2026-11-20 10:00:00');
+"""
+)
+
+
+def test_v4_migration_only_adds_a_table(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V4_DATABASE)
+    tables = ("transactions", "assets", "envelopes", "price_history", "fx_rates")
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+
+    init_db(make_engine(f"sqlite:///{path}"))
+
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert rows(path, "cash_movements") == []
+    assert rows(path, "schema_version", "version") == [(5,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v4-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
+@pytest.mark.parametrize(
+    "script", ["", V1_SCHEMA + V1_PURCHASES, V2_DATABASE, V3_DATABASE, V4_DATABASE]
+)
+def test_the_income_table_is_the_same_whatever_the_version_before(
+    tmp_path: Path, script: str
+) -> None:
+    path = old_database(tmp_path, script)
+    init_db(make_engine(f"sqlite:///{path}"))
+    init_db(make_engine(f"sqlite:///{tmp_path}/new.db"))
+    definition = "SELECT sql FROM sqlite_master WHERE tbl_name = 'cash_movements' ORDER BY name"
+    with (
+        closing(sqlite3.connect(path)) as migrated,
+        closing(sqlite3.connect(tmp_path / "new.db")) as new,
+    ):
+        assert migrated.execute(definition).fetchall() == new.execute(definition).fetchall()

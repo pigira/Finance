@@ -5,6 +5,7 @@ are still open, and whether a change would leave a Sale without enough shares to
 """
 
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date
 
 from sqlalchemy import select
@@ -92,6 +93,15 @@ def check_edit(
     # Same key, so it keeps its place in the order of entry.
     entries[transaction.id] = (envelope.id, _movement_of_form(transaction.id, form))
     _refuse_oversold(entries, touched, changed=transaction.id)
+
+
+def check_quantity(session: Session, transaction: Transaction, quantity: float) -> None:
+    """Before only the quantity of a Lot changes."""
+    entries = _stored_entries(session, transaction.asset)
+    envelope_id, movement = entries[transaction.id]
+    content = replace(movement.content, quantity=quantity)
+    entries[transaction.id] = (envelope_id, replace(movement, content=content))
+    _refuse_oversold(entries, {envelope_id}, changed=transaction.id)
 
 
 def check_delete(session: Session, transaction: Transaction) -> None:

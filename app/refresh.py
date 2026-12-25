@@ -14,11 +14,13 @@ from app.config import get_settings
 from app.db import init_db, make_engine, make_session_factory
 from app.providers import build_fx_provider, build_price_provider
 from app.services import backfill, pricing
+from app.timeutil import freeze_today
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     settings = get_settings()
+    freeze_today(settings.demo_today)
     engine = make_engine(settings.database_url)
     init_db(engine)
 

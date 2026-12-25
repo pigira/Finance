@@ -25,7 +25,7 @@ from app.models import ENVELOPE_TYPES, ORIGINS
 from app.providers.base import is_iso_currency, parse_currency_input
 
 # fx_source values that mean "the rate came from a provider and was not edited".
-PROVIDER_FX_SOURCES = ("ecb", "yahoo", "mock")
+PROVIDER_FX_SOURCES = ("ecb", "yahoo", "mock", "demo")
 
 
 def parse_decimal(value: Any) -> Any:

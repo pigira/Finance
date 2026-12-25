@@ -1,0 +1,38 @@
+{# The form of a linked Lot: paid for by a Reinvested dividend, only its quantity changes. #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, describedby, field_error, locked_field %}
+{% block title %}Corriger la quantité{% endblock %}
+{% block heading %}Corriger la quantité{% endblock %}
+
+{% block content %}
+<form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id), from_asset) }}" novalidate
+      x-data='splitForm({{ form_state | tojson }})'>
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ errors.form or "La correction n'a pas été enregistrée : vérifiez la quantité." }}</p>
+  {% endif %}
+  <section class="card form-section" aria-labelledby="split-title">
+    <header class="card-header">
+      <h2 id="split-title" class="card-title">{{ lot.asset.name }}</h2>
+      <p class="card-note">Cet achat vient d'un <a href="{{ asset_url(lot.asset) }}#income-{{ lot.income.id }}">dividende réinvesti</a> : seule sa quantité peut être corrigée, par exemple après une division de l'action. Le coût total ne change pas.</p>
+    </header>
+    <div class="form-grid">
+      {{ locked_field("trade_date", "Date d'achat", lot.trade_date | date_fr) }}
+      {{ locked_field("envelope", "Compte", lot.envelope.name) }}
+      <div class="field">
+        <label for="quantity">Quantité</label>
+        <input id="quantity" name="quantity" type="text" inputmode="decimal" autocomplete="off"
+               value="{{ form_state.quantity }}" x-model="quantity" {{ describedby(errors, "quantity") }}>
+        {{ field_error(errors, "quantity") }}
+      </div>
+      <div class="field">
+        <label for="unit_price">Prix unitaire <span class="label-note">en {{ lot.asset.currency }}, recalculé</span></label>
+        <input id="unit_price" type="text" readonly value="{{ lot.unit_price | input_number }}" :value="unitPrice">
+      </div>
+    </div>
+  </section>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}Enregistrer la correction</button>
+    <a class="btn" href="{{ way_back(from_asset) }}">Annuler</a>
+  </div>
+</form>
+{% endblock %}

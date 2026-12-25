@@ -17,7 +17,7 @@ from app.providers.base import (
     PriceProvider,
     quoted_currency_code,
 )
-from app.schemas import LotForm, french_errors
+from app.schemas import LotForm, check_positive, french_errors, parse_decimal
 from app.services import envelopes, lots, pricing
 from app.services.errors import FormError
 from app.timeutil import local_today
@@ -67,6 +67,8 @@ def edit_lot_page(
     request: Request, lot_id: int, session: Session = Depends(get_session)
 ) -> HTMLResponse:
     lot = _get_lot_or_404(session, lot_id)
+    if lot.income is not None:
+        return _render_split_form(request, session, lot, format_input_number(lot.quantity))
     return _render_form(request, session, values=_lot_values(lot), lot=lot)
 
 
@@ -107,6 +109,8 @@ def update_lot(
     fx_provider: FxProvider = Depends(get_fx_provider),
 ):
     lot = _get_lot_or_404(session, lot_id)
+    if lot.income is not None:
+        return _correct_split(request, session, lot, data.get("quantity", ""))
     # The identity of the asset is not editable: ignore whatever the form sent for it.
     data = {**data, **_identity_values(lot.asset)}
     try:
@@ -151,6 +155,39 @@ def _get_lot_or_404(session: Session, lot_id: int) -> Transaction:
     if lot is None or not lot.is_lot:
         raise HTTPException(status_code=404, detail="Achat introuvable")
     return lot
+
+
+def _correct_split(request: Request, session: Session, lot: Transaction, typed: str):
+    """What the form of a linked Lot posts: a quantity, and nothing else."""
+    try:
+        quantity = parse_decimal(typed)
+        if quantity is None:
+            raise ValueError("Quantité requise")
+        lots.correct_split(session, lot, check_positive(quantity))
+    except ValueError as exc:
+        return _render_split_form(request, session, lot, typed, {"quantity": str(exc)})
+    except FormError as exc:
+        return _render_split_form(request, session, lot, typed, {exc.field: exc.message})
+    return redirect_after_save(request, lot.asset)
+
+
+def _render_split_form(
+    request: Request,
+    session: Session,
+    lot: Transaction,
+    typed: str,
+    errors: dict[str, str] | None = None,
+) -> HTMLResponse:
+    context = page_context(
+        request,
+        session,
+        "portfolio",
+        lot=lot,
+        errors=errors or {},
+        from_asset=from_asset(request),
+        form_state={"quantity": typed, "cost": lot.quantity * lot.unit_price},
+    )
+    return render(request, "lot_split_form.html", context, status_code=422 if errors else 200)
 
 
 def _identity_values(asset: Asset) -> dict[str, str]:

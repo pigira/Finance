@@ -25,6 +25,7 @@ from app.providers.base import (
 )
 from app.services.curves import GAIN_LABELS
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
+from app.services.income import TYPE_LABELS as INCOME_TYPE_LABELS
 from app.services.portfolio import (
     ORIGIN_LABELS,
     PortfolioView,
@@ -71,6 +72,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         envelope_type_labels=ENVELOPE_TYPE_LABELS,
         origin_labels=ORIGIN_LABELS,
         gain_labels=GAIN_LABELS,
+        income_type_labels=INCOME_TYPE_LABELS,
         dashboard_url=dashboard_url,
         asset_url=asset_url,
         coming_from=coming_from,

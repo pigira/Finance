@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import get_session
-from app.services.export import envelopes_csv, transactions_csv
+from app.services.export import envelopes_csv, income_csv, transactions_csv
 from app.timeutil import local_today
 from app.web import asset_content, get_settings, page_context, render, view_of
 
@@ -50,6 +50,14 @@ def export_envelopes(
     settings: Settings = Depends(get_settings),
 ) -> Response:
     return _csv_download("comptes", envelopes_csv(session), settings)
+
+
+@router.get("/export/income.csv")
+def export_income(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    return _csv_download("revenus", income_csv(session), settings)
 
 
 def _csv_download(name: str, content: str, settings: Settings) -> Response:

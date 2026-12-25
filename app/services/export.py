@@ -1,5 +1,5 @@
-"""CSV exports of the transactions and the envelopes (a plain-text backup of what the
-owner typed)."""
+"""CSV exports of the transactions, the envelopes and the Income (a plain-text backup of what the
+owner typed or imported)."""
 
 import csv
 import io
@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Envelope, Transaction
+from app.services import income, income_file
 from app.services.envelopes import COST_FIELDS
 
 CSV_COLUMNS = [
@@ -104,6 +105,11 @@ def envelopes_csv(session: Session) -> str:
             ]
         )
     return buffer.getvalue()
+
+
+def income_csv(session: Session) -> str:
+    """All the Income in the format of the import, unlike the two others; the oldest first."""
+    return income_file.write(reversed(income.all_income(session)))
 
 
 def _number(value: float | None) -> str:

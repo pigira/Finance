@@ -28,6 +28,11 @@ ORIGINS = ("standard", "espp", "rsu", "drip")
 DEFAULT_ENVELOPE_NAME = "Compte par défaut"
 
 
+# What an Envelope can receive, as spelled in the CSV file and in the database.
+REINVESTED = "dividende_reinvesti"
+INCOME_TYPES = ("dividende", "interet", "indemnite", REINVESTED)
+
+
 class SchemaVersion(Base):
     """Single row holding the schema version, for future migrations."""
 
@@ -38,7 +43,8 @@ class SchemaVersion(Base):
 
 
 class Envelope(Base):
-    """A named tax wrapper ("compte": PEA, CTO...) opened at one broker. Holds Lots and Sales."""
+    """A named tax wrapper ("compte": PEA, CTO...) opened at one broker. Holds Lots,
+    Sales and Income."""
 
     __tablename__ = "envelopes"
     __table_args__ = (
@@ -71,6 +77,7 @@ class Envelope(Base):
     exit_tax_rate_after_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="envelope")
+    income: Mapped[list["Income"]] = relationship(back_populates="envelope")
 
 
 class Asset(Base):
@@ -147,6 +154,8 @@ class Transaction(Base):
 
     asset: Mapped[Asset] = relationship(back_populates="transactions")
     envelope: Mapped[Envelope] = relationship(back_populates="transactions")
+    # The Reinvested dividend that paid for this Lot: such a "linked Lot" is read-only.
+    income: Mapped["Income | None"] = relationship(back_populates="lot")
 
     # Hybrids: they also work in a query, as in select(...).where(Transaction.is_lot).
     @hybrid_property
@@ -156,6 +165,51 @@ class Transaction(Base):
     @hybrid_property
     def is_sale(self) -> bool:
         return self.type == "sell"
+
+
+class Income(Base):
+    """Money an Envelope actually received without selling, as its broker reported it.
+    Imported from a CSV file (services/income_import.py), never edited."""
+
+    __tablename__ = "cash_movements"
+    __table_args__ = (
+        CheckConstraint(
+            f"type in ({', '.join(repr(code) for code in INCOME_TYPES)})",
+            name="ck_cash_movements_type",
+        ),
+        UniqueConstraint("lot_id", name="uq_cash_movements_lot"),
+        Index("ix_cash_movements_envelope_date", "envelope_id", "pay_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    envelope_id: Mapped[int] = mapped_column(ForeignKey("envelopes.id"))
+    # NULL: interest, or an ISIN never bought in this Envelope (yet).
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), nullable=True)
+    isin: Mapped[str | None] = mapped_column(String(12), nullable=True)  # as in the file
+    title: Mapped[str] = mapped_column(String(200))  # as in the file
+    # The Lot of a Reinvested dividend, and whether the import created it (False: it was
+    # already entered, and the import attached it).
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    lot_created: Mapped[bool] = mapped_column(Boolean, default=False)
+    type: Mapped[str] = mapped_column(String(20))
+    pay_date: Mapped[date] = mapped_column(Date)
+    gross: Mapped[float] = mapped_column(Float)
+    withholding: Mapped[float] = mapped_column(Float)  # negative: a refund
+    net: Mapped[float] = mapped_column(Float)  # negative: a cancellation
+    currency: Mapped[str] = mapped_column(String(3))
+    # Currency units per 1 EUR on pay_date. NULL in EUR, as for the lots.
+    fx_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    source: Mapped[str] = mapped_column(String(200))  # where the row comes from
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    envelope: Mapped[Envelope] = relationship(back_populates="income")
+    asset: Mapped[Asset | None] = relationship()
+    lot: Mapped[Transaction | None] = relationship(back_populates="income")
+
+    @property
+    def net_eur(self) -> float:
+        return self.net / (self.fx_rate or 1.0)
 
 
 # Ends the `source` of a past price or rate fetched later, to draw the curves

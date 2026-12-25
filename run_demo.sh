@@ -2,6 +2,9 @@
 # Start Pécule with offline demo data (mock prices, no network needed for the data).
 # Works on macOS and Linux:   ./run_demo.sh      (PORT=8001 ./run_demo.sh to change the port)
 #
+# ./run_demo.sh dividendes   starts the dividends demo instead: fictional accounts, frozen on
+# 30/06/2026, in which to import fixtures/dividendes_demo.csv (data/demo_dividendes.db).
+#
 # It creates .venv on the first run, installs the requirements, creates the demo
 # database data/demo.db if missing (your real data/portfolio.db is never touched),
 # then starts the server on 127.0.0.1.
@@ -36,11 +39,20 @@ fi
 source .venv/bin/activate
 pip install --quiet -r requirements.txt
 
-export DATABASE_URL="sqlite:///./data/demo.db"
-export PRICE_PROVIDER="mock"
-
-if [ ! -f data/demo.db ]; then
-  python -m app.seed_demo
+if [ "${1:-}" = "dividendes" ]; then
+  export DATABASE_URL="sqlite:///./data/demo_dividendes.db"
+  export PRICE_PROVIDER="demo"
+  export FX_PROVIDER="demo"
+  export DEMO_TODAY="2026-06-30"
+  if [ ! -f data/demo_dividendes.db ]; then
+    python -m app.seed_dividends
+  fi
+else
+  export DATABASE_URL="sqlite:///./data/demo.db"
+  export PRICE_PROVIDER="mock"
+  if [ ! -f data/demo.db ]; then
+    python -m app.seed_demo
+  fi
 fi
 
 echo

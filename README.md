@@ -12,6 +12,11 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   never exceed what was held on their date. The "Ventes" section lists them with
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
+- **Income** ("Revenus": dividends, reinvested dividends, interest, compensation) is imported from a
+  CSV file ("Importer des revenus", in Paramètres). A preview shows what each row will do before
+  anything is written, and importing the same file twice adds nothing. A reinvested dividend
+  creates its DRIP purchase, or is attached to the one you already typed. Income is listed on the
+  dashboard and on the page of its asset; it is **not part of the gains yet**.
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
   its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
@@ -92,6 +97,17 @@ the demo database and the server, and never touches `data/portfolio.db`):
 
 Then open <http://127.0.0.1:8000>. The manual steps are below.
 
+The dividends demo is another database, `data/demo_dividendes.db`, with fictional accounts, fixed
+prices and a date frozen on 30/06/2026:
+
+```bash
+./run_demo.sh dividendes
+```
+
+It starts without any income: import `fixtures/dividendes_demo.csv` from Paramètres, then
+`fixtures/dividendes_demo_doublon.csv` to see a duplicate. To start again, stop the server and
+delete `data/demo_dividendes.db`.
+
 The mock providers return fixed prices, so no network is needed. Use a separate
 database file to keep the demo away from your real data:
 
@@ -123,8 +139,9 @@ Copy `.env.example` to `.env` and edit it. Every variable is optional.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///./data/portfolio.db` | SQLite file. |
-| `PRICE_PROVIDER` | `yahoo` | `yahoo` (live, through yfinance) or `mock` (offline, deterministic). |
-| `FX_PROVIDER` | `auto` | `auto`, `frankfurter`, `yahoo` or `mock`. `auto` means Frankfurter with a Yahoo fallback, or mock when `PRICE_PROVIDER=mock`. |
+| `PRICE_PROVIDER` | `yahoo` | `yahoo` (live, through yfinance), `mock` (offline, deterministic) or `demo` (offline, prices of the dividends demo). |
+| `FX_PROVIDER` | `auto` | `auto`, `frankfurter`, `yahoo`, `mock` or `demo`. `auto` means Frankfurter with a Yahoo fallback, or the same as `PRICE_PROVIDER` when that is `mock` or `demo`. |
+| `DEMO_TODAY` | none | Date (`2026-06-30`) the app takes for today. Refused unless `PRICE_PROVIDER=demo`. |
 | `FRANKFURTER_BASE_URL` | `https://api.frankfurter.dev/v1` | Base URL of the ECB rates API. |
 | `HTTP_TIMEOUT_SECONDS` | `5` | Timeout of every outgoing request. |
 | `PRICE_TTL_MINUTES` | `15` | On-demand refreshes skip anything fetched more recently. |
@@ -180,6 +197,29 @@ On Windows, the equivalent is a Task Scheduler task running
 `.venv\Scripts\python.exe -m app.refresh` with the project folder as its
 start directory.
 
+## Importing income
+
+The file is a CSV in UTF-8, with semicolons, decimal points, ISO dates and these columns
+(`fixtures/dividendes_demo.csv` is an example):
+
+```
+date_paiement;compte;type;titre;isin;devise;brut;retenue;net;parts_reinvesties;valeur_liquidative;source
+```
+
+- `type` is `dividende`, `dividende_reinvesti`, `interet` or `indemnite`.
+- `net` must be `brut - retenue`, to the cent. A negative `retenue` is a refund, a negative `net`
+  a cancellation.
+- `compte` is the name of an account; the preview asks which one an unknown name stands for.
+- `parts_reinvesties` and `valeur_liquidative` are for a reinvested dividend, whose asset must
+  already have a purchase in that account.
+- An invalid row is reported and left out; the others can still be imported. Two identical rows
+  in one file are reported as a duplicate, imported only if you tick it.
+- An income whose asset was never bought in that account is kept without an asset, and attached
+  when you enter the first purchase.
+
+A purchase that comes from a reinvested dividend is read-only, except its quantity (after a stock
+split), and is deleted with its income.
+
 ## Backup
 
 Everything lives in one file, `data/portfolio.db`. SQLite's online backup is
@@ -197,7 +237,8 @@ To restore, stop the app and copy the backup over `data/portfolio.db`.
 
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
 every purchase and sale (also available at `/export/transactions.csv`), and **Exporter les
-comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). The CSV holds
+comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
+revenus** (`/export/income.csv`) writes a file that can be imported again. The CSV holds
 what you typed; prices and rates are a cache and can always be fetched again.
 
 ## Tests and lint
@@ -285,18 +326,21 @@ app/
   schemas.py         validation of the purchase, sale and envelope forms
   formatting.py      French number and date formatting
   security.py        Host and Origin checks
-  providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py
+  providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py, demo.py
   web.py             helpers shared by the routers
   timeutil.py        dates and time zone
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
-                     curves.py (value over time, its parts, period gains), envelopes.py, export.py
-  routers/           pages.py, lots.py, sales.py, settings.py (Paramètres, Comptes),
+                     curves.py (value over time, its parts, period gains), envelopes.py, export.py,
+                     income.py, income_file.py (CSV format), income_import.py (preview, import)
+  routers/           pages.py, lots.py, sales.py, income.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/
   refresh.py         python -m app.refresh
   seed_demo.py       python -m app.seed_demo
+  seed_dividends.py  python -m app.seed_dividends
   smoke_live.py      python -m app.smoke_live
+fixtures/            fictional data of the dividends demo
 tests/
 ```
 
@@ -340,7 +384,8 @@ This report describes the first version, before Envelopes, origins and sales.
   older than their first day.
 - The percentage of a period follows the average capital: after selling almost everything early
   in the period, or buying again late in it, that capital is small and the percentage very large.
-- No dividends: neither the unrealized nor the realized P/L includes income.
+- Income is listed but counted in no gain yet. The purchase of a reinvested dividend still counts
+  in "Versements", as if you had paid for it.
 - "Rechercher la cotation" finds listings on other exchanges by name. They are
   flagged "même nom, ISIN à vérifier": Yahoo can return a different line of the
   same company (an ADR, for instance), so check the ticker before saving.

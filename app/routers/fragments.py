@@ -36,7 +36,12 @@ from app.web import (
 
 router = APIRouter()
 
-FX_SOURCE_LABELS = {"ecb": "BCE", "yahoo": "Yahoo Finance", "mock": "de démonstration"}
+FX_SOURCE_LABELS = {
+    "ecb": "BCE",
+    "yahoo": "Yahoo Finance",
+    "mock": "de démonstration",
+    "demo": "de démonstration",
+}
 
 
 @router.post("/refresh", response_class=HTMLResponse)
