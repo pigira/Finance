@@ -1,0 +1,380 @@
+"""The "Dividendes" page, on the dividends demo, as of 30/06/2026."""
+
+import json
+import re
+from collections.abc import Callable
+from datetime import date, timedelta
+from html import unescape
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.formatting import HIDDEN, NBSP
+from app.models import DividendEvent, FxRate
+from app.providers.base import ProviderError
+from app.schemas import EnvelopeForm
+from app.services import envelopes
+from app.timeutil import utc_now
+from app.web import PRIVATE_COOKIE
+from tests.test_dividends import Provider
+from tests.test_income import DEMO_FILE, HEADER, import_file, income_row
+
+
+@pytest.fixture
+def settings(dividends_demo: Settings) -> Settings:
+    return dividends_demo
+
+
+@pytest.fixture
+def imported(client: TestClient) -> None:
+    assert import_file(client, DEMO_FILE) == 17
+
+
+def text_of(markup: str) -> str:
+    """What is read, on one line."""
+    markup = re.sub(r"<script.*?</script>", "", markup, flags=re.DOTALL)
+    return " ".join(re.sub(r"<[^>]*>", " ", unescape(markup)).replace(NBSP, " ").split())
+
+
+def get(client: TestClient, url: str = "/dividendes") -> str:
+    answer = client.get(url)
+    assert answer.status_code == 200
+    return answer.text
+
+
+def key_figures(page: str) -> dict[str, tuple[str, str]]:
+    """Label -> value and note under it."""
+    cards = re.findall(r'<article class="card kpi".*?</article>', page, re.DOTALL)
+    parts = [re.findall(r"<(?:h2|p) .*?</(?:h2|p)>", card, re.DOTALL) for card in cards]
+    return {text_of(label): (text_of(value), text_of(note)) for label, value, note in parts}
+
+
+# ---- key figures -----------------------------------------------------------------
+
+
+def test_the_key_figures_of_the_demo(client: TestClient, imported: None) -> None:
+    figures = key_figures(get(client))
+    assert {label: value for label, (value, _) in figures.items()} == {
+        "Reçu en 2026": "29,62 €",
+        "Reçu au total": "225,62 €",
+        "Attendu sur 12 mois": "210,53 €",
+        "Rendement sur coût": "2,37 %",
+    }
+    notes = [note for _, note in figures.values()]
+    assert [re.match(r"\w+", note)[0] for note in notes] == ["net", "net", "brut", "brut"]
+
+
+def test_the_page_is_in_the_navigation(client: TestClient) -> None:
+    assert 'href="/dividendes"' in client.get("/").text
+    link = re.search(r'<a class="nav-link" href="/dividendes"[^>]*>', get(client))[0]
+    assert 'aria-current="page"' in link
+
+
+# ---- the plan and what is pending --------------------------------------------------
+
+
+def section(page: str, name: str) -> str:
+    found = re.search(rf'<section [^>]*aria-labelledby="{name}-title".*?</section>', page, re.S)
+    return found[0] if found else ""
+
+
+def cells(markup: str) -> list[dict[str, str]]:
+    """The rows of a table, by column."""
+    markup = markup.replace('<td class="col-asset">', '<td data-label="Titre">')
+    rows = re.findall(r'<tr class="position-row">.*?</tr>', markup, re.DOTALL)
+    named = r'<td[^>]*data-label="([^"]*)"[^>]*>(.*?)</td>'
+    return [{k: text_of(v) for k, v in re.findall(named, row, re.DOTALL)} for row in rows]
+
+
+def test_the_plan_is_grouped_by_month(client: TestClient, imported: None) -> None:
+    plan = section(get(client), "plan")
+    months = re.findall(r'<tr class="month-row">.*?</tr>', plan, re.DOTALL)
+    assert [text_of(month) for month in months] == [
+        "Août 2026 1,73 €",
+        "Septembre 2026 16,67 €",
+        "Novembre 2026 1,67 €",
+        "Décembre 2026 18,33 €",
+        "Février 2027 1,73 €",
+        "Mars 2027 13,33 €",
+        "Avril 2027 48,00 €",
+        "Mai 2027 85,73 €",
+        "Juin 2027 23,33 €",
+    ]
+    rows = cells(plan)
+    assert len(rows) == 10
+    assert rows[6] == {
+        "Détachement": "20/04/2027",
+        "Titre": "Sanofi",
+        "Compte": "Demo PEA",
+        "Paiement": "— non connu",
+        "Par action": "3,20 € estimé",
+        "Quantité": "15",
+        "Brut": "48,00 €",
+        "Statut": "Date estimée",
+    }
+
+
+def test_an_unpublished_amount_is_estimated_even_on_a_confirmed_date(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    apple = cells(section(get(client), "plan"))[0]
+    assert (apple["Détachement"], apple["Paiement"]) == ("10/08/2026", "13/08/2026")
+    assert (apple["Statut"], apple["Par action"]) == ("Date confirmée", "0,26 $")
+
+    announced = select(DividendEvent).where(DividendEvent.ex_date == date(2026, 8, 10))
+    session.scalars(announced).one().amount_per_share = None
+    session.commit()
+    apple = cells(section(get(client), "plan"))[0]
+    assert (apple["Statut"], apple["Par action"]) == ("Date confirmée", "0,25 $ estimé")
+
+
+def test_what_is_pending_has_its_own_total(client: TestClient, imported: None) -> None:
+    pending = section(get(client), "pending")
+    assert "139,33 €" in text_of(pending.split("</header>")[0])
+    rows = [(row["Titre"], row["Quantité"], row["Statut"]) for row in cells(pending)]
+    assert [(quantity, status) for _, quantity, status in rows] == [
+        ("10", "Non reçu"),
+        ("20", "Attendu"),
+        ("40", "Attendu"),
+    ]
+    assert rows[0][0] == "Sanofi"
+    assert "estimé" not in cells(pending)[0]["Par action"]
+
+
+def test_nothing_pending_shows_no_section(client: TestClient) -> None:
+    assert section(get(client), "pending") == ""
+
+
+def test_an_unknown_amount_or_rate_is_said_and_left_out(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    session.query(FxRate).delete()
+    session.commit()
+    page = get(client)
+    apple = cells(section(page, "plan"))[0]
+    assert apple["Brut"] == "— taux de change inconnu"
+    value, note = key_figures(page)["Attendu sur 12 mois"]
+    assert value == "132,00 €"  # Sanofi and BNP, in EUR
+    assert "8 lignes sans montant" in note
+
+
+# ---- the history, its filters and its chart ------------------------------------------
+
+
+def chart(page: str) -> dict:
+    return json.loads(re.search(r'x-ref="data">(.*?)</script>', page, re.DOTALL)[1])
+
+
+def figures_table(page: str) -> list[str]:
+    """The text equivalent of the chart, row by row."""
+    table = re.search(r'<table class="yearly">.*?</table>', page, re.DOTALL)[0]
+    return [text_of(row) for row in re.findall(r"<tr>.*?</tr>", table, re.DOTALL)]
+
+
+def option(page: str, name: str, label: str) -> str:
+    """The value a filter sends for a choice."""
+    menu = re.search(rf'<select [^>]*name="{name}".*?</select>', page, re.DOTALL)[0]
+    return re.search(rf'<option value="(\d+)"[^>]*>{label}</option>', unescape(menu))[1]
+
+
+def test_the_history_lists_everything_received(client: TestClient, imported: None) -> None:
+    history = section(get(client), "received")
+    rows = cells(history)
+    assert len(rows) == 17
+    assert (rows[0]["Date"], rows[-1]["Date"]) == ("14/05/2026", "13/02/2025")
+    assert "17 revenus, 225,62 € nets" in text_of(history)
+
+
+def test_the_chart_stacks_the_accounts_by_year(client: TestClient, imported: None) -> None:
+    page = get(client)
+    data = chart(page)
+    assert data["years"] == [2025, 2026]
+    amounts = {s["label"]: [round(a, 2) for a in s["amounts"]] for s in data["series"]}
+    assert amounts == {
+        "Demo PEA": [115.0, 0.0],
+        "Demo CTO": [69.0, 29.62],
+        "Demo AV": [12.0, 0.0],
+    }
+    assert figures_table(page) == [
+        "Année Demo PEA Demo CTO Demo AV Total",
+        "2025 115,00 € 69,00 € 12,00 € 196,00 €",
+        "2026 0,00 € 29,62 € 0,00 € 29,62 €",
+    ]
+
+
+def test_the_filters_apply_to_the_list_and_to_the_chart(client: TestClient, imported: None) -> None:
+    page = get(client)
+    colors = {s["label"]: s["color_slot"] for s in chart(page)["series"]}
+    cto, apple = option(page, "envelope", "Demo CTO"), option(page, "asset", "Apple")
+
+    page = get(client, f"/dividendes?envelope={cto}&asset=&year=")
+    history = section(page, "received")
+    assert len(cells(history)) == 13
+    assert "13 revenus, 98,62 € nets" in text_of(history)
+    [series] = chart(page)["series"]
+    # An Envelope keeps its colour, whatever else is shown.
+    assert (series["label"], series["color_slot"]) == ("Demo CTO", colors["Demo CTO"])
+    assert f'<option value="{cto}" selected>' in history
+
+    page = get(client, f"/dividendes?envelope={cto}&asset={apple}&year=2026")
+    assert [row["Date"] for row in cells(section(page, "received"))] == ["14/05/2026", "12/02/2026"]
+    assert chart(page)["years"] == [2026]
+    # The filters are those of the history: the key figures cover everything.
+    assert key_figures(page)["Reçu au total"][0] == "225,62 €"
+
+
+def test_filters_without_any_income(client: TestClient, imported: None) -> None:
+    pea = option(get(client), "envelope", "Demo PEA")
+    history = section(get(client, f"/dividendes?envelope={pea}&year=2026"), "received")
+    assert "Aucun revenu pour ces filtres" in text_of(history)
+    assert cells(history) == []
+
+
+def test_unknown_filters_are_ignored(client: TestClient, imported: None) -> None:
+    page = get(client, "/dividendes?envelope=999&asset=x&year=1999")
+    assert len(cells(section(page, "received"))) == 17
+
+
+def test_a_year_without_income_stays_on_the_axis(client: TestClient) -> None:
+    import_file(client, HEADER + income_row(date_paiement="2023-03-02") + income_row())
+    assert chart(get(client))["years"] == [2023, 2024, 2025, 2026]
+
+
+def test_beyond_six_accounts_the_smallest_are_together(
+    client: TestClient, session: Session
+) -> None:
+    for n in range(1, 9):
+        envelopes.create_envelope(session, EnvelopeForm(name=f"Compte {n}", envelope_type="cto"))
+    rows = [income_row(compte=f"Compte {n}", net=str(100 - n)) for n in range(1, 9)]
+    import_file(client, HEADER + "".join(rows))
+    page = get(client)
+    *named, others = chart(page)["series"]
+    assert [s["label"] for s in named] == [f"Compte {n}" for n in range(1, 7)]
+    assert [s["color_slot"] for s in named] == [1, 2, 3, 4, 5, 6]
+    assert others == {"label": "Autres (2)", "color_slot": 0, "amounts": [93 + 92]}
+
+    last = option(page, "envelope", "Compte 8")
+    [series] = chart(get(client, f"/dividendes?envelope={last}"))["series"]
+    assert (series["label"], series["color_slot"]) == ("Compte 8", 0)
+
+
+def test_without_income_the_history_leads_to_the_import(client: TestClient) -> None:
+    history = section(get(client), "received")
+    assert "Aucun revenu importé" in text_of(history)
+    assert 'href="/income/import"' in history
+    assert "<select" not in history
+
+
+def test_private_mode_hides_amounts_and_quantities(client: TestClient, imported: None) -> None:
+    client.cookies.set(PRIVATE_COOKIE, "1")
+    page = get(client)
+    assert key_figures(page)["Rendement sur coût"][0] == "2,37 %"
+    assert key_figures(page)["Reçu au total"][0] == HIDDEN
+    sanofi = cells(section(page, "plan"))[6]
+    assert (sanofi["Quantité"], sanofi["Brut"]) == (HIDDEN, HIDDEN)
+    assert sanofi["Par action"] == "3,20 € estimé"
+    # Nothing else than prices per share is left: in the plan, what is pending, and the
+    # shares of a Reinvested dividend.
+    visible = re.sub(r'data-label="Par action">.*?</td>', "", page, flags=re.DOTALL)
+    assert re.findall(r"[\d,]+ [€$]", text_of(visible)) == ["60,00 €"]
+
+
+# ---- the refresh in the background -----------------------------------------------------
+
+ASKS_FOR_A_REFRESH = 'hx-post="/dividends"'
+
+
+@pytest.fixture
+def provider(app: FastAPI) -> Provider:
+    app.state.price_provider = Provider()
+    return app.state.price_provider
+
+
+@pytest.fixture
+def aged(session: Session) -> Callable[[float], None]:
+    """Makes the published dividends as old as that many hours."""
+
+    def age(hours: float) -> None:
+        for row in session.scalars(select(DividendEvent)):
+            row.fetched_at = utc_now() - timedelta(hours=hours)
+        session.commit()
+
+    return age
+
+
+def refresh(client: TestClient, url: str = "/dividends") -> None:
+    answer = client.post(url, headers={"HX-Request": "true"})
+    assert answer.status_code == 204
+    assert answer.headers["HX-Trigger"] == "dividends-loaded"
+
+
+def test_opening_the_page_asks_nothing_to_the_provider(
+    client: TestClient, provider: Provider, aged
+) -> None:
+    aged(25)
+    get(client)
+    assert provider.asked == []
+
+
+@pytest.mark.parametrize(("hours", "is_due"), [(23, False), (25, True)])
+def test_a_refresh_is_due_after_24_hours(
+    client: TestClient, provider: Provider, aged, hours: int, is_due: bool
+) -> None:
+    aged(hours)
+    page = get(client)
+    # IUSA, without any dividend on Yahoo, leaves nothing to tell its age: see below.
+    refresh(client)
+    assert ("SAN.PA" in provider.asked) is is_due
+    if is_due:
+        assert ASKS_FOR_A_REFRESH in page
+    assert ASKS_FOR_A_REFRESH not in get(client)
+
+
+def test_an_asset_without_dividends_is_not_asked_for_at_each_opening(
+    client: TestClient, provider: Provider
+) -> None:
+    for _ in range(2):
+        get(client)
+        refresh(client)
+    assert len(provider.asked) == len(set(provider.asked))
+
+
+def test_the_figures_stay_when_yahoo_fails(
+    client: TestClient, provider: Provider, imported: None, aged
+) -> None:
+    before = key_figures(get(client))
+    aged(25)
+    for ticker in ("SAN.PA", "AAPL"):
+        provider.dividends[ticker] = ProviderError("timed out")
+    refresh(client)
+
+    page = get(client)
+    assert key_figures(page) == before
+    assert len(cells(section(page, "plan"))) == 10
+    assert ASKS_FOR_A_REFRESH not in page  # nor at once again
+    status = text_of(re.search(r'<p class="history-status".*?</p>', page, re.DOTALL)[0])
+    assert "Apple ; Sanofi" in status and "derniers chiffres connus" in status
+
+    # "Réessayer" does not wait, and asks only for what failed.
+    provider.dividends.clear()
+    provider.asked.clear()
+    refresh(client, "/dividends?retry=1")
+    assert sorted(set(provider.asked)) == ["AAPL", "SAN.PA"]
+    assert "derniers chiffres connus" not in get(client)
+
+
+def test_the_refresh_button_updates_the_page(
+    client: TestClient, provider: Provider, imported: None, aged
+) -> None:
+    aged(25)
+    provider.dividends["SAN.PA"] = ProviderError("timed out")
+    refresh(client)
+    here = {"HX-Current-URL": "http://127.0.0.1:8000/dividendes"}
+    answer = client.post("/refresh", headers=here)
+    assert answer.headers["HX-Trigger"] == "dividends-loaded"
+    assert ASKS_FOR_A_REFRESH in get(client)  # the page then asks again for what failed
+    assert "HX-Trigger" not in client.post("/refresh").headers

@@ -59,6 +59,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         qty=_quantity,
         rate=formatting.format_rate,
         date_fr=formatting.format_date,
+        month_fr=formatting.format_month,
         datetime_fr=lambda value: formatting.format_datetime(value, tz_name),
         short_datetime=lambda value: formatting.format_short_datetime(value, tz_name, utc_now()),
         input_number=formatting.format_input_number,
@@ -141,6 +142,11 @@ def render_current_content(
     if context is None:
         return Response(headers={"HX-Redirect": "/"})
     return render(request, context["content_template"], {**context, "flash_error": flash_error})
+
+
+def current_path(request: Request) -> str:
+    """The page an HTMX request comes from (HTMX sends its address)."""
+    return urlsplit(request.headers.get("HX-Current-URL", "/")).path
 
 
 def current_content(request: Request, session: Session) -> dict[str, Any] | None:

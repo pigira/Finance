@@ -166,15 +166,9 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   </table>
 {%- endmacro %}
 
-{# The "Revenus" section, beside "Ventes". `names_asset`: not on the page of an Asset. #}
-{% macro income_section(view, names_asset=true, names_envelope=true) -%}
-{% if view.income %}
-<section class="card sales-card positions-card" aria-labelledby="income-title">
-  <header class="card-header">
-    <h2 id="income-title" class="card-title">Revenus</h2>
-    <p class="card-note">{{ view.income_eur | money }} nets reçus, compris dans le gain total</p>
-    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
-  </header>
+{# What was received. `names_asset`: not on the page of an Asset. `can_delete`: only where
+   #portfolio-content is there to be redrawn. #}
+{% macro income_table(rows, names_asset=true, names_envelope=true, can_delete=true) -%}
   <table class="positions sales income">
     <thead>
       <tr>
@@ -184,10 +178,10 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
         <th scope="col">Brut</th>
         <th scope="col">Retenue</th>
         <th scope="col">Net</th>
-        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+        {% if can_delete %}<th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>{% endif %}
       </tr>
     </thead>
-    {% for row in view.income %}
+    {% for row in rows %}
     {% set type_label = income_type_labels[row.type] %}
     <tbody class="position" id="income-{{ row.id }}">
       <tr class="position-row">
@@ -207,16 +201,28 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
         <td data-label="Net">{{ row.net | money(row.currency) }}
           {% if row.fx_rate %}<span class="cell-note" title="1 EUR = {{ row.fx_rate | rate }} {{ row.currency }} à la date de paiement">soit {{ row.net_eur | money }}</span>{% endif %}
         </td>
-        <td class="col-actions"><div class="actions">
+        {% if can_delete %}<td class="col-actions"><div class="actions">
           <button type="button" class="icon-btn icon-btn-danger" title="Supprimer ce revenu"
                   aria-label="Supprimer le revenu du {{ row.pay_date | date_fr }} ({{ row.title }})"
                   hx-delete="/income/{{ row.id }}" hx-target="#portfolio-content" hx-swap="outerHTML"
                   hx-confirm="Supprimer le revenu du {{ row.pay_date | date_fr }} ({{ row.title }}{% if not private_mode() %}, {{ row.net | money(row.currency) }}{% endif %}) ?{% if row.lot_created %} L'achat DRIP créé par l'import sera supprimé avec lui.{% elif row.lot %} L'achat DRIP auquel il est rattaché est conservé.{% endif %}">{{ icon("trash") }}</button>
-        </div></td>
+        </div></td>{% endif %}
       </tr>
     </tbody>
     {% endfor %}
   </table>
+{%- endmacro %}
+
+{# The "Revenus" section, beside "Ventes". `names_asset`: not on the page of an Asset. #}
+{% macro income_section(view, names_asset=true, names_envelope=true) -%}
+{% if view.income %}
+<section class="card sales-card positions-card" aria-labelledby="income-title">
+  <header class="card-header">
+    <h2 id="income-title" class="card-title">Revenus</h2>
+    <p class="card-note">{{ view.income_eur | money }} nets reçus, compris dans le gain total</p>
+    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
+  </header>
+  {{ income_table(view.income, names_asset, names_envelope) }}
 </section>
 {% endif %}
 {%- endmacro %}

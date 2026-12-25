@@ -1,0 +1,76 @@
+{# The history of the Income received, its filters and its yearly chart. A filter only
+   replaces #received-content, so that the menus keep the focus. #}
+{% from "macros.html" import icon %}
+{% from "portfolio_macros.html" import income_table with context %}
+{% set history = view.history %}
+{% set chart = history.chart %}
+
+{% macro filter(name, label, all, choices, chosen) -%}
+<div class="field">
+  <label for="filter-{{ name }}">{{ label }}</label>
+  <select id="filter-{{ name }}" name="{{ name }}">
+    <option value="">{{ all }}</option>
+    {% for value, text in choices %}<option value="{{ value }}"{% if value == chosen %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+</div>
+{%- endmacro %}
+
+<section class="card positions-card received" aria-labelledby="received-title">
+  <header class="card-header">
+    <h2 id="received-title" class="card-title">Historique des revenus reçus</h2>
+    <p class="card-note" id="received-count" role="status">
+      {%- if history.rows %}{{ history.rows | length }} revenu{{ "s" if history.rows | length > 1 }}, {{ history.total_eur | money }} nets{% endif -%}
+    </p>
+    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
+  </header>
+  {% if not view.income %}
+  <p class="filter-empty">Aucun revenu importé. Importez le fichier CSV de votre courtier pour suivre ce que vous avez reçu.</p>
+  {% else %}
+  {# autocomplete: a browser that puts the last choices back would show other ones than the page. #}
+  <form class="filters" method="get" action="/dividendes" autocomplete="off" aria-label="Filtrer l'historique"
+        hx-get="/dividendes" hx-trigger="change" hx-sync="this:replace" hx-replace-url="true"
+        hx-select="#received-content" hx-select-oob="#received-count:innerHTML"
+        hx-target="#received-content" hx-swap="outerHTML">
+    {{ filter("envelope", "Compte", "Tous", history.envelope_choices, history.envelope_id) }}
+    {{ filter("asset", "Titre", "Tous", history.asset_choices, history.asset_id) }}
+    {{ filter("year", "Année", "Toutes", history.year_choices, history.year) }}
+    <noscript><button class="btn" type="submit">Filtrer</button></noscript>
+  </form>
+
+  <div id="received-content">
+    {% if not history.rows %}
+    <p class="filter-empty">Aucun revenu pour ces filtres.</p>
+    {% else %}
+    <div class="yearly-chart" x-data="incomeChart">
+      <h3 class="yearly-title">Net reçu par année, en euros</h3>
+      <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
+      <div class="history-plot" x-show="canDraw">
+        <canvas x-ref="canvas" role="img" aria-label="Net reçu par année et par compte. Les chiffres sont dans le tableau qui suit, « Voir les chiffres »."></canvas>
+      </div>
+      <ul class="history-legend">
+        {% for series in chart.series %}
+        <li><span class="swatch" style="background: var(--series-{{ series.color_slot }})"></span>{{ series.label }}</li>
+        {% endfor %}
+      </ul>
+      <details class="history-figures">
+        <summary>Voir les chiffres</summary>
+        <div class="parts-table" tabindex="0" role="region" aria-label="Chiffres du graphique">
+          <table class="yearly">
+            <caption class="sr-only">Net reçu par année et par compte, en euros</caption>
+            <thead><tr><th scope="col">Année</th>{% for series in chart.series %}<th scope="col">{{ series.label }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
+            <tbody>
+              {% for year, amounts, total in chart.rows %}
+              <tr><th scope="row">{{ year }}</th>{% for amount in amounts %}<td>{{ amount | money }}</td>{% endfor %}<td>{{ total | money }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <script type="application/json" x-ref="data">{{ chart.data | tojson }}</script>
+    </div>
+    {{ income_table(history.rows, can_delete=false) }}
+    {% endif %}
+  </div>
+  {% endif %}
+</section>

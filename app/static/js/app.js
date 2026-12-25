@@ -5,7 +5,7 @@
    - What is selected (Tous › Compte › Actif) lives in the address: the server renders
      it. Here: clicks on a whole row, and keeping one's place across a redraw.
    - `valueChart` draws the value, the performance or the Net contributions over time,
-     `allocation` the donut, both with Chart.js.
+     `allocation` the donut, `incomeChart` the Income of each year, all with Chart.js.
      The Period and the view of the chart are saved in localStorage.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
@@ -85,7 +85,8 @@
   // none to hide, and must keep what was typed.
   function applyPrivateMode() {
     if (isPrivate() === isPrivateSaved()) return;
-    const figures = document.getElementById("portfolio-content");
+    const figures =
+      document.getElementById("portfolio-content") || document.getElementById("dividends-content");
     if (figures) {
       figures.style.visibility = "hidden";
       location.reload();
@@ -1003,6 +1004,104 @@
                       return isPrivate() ? share : formatMoney(slice.value_eur, "EUR") + " · " + share;
                     },
                     label: (item) => item.label,
+                  },
+                },
+              },
+            },
+          });
+        },
+      };
+    });
+
+    // Net Income per year, stacked by Envelope ("Dividendes" page). The table under it holds
+    // the same figures.
+    Alpine.data("incomeChart", function () {
+      // Not reactive, for the same reason as in `allocation` above.
+      let chart = null;
+      let data = null;
+      let onThemeChanged = null;
+
+      return {
+        canDraw: typeof Chart !== "undefined", // false: CDN unreachable, the table remains
+
+        init() {
+          data = JSON.parse(this.$refs.data.textContent);
+          onThemeChanged = () => this.draw();
+          document.addEventListener("pecule:theme-changed", onThemeChanged);
+          this.draw();
+        },
+
+        // Called by Alpine when a filter replaces the chart.
+        destroy() {
+          document.removeEventListener("pecule:theme-changed", onThemeChanged);
+          if (chart) chart.destroy();
+          chart = null;
+        },
+
+        draw() {
+          if (!this.canDraw) return;
+          const styles = getComputedStyle(root);
+          const color = (name) => styles.getPropertyValue(name).trim();
+          const axisFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+
+          if (chart) chart.destroy();
+          chart = new Chart(this.$refs.canvas, {
+            type: "bar",
+            data: {
+              labels: data.years.map(String),
+              datasets: data.series.map((series) => ({
+                label: series.label,
+                data: series.amounts,
+                backgroundColor: color("--series-" + series.color_slot),
+                // A gap in the card colour separates the parts of a bar.
+                borderColor: color("--surface"),
+                borderWidth: { top: 2 },
+                borderRadius: 4,
+                maxBarThickness: 56,
+              })),
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: false,
+              interaction: { mode: "index", intersect: false },
+              scales: {
+                x: {
+                  stacked: true,
+                  grid: { display: false },
+                  border: { color: color("--border-strong") },
+                  ticks: { color: color("--muted"), maxRotation: 0 },
+                },
+                y: {
+                  stacked: true,
+                  grid: { color: (grid) => color(grid.tick.value === 0 ? "--border-strong" : "--border") },
+                  border: { display: false },
+                  ticks: {
+                    display: !isPrivate(),
+                    color: color("--muted"),
+                    maxTicksLimit: 6,
+                    callback: (tick) => axisFormat.format(tick) + "\u00a0€",
+                  },
+                },
+              },
+              plugins: {
+                legend: { display: false }, // in HTML, under the chart
+                tooltip: {
+                  backgroundColor: color("--surface-raised"),
+                  borderColor: color("--border-strong"),
+                  borderWidth: 1,
+                  titleColor: color("--text-2"),
+                  bodyColor: color("--text"),
+                  footerColor: color("--text"),
+                  padding: 10,
+                  boxWidth: 10,
+                  boxHeight: 10,
+                  boxPadding: 4,
+                  filter: (item) => item.raw !== 0,
+                  callbacks: {
+                    label: (item) => formatAmount(item.raw) + " · " + item.dataset.label,
+                    footer: (items) =>
+                      "Total : " + formatAmount(items.reduce((sum, item) => sum + item.raw, 0)),
                   },
                 },
               },

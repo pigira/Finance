@@ -21,11 +21,12 @@ from app.providers.base import (
     quoted_currency_code,
 )
 from app.schemas import parse_date, parse_decimal
-from app.services import backfill, pricing
+from app.services import backfill, expected, pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import last_refresh_at
 from app.web import (
     current_content,
+    current_path,
     fx_wording,
     get_fx_provider,
     get_price_provider,
@@ -35,6 +36,9 @@ from app.web import (
 )
 
 router = APIRouter()
+
+# The "Dividendes" page then asks for its figures again (partials/dividends_expected.html).
+DIVIDENDS_LOADED = "dividends-loaded"
 
 FX_SOURCE_LABELS = {
     "ecb": "BCE",
@@ -61,13 +65,18 @@ def refresh(
     tickers that have just failed. The "Actualiser" button does.
     """
     if not auto:
-        backfill.retry_failed()  # the dashboard then asks for them: see load_history
+        # The page then asks for them: see load_history and load_dividends.
+        backfill.retry_failed()
+        expected.retry_failed()
     pricing.refresh_all(session, price_provider, fx_provider, settings, retry_failed=not auto)
 
     content = current_content(request, session) or {"content_template": None}
     refreshed_at = last_refresh_at(session, settings.display_timezone)
     context = {"last_refresh_at": refreshed_at, "oob": True, **content}
-    return render(request, "partials/refresh_response.html", context)
+    response = render(request, "partials/refresh_response.html", context)
+    if current_path(request) == "/dividendes":
+        response.headers["HX-Trigger"] = DIVIDENDS_LOADED
+    return response
 
 
 @router.post("/history")
@@ -85,6 +94,23 @@ def load_history(
         backfill.retry_failed()
     backfill.run(request.app.state.session_factory, price_provider, fx_provider, settings)
     return Response(status_code=204, headers={"HX-Trigger": "history-loaded"})
+
+
+@router.post("/dividends")
+def load_dividends(
+    request: Request,
+    retry: bool = False,
+    settings: Settings = Depends(get_settings),
+    price_provider: PriceProvider = Depends(get_price_provider),
+    fx_provider: FxProvider = Depends(get_fx_provider),
+) -> Response:
+    """Fetch the published dividends not read for 24 hours. The "Dividendes" page asks for it
+    once displayed. `retry=1` is sent by the "Réessayer" button."""
+    if retry:
+        expected.retry_failed()
+    session_factory = request.app.state.session_factory
+    expected.run(session_factory, price_provider, fx_provider, settings, only_due=True)
+    return Response(status_code=204, headers={"HX-Trigger": DIVIDENDS_LOADED})
 
 
 @router.get("/fragments/listings", response_class=HTMLResponse)

@@ -43,6 +43,9 @@
         <a class="nav-link" href="/" {% if active_page == "portfolio" %}aria-current="page"{% endif %}>
           {{ icon("portfolio") }}<span>Portefeuille</span>
         </a>
+        <a class="nav-link" href="/dividendes" {% if active_page == "dividends" %}aria-current="page"{% endif %}>
+          {{ icon("coins") }}<span>Dividendes</span>
+        </a>
         <a class="nav-link" href="/lots/new" {% if active_page == "add" %}aria-current="page"{% endif %}>
           {{ icon("plus") }}<span>Ajouter un achat</span>
         </a>

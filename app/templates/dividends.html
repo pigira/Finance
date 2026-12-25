@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Dividendes{% endblock %}
+{% block heading %}Dividendes{% endblock %}
+
+{% block content %}
+<div class="portfolio" id="dividends-content">
+  {% include "partials/dividends_expected.html" %}
+  {% include "partials/dividends_received.html" %}
+</div>
+{% endblock %}
