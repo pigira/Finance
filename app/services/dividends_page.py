@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import calc
 from app.config import Settings
-from app.models import Asset, Envelope, Income
+from app.models import Envelope, Income
 from app.services import expected, history
 from app.services.income import all_income
 from app.services.portfolio import MAX_NAMED_SLICES, OTHER_SLICE_COLOR, distinct_label
@@ -27,6 +27,11 @@ class MonthView:
     @property
     def total_eur(self) -> float:
         return expected.total_eur(self.rows)
+
+    @property
+    def has_total(self) -> bool:
+        """False: no amount is known, and zero would be wrong."""
+        return any(row.amount_eur is not None for row in self.rows)
 
 
 @dataclass(frozen=True)
@@ -88,7 +93,7 @@ class DividendsView:
     yield_on_cost: float | None  # None: nothing in the plan
     history: HistoryView
     refresh_is_due: bool
-    failed: list[Asset]  # their last refresh failed
+    failures: list[str]  # what the last refresh could not fetch
 
     @property
     def received_eur(self) -> float:
@@ -124,7 +129,7 @@ def build(
         yield_on_cost=_yield_on_cost(view),
         history=_build_history(income, envelope_id, asset_id, year),
         refresh_is_due=expected.refresh_is_due(session, settings, now),
-        failed=expected.failed_assets(session, settings, now),
+        failures=expected.failures(session, settings, now),
     )
 
 

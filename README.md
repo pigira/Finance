@@ -191,9 +191,9 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 - The background task and `python -m app.refresh` also store what Yahoo publishes about the
   assets you hold, or sold less than 12 months ago: past dividends, and the date of the next one
   when it is announced.
-- "Dividendes" reads the database only. When an asset was not read for 24 hours, the page asks for
-  it in the background once displayed, then updates its figures. If Yahoo fails, the last known
-  figures stay, the page names the assets concerned and offers "Réessayer"; otherwise they are
+- "Dividendes" reads the database only. When an asset was not read for 24 hours, or a rate is not of
+  today, the page asks for it in the background once displayed, then updates its figures. If Yahoo fails, the last known
+  figures stay, the page names what is concerned and offers "Réessayer"; otherwise they are
   tried again after `PRICE_TTL_MINUTES`.
 - What to expect is worked out from them at each reading: every dividend is expected again a year
   later, on the quantity held the day before the ex-dividend date. An announced date replaces the

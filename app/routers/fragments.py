@@ -25,8 +25,8 @@ from app.services import backfill, expected, pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import last_refresh_at
 from app.web import (
+    current_address,
     current_content,
-    current_path,
     fx_wording,
     get_fx_provider,
     get_price_provider,
@@ -74,7 +74,7 @@ def refresh(
     refreshed_at = last_refresh_at(session, settings.display_timezone)
     context = {"last_refresh_at": refreshed_at, "oob": True, **content}
     response = render(request, "partials/refresh_response.html", context)
-    if current_path(request) == "/dividendes":
+    if current_address(request).path == "/dividendes":
         response.headers["HX-Trigger"] = DIVIDENDS_LOADED
     return response
 

@@ -9,7 +9,7 @@ from app.db import get_session
 from app.services import dividends_page
 from app.services.export import envelopes_csv, income_csv, transactions_csv
 from app.timeutil import local_today
-from app.web import asset_content, get_settings, id_or_none, page_context, render, view_of
+from app.web import asset_content, get_settings, int_or_none, page_context, render, view_of
 
 router = APIRouter()
 
@@ -48,9 +48,9 @@ def dividends(
     view = dividends_page.build(
         session,
         settings,
-        envelope_id=id_or_none(query.get("envelope")),
-        asset_id=id_or_none(query.get("asset")),
-        year=id_or_none(query.get("year")),
+        envelope_id=int_or_none(query.get("envelope")),
+        asset_id=int_or_none(query.get("asset")),
+        year=int_or_none(query.get("year")),
     )
     return render(request, "dividends.html", page_context(request, session, "dividends", view=view))
 

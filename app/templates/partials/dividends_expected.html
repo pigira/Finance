@@ -4,9 +4,9 @@
 {% from "macros.html" import icon %}
 
 {# "3 lignes sans montant, non comptées": the totals leave them out. #}
-{% macro not_counted(rows) -%}
+{% macro not_counted(rows, before=" · ") -%}
 {% set count = rows | selectattr("amount_eur", "none") | list | length %}
-{%- if count %} · {{ count }} ligne{{ "s" if count > 1 }} sans montant, non comptée{{ "s" if count > 1 }}{% endif %}
+{%- if count %}{{ before }}{{ count }} ligne{{ "s" if count > 1 }} sans montant, non comptée{{ "s" if count > 1 }}{% endif %}
 {%- endmacro %}
 
 {% macro unknown(why) -%}
@@ -57,8 +57,8 @@
      hx-select="#dividends-expected" hx-target="#dividends-expected" hx-swap="outerHTML">
   {% if view.refresh_is_due %}
   <p class="history-status" role="status" hx-post="/dividends" hx-trigger="load" hx-swap="none">Mise à jour des dividendes…</p>
-  {% elif view.failed %}
-  <p class="history-status" role="status">Dividendes non mis à jour pour {{ view.failed | map(attribute="name") | join(" ; ") }} : ce sont les derniers chiffres connus.
+  {% elif view.failures %}
+  <p class="history-status" role="status">Dividendes non mis à jour pour {{ view.failures | join(" ; ") }} : ce sont les derniers chiffres connus.
     <button type="button" class="link-btn" hx-post="/dividends?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
   </p>
   {% endif %}
@@ -81,7 +81,7 @@
     <article class="card kpi">
       <h2 class="kpi-label">Rendement sur coût</h2>
       <p class="kpi-value">{% if view.yield_on_cost is none %}{{ unknown("non calculable") }}{% else %}{{ view.yield_on_cost | pct }}{% endif %}</p>
-      <p class="kpi-sub">brut attendu sur 12 mois / coût des positions au planning</p>
+      <p class="kpi-sub">brut attendu sur 12 mois / coût des positions au planning{{ not_counted(view.expected.plan) }}</p>
     </article>
   </section>
 
@@ -110,8 +110,9 @@
       {% for month in view.months %}
       <tbody class="month">
         <tr class="month-row">
-          <th colspan="6" scope="colgroup">{{ month.first_day | month_fr }}</th>
-          <td>{{ month.total_eur | money }}</td><td class="month-end"></td>
+          <th colspan="6" scope="colgroup">{{ month.first_day | month_fr }}
+            {%- if month.has_total %} <span class="card-note">{{ not_counted(month.rows, before="") }}</span>{% endif %}</th>
+          <td>{% if month.has_total %}{{ month.total_eur | money }}{% else %}{{ unknown("aucun montant connu") }}{% endif %}</td><td class="month-end"></td>
         </tr>
       </tbody>
       {% for row in month.rows %}{{ dividend_row(row) }}{% endfor %}

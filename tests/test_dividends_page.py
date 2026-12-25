@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.formatting import HIDDEN, NBSP
-from app.models import DividendEvent, FxRate
-from app.providers.base import ProviderError
+from app.models import Asset, DividendEvent, FxRate
+from app.providers.base import FxQuote, ProviderError
+from app.providers.demo import DemoFxProvider
 from app.schemas import EnvelopeForm
-from app.services import envelopes
+from app.services import envelopes, expected
 from app.timeutil import utc_now
 from app.web import PRIVATE_COOKIE
 from tests.test_dividends import Provider
@@ -160,6 +161,10 @@ def test_an_unknown_amount_or_rate_is_said_and_left_out(
     value, note = key_figures(page)["Attendu sur 12 mois"]
     assert value == "132,00 €"  # Sanofi and BNP, in EUR
     assert "8 lignes sans montant" in note
+    assert "8 lignes sans montant" in key_figures(page)["Rendement sur coût"][1]
+    months = re.findall(r'<tr class="month-row">.*?</tr>', page, re.DOTALL)
+    assert text_of(months[0]) == "Août 2026 — aucun montant connu"
+    assert text_of(months[7]) == "Mai 2027 1 ligne sans montant, non comptée 84,00 €"
 
 
 # ---- the history, its filters and its chart ------------------------------------------
@@ -189,7 +194,7 @@ def test_the_history_lists_everything_received(client: TestClient, imported: Non
     assert "17 revenus, 225,62 € nets" in text_of(history)
 
 
-def test_the_chart_stacks_the_accounts_by_year(client: TestClient, imported: None) -> None:
+def test_the_chart_stacks_the_envelopes_by_year(client: TestClient, imported: None) -> None:
     page = get(client)
     data = chart(page)
     assert data["years"] == [2025, 2026]
@@ -244,7 +249,7 @@ def test_a_year_without_income_stays_on_the_axis(client: TestClient) -> None:
     assert chart(get(client))["years"] == [2023, 2024, 2025, 2026]
 
 
-def test_beyond_six_accounts_the_smallest_are_together(
+def test_beyond_six_envelopes_the_smallest_are_together(
     client: TestClient, session: Session
 ) -> None:
     for n in range(1, 9):
@@ -378,3 +383,70 @@ def test_the_refresh_button_updates_the_page(
     assert answer.headers["HX-Trigger"] == "dividends-loaded"
     assert ASKS_FOR_A_REFRESH in get(client)  # the page then asks again for what failed
     assert "HX-Trigger" not in client.post("/refresh").headers
+
+
+class Rates(DemoFxProvider):
+    def __init__(self) -> None:
+        self.works = False
+
+    def get_rate(self, currency: str, on_date: date) -> FxQuote:
+        if not self.works:
+            raise ProviderError("timed out")
+        return super().get_rate(currency, on_date)
+
+
+def test_a_missing_rate_is_reported_and_asked_for_again(
+    app: FastAPI, client: TestClient, session: Session, imported: None
+) -> None:
+    app.state.fx_provider = rates = Rates()
+    session.query(FxRate).delete()
+    session.commit()
+    assert ASKS_FOR_A_REFRESH in get(client)
+    refresh(client)
+    page = get(client)
+    assert ASKS_FOR_A_REFRESH not in page
+    assert "taux de change USD" in text_of(page)
+
+    rates.works = True
+    refresh(client, "/dividends?retry=1")
+    page = get(client)
+    assert "taux de change USD" not in text_of(page)
+    assert key_figures(page)["Attendu sur 12 mois"][0] == "210,53 €"
+
+
+def test_a_later_success_elsewhere_clears_the_failure(
+    client: TestClient, session: Session, provider: Provider, aged
+) -> None:
+    aged(25)
+    provider.dividends["SAN.PA"] = ProviderError("timed out")
+    refresh(client)
+    assert "Dividendes non mis à jour pour Sanofi" in text_of(get(client))
+    aged(-1)  # as `python -m app.refresh` would, in another process
+    assert "Dividendes non mis à jour" not in text_of(get(client))
+
+
+def test_a_ticker_changed_back_is_asked_for_again(
+    client: TestClient, session: Session, settings: Settings, provider: Provider
+) -> None:
+    provider.dividends["SAN.PA"] = []  # as a wrong ticker would answer
+    expected.run(client.app.state.session_factory, provider, DemoFxProvider(), settings)
+    session.expire_all()
+    sanofi = session.scalar(select(Asset).where(Asset.ticker == "SAN.PA"))
+    expected.forget(session, sanofi)
+    session.commit()
+    provider.asked.clear()
+    refresh(client)
+    assert provider.asked == ["SAN.PA"]
+
+
+def test_a_failure_waits_even_without_a_cache(
+    client: TestClient, settings: Settings, provider: Provider, aged, monkeypatch
+) -> None:
+    settings.price_ttl_minutes = 0
+    aged(25)
+    provider.dividends["SAN.PA"] = ProviderError("timed out")
+    refresh(client)
+    # The page is drawn again a few seconds later: it must not ask at once, and so on.
+    seconds_later = utc_now() + timedelta(seconds=5)
+    monkeypatch.setattr(expected, "utc_now", lambda: seconds_later)
+    assert ASKS_FOR_A_REFRESH not in get(client)

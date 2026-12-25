@@ -1097,6 +1097,8 @@ a.asset-name:hover { color: var(--link); }
 @media (min-width: 761px) and (max-width: 1240px) {
   .income .position-row { grid-template-columns: repeat(auto-fill, minmax(95px, 1fr)); }
 }
+.position:target { background: var(--surface-raised); }
+input[type="file"] { max-width: 100%; }
 
 /* ---- Dividendes ---- */
 .kpis-dividends { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -1124,5 +1126,3 @@ a.asset-name:hover { color: var(--link); }
   .filters { grid-template-columns: minmax(0, 1fr); }
   .received .parts-table th:first-child { background: var(--bg); } /* the card has none here */
 }
-.position:target { background: var(--surface-raised); }
-input[type="file"] { max-width: 100%; }
