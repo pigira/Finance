@@ -44,6 +44,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Estimated costs**: what each Position costs per year (Envelope fees and the
   asset's ongoing charges) and what selling it today would cost (order fee and
   tax on the gain), shown beside the P/L, never subtracted from it.
+- **Private mode** (the eye in the top bar) hides every amount and quantity, and leaves the
+  percentages and the prices per share. The forms and the CSV export hide nothing.
 - **Foreign currencies**: the P/L of a USD or GBP Position, purchase or sale is split
   into local performance and FX effect.
 - **Prices** come from Yahoo Finance, **FX rates** from the ECB (Frankfurter API).

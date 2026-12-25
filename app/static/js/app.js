@@ -9,6 +9,7 @@
      The Period and the view of the chart are saved in localStorage.
    - `lotForm` drives the purchase form, `saleForm` the Sale form (both on top of
      `tradeForm`), `envelopeForm` the new-envelope form.
+   - The Private mode is saved in a cookie, which the server reads.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
    - Column sorting and error toasts are plain DOM code.
 
@@ -60,6 +61,44 @@
     const sign = rounded > 0 ? "+" : rounded < 0 ? "\u2212" : "";
     return sign + formatMoney(Math.abs(rounded), "EUR");
   }
+
+  /* ---- Private mode ---- */
+
+  // Saved in a cookie, not in localStorage: the server reads it and writes the pages without
+  // amounts (web.py). Here: the button, and the charts, whose data holds the amounts.
+  // The forms use formatMoney, which hides nothing.
+  const HIDDEN = "•••";
+  const isPrivate = () => root.hasAttribute("data-private");
+  const isPrivateSaved = () => /(^|; )pecule_private=1(;|$)/.test(document.cookie);
+
+  const formatAmount = (value) => (isPrivate() ? HIDDEN : formatMoney(value, "EUR"));
+  const formatSignedAmount = (value) => (isPrivate() ? HIDDEN : formatSignedMoney(value));
+
+  // Hidden, a gain keeps its direction.
+  function formatGain(value) {
+    if (!isPrivate()) return formatSignedMoney(value);
+    const rounded = Math.round(value * 100) / 100;
+    return (rounded > 0 ? "▲ " : rounded < 0 ? "▼ " : "= ") + HIDDEN;
+  }
+
+  // Shows the page as saved. One with figures is loaded again, hidden meanwhile; a form has
+  // none to hide, and must keep what was typed.
+  function applyPrivateMode() {
+    if (isPrivate() === isPrivateSaved()) return;
+    const figures = document.getElementById("portfolio-content");
+    if (figures) {
+      figures.style.visibility = "hidden";
+      location.reload();
+      return;
+    }
+    root.toggleAttribute("data-private", isPrivateSaved());
+    Alpine.store("ui").isPrivate = isPrivate();
+  }
+
+  // The mode may have changed in another tab, or since this page was left ("Back" shows it
+  // as it was).
+  window.addEventListener("pageshow", (event) => { if (event.persisted) applyPrivateMode(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) applyPrivateMode(); });
 
   /* ---- French date helpers (jj/mm/aaaa) ---- */
 
@@ -351,6 +390,14 @@
         document.dispatchEvent(new CustomEvent("pecule:theme-changed"));
       },
 
+      isPrivate: isPrivate(),
+
+      togglePrivate() {
+        const age = isPrivateSaved() ? 0 : 365 * 24 * 3600;
+        document.cookie = "pecule_private=1; path=/; samesite=lax; max-age=" + age;
+        applyPrivateMode();
+      },
+
       isOpen(key) {
         return this.opened[key] === true;
       },
@@ -550,7 +597,7 @@
         show() {
           const { points, view } = this;
           const [first, last] = [points[0], points[points.length - 1]];
-          const paidIn = (point) => formatSignedMoney(point.contributions - first.contributions);
+          const paidIn = (point) => formatSignedAmount(point.contributions - first.contributions);
           const long = dayFormat({ day: "2-digit", month: "2-digit", year: "numeric" });
           this.isEstimated = data.estimatedUntil !== null && Date.parse(data.estimatedUntil) > first.time;
           const ratio = (value) => (value === null ? "—" : formatSignedPercent(value));
@@ -560,23 +607,23 @@
           if (view === "performance") {
             this.summary =
               span + " : performance de " + ratio(last.performance) + ", soit un gain de " +
-              formatSignedMoney(last.periodGain) + ". Le détail figure sous le graphique.";
+              formatSignedAmount(last.periodGain) + ". Le détail figure sous le graphique.";
           } else if (view === "contributions") {
             this.summary =
-              span + " : versements de " + formatMoney(first.contributions, "EUR") + " à " +
-              formatMoney(last.contributions, "EUR") + ", soit " + paidIn(last) +
+              span + " : versements de " + formatAmount(first.contributions) + " à " +
+              formatAmount(last.contributions) + ", soit " + paidIn(last) +
               ". Le détail figure sous le graphique.";
           } else {
             this.summary =
-              span + " : valeur de " + formatMoney(first.value, "EUR") + " à " +
-              formatMoney(last.value, "EUR") + ", versements de " +
-              formatMoney(first.contributions, "EUR") + " à " +
-              formatMoney(last.contributions, "EUR") + ". Le détail figure sous le graphique.";
+              span + " : valeur de " + formatAmount(first.value) + " à " +
+              formatAmount(last.value) + ", versements de " +
+              formatAmount(first.contributions) + " à " +
+              formatAmount(last.contributions) + ". Le détail figure sous le graphique.";
           }
 
           // A figure of the view shown, of a point or of one of its parts.
           const figure = (item) =>
-            view === "performance" ? ratio(item.performance) : formatMoney(item[view], "EUR");
+            view === "performance" ? ratio(item.performance) : formatAmount(item[view]);
           this.partFigures = this.isDetailed ? last.parts.map(figure) : [];
           if (this.isDetailed) {
             const isBelowZero = points.some((point) => point.parts.some((part) => part[view] < 0));
@@ -602,11 +649,11 @@
           chosen.add(last);
           this.rows = Array.from(chosen, (point) => ({
             date: long.format(point.time),
-            value: formatMoney(point.value, "EUR"),
-            contributions: formatMoney(point.contributions, "EUR"),
+            value: formatAmount(point.value),
+            contributions: formatAmount(point.contributions),
             paidIn: paidIn(point),
-            gain: formatSignedMoney(point.value - point.contributions),
-            periodGain: formatSignedMoney(point.periodGain),
+            gain: formatGain(point.value - point.contributions),
+            periodGain: formatGain(point.periodGain),
             performance: ratio(point.performance),
             parts: this.isDetailed ? point.parts.map(figure) : [],
             total: figure(point),
@@ -710,6 +757,7 @@
                   },
                   border: { display: false },
                   ticks: {
+                    display: showsPerformance || !isPrivate(),
                     color: color("--muted"),
                     maxTicksLimit: 6,
                     callback: (tick) =>
@@ -751,7 +799,7 @@
                       const room = item.chart.width < 560 ? 20 : 60;
                       const name = item.dataset.label;
                       return (
-                        (showsPerformance ? formatSignedPercent(amount) : formatMoney(amount, "EUR")) + "  " +
+                        (showsPerformance ? formatSignedPercent(amount) : formatAmount(amount)) + "  " +
                         (name.length > room ? name.slice(0, room - 1).trimEnd() + "…" : name)
                       );
                     },
@@ -759,10 +807,10 @@
                       if (isDetailed) return "";
                       const point = points[items[0].dataIndex];
                       return {
-                        value: formatSignedMoney(point.value - point.contributions) + "  Gain total",
-                        performance: formatSignedMoney(point.periodGain) + "  Gain de la période",
+                        value: formatGain(point.value - point.contributions) + "  Gain total",
+                        performance: formatGain(point.periodGain) + "  Gain de la période",
                         contributions:
-                          formatSignedMoney(point.contributions - points[0].contributions) +
+                          formatSignedAmount(point.contributions - points[0].contributions) +
                           "  Depuis le début de la période",
                       }[view];
                     },
@@ -935,7 +983,8 @@
                     // The value leads, the name follows.
                     title: (items) => {
                       const slice = slices[items[0].dataIndex];
-                      return formatMoney(slice.value_eur, "EUR") + " · " + formatPercent(slice.share);
+                      const share = formatPercent(slice.share);
+                      return isPrivate() ? share : formatMoney(slice.value_eur, "EUR") + " · " + share;
                     },
                     label: (item) => item.label,
                   },

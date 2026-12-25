@@ -96,6 +96,10 @@ _Avoid_: Value change, growth
 The Period gain as a percentage of the average capital held over the Period, each purchase or sale weighted by how long it counted.
 _Avoid_: Return, yield
 
+**Private mode**:
+A way of showing the portfolio that hides its size from anyone looking at the screen: every amount held, gained, paid or charged, and every quantity. Percentages, dates, FX rates and prices per share stay visible. It protects from a glance, not from someone using the computer. Called "Mode privé" in the interface.
+_Avoid_: Confidential mode, hidden mode, incognito
+
 ## Estimated costs
 
 Estimates shown beside the P/L, never subtracted from it, always at today's values.

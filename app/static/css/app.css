@@ -141,6 +141,10 @@ button, input, select { font: inherit; color: inherit; }
 :root[data-theme="light"] .only-dark,
 :root:not([data-theme="light"]) .only-light { display: none; }
 
+/* Those of the Private mode button. */
+:root[data-private] .only-public,
+:root:not([data-private]) .only-private { display: none; }
+
 /* ---------- 3. Layout ---------- */
 
 .app {

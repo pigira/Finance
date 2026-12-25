@@ -28,6 +28,7 @@ from app.web import (
     get_fx_provider,
     get_price_provider,
     get_settings,
+    is_private,
     page_context,
     read_form,
     redirect_after_save,
@@ -132,7 +133,7 @@ def delete_lot(
     try:
         lots.delete_lot(session, lot)
     except FormError as exc:
-        flash_error = exc.message
+        flash_error = exc.private_message if is_private(request) else exc.message
     return render_current_content(request, session, flash_error)
 
 

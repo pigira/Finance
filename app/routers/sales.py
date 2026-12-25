@@ -21,6 +21,7 @@ from app.web import (
     from_asset,
     fx_field_context,
     get_settings,
+    is_private,
     page_context,
     read_form,
     redirect_after_save,
@@ -113,7 +114,7 @@ def delete_sale(
     try:
         sales.delete_sale(session, sale)
     except FormError as exc:
-        flash_error = exc.message
+        flash_error = exc.private_message if is_private(request) else exc.message
     return render_current_content(request, session, flash_error)
 
 
