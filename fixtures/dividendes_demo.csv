@@ -1,0 +1,18 @@
+date_paiement;compte;type;titre;isin;devise;brut;retenue;net;parts_reinvesties;valeur_liquidative;source
+2025-02-13;Demo CTO;dividende;Apple;US0378331005;USD;2.00;0.30;1.70;;;demo
+2025-05-14;Demo PEA;dividende;Sanofi;FR0000120578;EUR;30.00;0.00;30.00;;;demo
+2025-05-15;Demo CTO;dividende;Apple;US0378331005;USD;2.00;0.30;1.70;;;demo
+2025-05-21;Demo PEA;dividende;BNP Paribas;FR0000131104;EUR;80.00;0.00;80.00;;;demo
+2025-06-25;Demo CTO;dividende;Vanguard FTSE All-World Dist;IE00B3RBWM25;USD;24.00;0.00;24.00;;;demo
+2025-07-01;Demo PEA;indemnite;BNP Paribas;FR0000131104;EUR;5.00;0.00;5.00;;;demo
+2025-08-14;Demo CTO;dividende;Apple;US0378331005;USD;2.00;0.30;1.70;;;demo
+2025-09-24;Demo CTO;dividende;Vanguard FTSE All-World Dist;IE00B3RBWM25;USD;20.00;0.00;20.00;;;demo
+2025-11-13;Demo CTO;dividende;Apple;US0378331005;USD;2.00;0.30;1.70;;;demo
+2025-12-15;Demo AV;dividende_reinvesti;iShares Core S&P 500 Dist;IE0031442068;EUR;12.00;0.00;12.00;0.200;60.000;demo
+2025-12-24;Demo CTO;dividende;Vanguard FTSE All-World Dist;IE00B3RBWM25;USD;22.00;0.00;22.00;;;demo
+2025-12-31;Demo CTO;interet;Intérêts de trésorerie;;USD;10.00;0.00;10.00;;;demo
+2026-01-31;Demo CTO;interet;Intérêts de trésorerie;;USD;8.00;1.20;6.80;;;demo
+2026-02-12;Demo CTO;dividende;Apple;US0378331005;USD;2.08;0.31;1.77;;;demo
+2026-02-28;Demo CTO;interet;Intérêts de trésorerie;;USD;8.00;-1.20;9.20;;;demo
+2026-03-25;Demo CTO;dividende;Vanguard FTSE All-World Dist;IE00B3RBWM25;USD;16.00;0.00;16.00;;;demo
+2026-05-14;Demo CTO;dividende;Apple;US0378331005;USD;2.08;0.31;1.77;;;demo

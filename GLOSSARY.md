@@ -1,6 +1,6 @@
 # Pécule
 
-A single-user portfolio tracker: what you own, what it cost, what it is worth today, and what you have already realized by selling, all in EUR.
+A single-user portfolio tracker: what you own, what it cost, what it is worth today, what you have already realized by selling, and the income it paid, all in EUR.
 
 ## Language
 
@@ -9,7 +9,7 @@ A security as listed on one exchange, identified by its ISIN and exchange togeth
 _Avoid_: Security, instrument, ticker
 
 **Envelope**:
-A named tax wrapper of one Envelope type, opened at one broker, that holds Lots and Sales. Called "Compte" in the interface.
+A named tax wrapper of one Envelope type, opened at one broker, that holds Lots, Sales and Income. Called "Compte" in the interface.
 _Avoid_: Account, contract, wrapper, broker
 
 **Envelope type**:
@@ -73,15 +73,15 @@ The cost of the open quantity of all Positions, purchase fees included, at the F
 _Avoid_: Total invested, capital
 
 **Total performance**:
-Unrealized P/L plus Realized P/L, as a percentage of everything ever bought: the cost of all Lots, sold quantities included. Dividends are not included.
+Unrealized P/L plus Realized P/L, plus Income, as a percentage of everything ever bought: the cost of all Lots, sold quantities included, except those paid for by a recorded Reinvested dividend.
 _Avoid_: Overall return, total return
 
 **Total gain**:
-Unrealized P/L plus Realized P/L, in EUR. It is the current value minus the Net contributions. Dividends are not included.
+Unrealized P/L plus Realized P/L plus Income, in EUR. It is the current value minus the Net contributions, plus the Income that was not reinvested.
 _Avoid_: Overall gain, total P/L
 
 **Net contributions**:
-Everything ever bought minus everything ever sold, fees counted: reinvesting the proceeds of a Sale adds nothing. An RSU Lot counts as capital like any other, at its Purchase price. Called "Versements" in the interface. Not the cash wired to a broker, which is not tracked, and not Invested, which ignores Sales proceeds.
+Everything ever bought minus everything ever sold, fees counted: reinvesting the proceeds of a Sale adds nothing, and neither does a Lot paid for by a recorded Reinvested dividend. Income never lowers it. An RSU Lot counts as capital like any other, at its Purchase price. Called "Versements" in the interface. Not the cash wired to a broker, which is not tracked, and not Invested, which ignores Sales proceeds.
 _Avoid_: Deposits, payments
 
 **Period**:
@@ -89,7 +89,7 @@ The span over which progress is measured, ending today: 1 week, 1 month, 3 month
 _Avoid_: Range, timeframe
 
 **Period gain**:
-What the holdings gained over a Period: the change in their value, minus what was bought and plus what was sold in between, fees counted. Buying more is never a gain. Dividends are not included.
+What the holdings gained over a Period: the change in their value, minus what was bought and plus what was sold in between, fees counted, plus the Income received. Buying more is never a gain.
 _Avoid_: Value change, growth
 
 **Period performance**:
@@ -99,6 +99,32 @@ _Avoid_: Return, yield
 **Private mode**:
 A way of showing the portfolio that hides its size from anyone looking at the screen: every amount held, gained, paid or charged, and every quantity. Percentages, dates, FX rates and prices per share stay visible. It protects from a glance, not from someone using the computer. Called "Mode privé" in the interface.
 _Avoid_: Confidential mode, hidden mode, incognito
+
+## Income
+
+**Income**:
+Money that an Envelope actually received without selling anything, net of what was withheld: a dividend, a Reinvested dividend, interest or a Compensation. It counts on its payment date, and may belong to no Asset (interest). Called "Revenu" in the interface; the screen about it is called "Dividendes".
+_Avoid_: Cash movement, coupon, payout
+
+**Reinvested dividend**:
+A dividend received as shares instead of cash. It is Income, and it also creates a DRIP Lot, or is attached to one already entered.
+_Avoid_: Scrip, capitalized dividend
+
+**Compensation**:
+Money paid by the broker to make up for something, beside the dividend itself. It is Income, but never settles an Expected dividend. Called "Indemnité" in the interface.
+_Avoid_: Refund, indemnity
+
+**Ex-dividend date**:
+The first day on which buying a share no longer gives the right to its next dividend: what counts is the quantity held the day before. Called "Détachement" in the interface.
+_Avoid_: Record date, payment date
+
+**Expected dividend**:
+A dividend that a Position should receive, before withholding, and that no Income has settled yet. It is an estimate, never part of a gain. Its date is either confirmed (announced) or estimated (the same dividend a year earlier); a confirmed date does not make its amount certain.
+_Avoid_: Forecast income, future dividend
+
+**Pending dividend**:
+An Expected dividend whose Ex-dividend date has passed. Beyond 60 days it is reported as not received, but a later payment still settles it. Called "En attente" in the interface.
+_Avoid_: Late dividend, missing dividend
 
 ## Estimated costs
 

@@ -1,0 +1,120 @@
+{
+ "as_of": "2026-06-30",
+ "note": "Données fictives. prices : dernier prix d'achat (valeur liquidative du réinvesti pour IUSA.AS), devise de cotation. fx : unités pour 1 EUR, à toute date.",
+ "events": {
+  "SAN.PA": {
+   "currency": "EUR",
+   "history": [
+    [
+     "2025-05-12",
+     3.0
+    ],
+    [
+     "2026-04-20",
+     3.2
+    ]
+   ]
+  },
+  "BNP.PA": {
+   "currency": "EUR",
+   "history": [
+    [
+     "2025-05-19",
+     4.0
+    ],
+    [
+     "2026-05-18",
+     4.2
+    ]
+   ]
+  },
+  "ASML.AS": {
+   "currency": "EUR",
+   "history": [
+    [
+     "2026-05-05",
+     1.5
+    ]
+   ]
+  },
+  "IWDA.AS": {
+   "currency": "EUR",
+   "history": []
+  },
+  "IUSA.AS": {
+   "currency": "USD",
+   "history": []
+  },
+  "AAPL": {
+   "currency": "USD",
+   "history": [
+    [
+     "2025-02-10",
+     0.25
+    ],
+    [
+     "2025-05-12",
+     0.25
+    ],
+    [
+     "2025-08-11",
+     0.25
+    ],
+    [
+     "2025-11-10",
+     0.25
+    ],
+    [
+     "2026-02-09",
+     0.26
+    ],
+    [
+     "2026-05-11",
+     0.26
+    ]
+   ],
+   "announced": {
+    "ex_date": "2026-08-10",
+    "pay_date": "2026-08-13",
+    "amount": 0.26
+   }
+  },
+  "VWRL.AS": {
+   "currency": "USD",
+   "history": [
+    [
+     "2025-06-12",
+     0.6
+    ],
+    [
+     "2025-09-18",
+     0.5
+    ],
+    [
+     "2025-12-18",
+     0.55
+    ],
+    [
+     "2026-03-19",
+     0.4
+    ],
+    [
+     "2026-06-11",
+     0.7
+    ]
+   ]
+  }
+ },
+ "fx": {
+  "USD": 1.2
+ },
+ "prices": {
+  "SAN.PA": 90.0,
+  "BNP.PA": 60.0,
+  "ASML.AS": 650.0,
+  "IWDA.AS": 95.0,
+  "IUSA.AS": 60.0,
+  "AAPL": 220.0,
+  "VWRL.AS": 120.0
+ }
+}

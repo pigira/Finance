@@ -1,0 +1,4 @@
+date_paiement;compte;type;titre;isin;devise;brut;retenue;net;parts_reinvesties;valeur_liquidative;source
+2025-02-13;Demo CTO;dividende;Apple;US0378331005;USD;2.00;0.30;1.70;;;demo
+2025-05-14;Demo PEA;dividende;Sanofi;FR0000120578;EUR;30.00;0.00;30.00;;;demo
+2025-05-14;Demo PEA;dividende;Sanofi;FR0000120578;EUR;30.00;0.00;30.00;;;demo

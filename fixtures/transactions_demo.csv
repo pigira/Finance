@@ -1,0 +1,10 @@
+transaction_id,isin,name,asset_type,ticker,exchange,currency,type,trade_date,quantity,unit_price,fees,fx_rate,fx_source,envelope,created_at,ongoing_charges_pct,origin,market_price,espp_discount_pct
+1,FR0000120578,Sanofi,stock,SAN.PA,PAR,EUR,buy,2025-01-15,10,95,0,1,demo,Demo PEA,2025-01-15T12:00:00,,standard,,
+2,FR0000131104,BNP Paribas,stock,BNP.PA,PAR,EUR,buy,2025-02-10,20,60,0,1,demo,Demo PEA,2025-02-10T12:00:00,,standard,,
+3,NL0010273215,ASML Holding,stock,ASML.AS,AMS,EUR,buy,2025-03-03,2,650,0,1,demo,Demo PEA,2025-03-03T12:00:00,,standard,,
+4,IE00B4L5Y983,iShares Core MSCI World Acc,etf,IWDA.AS,AMS,EUR,buy,2025-04-01,30,95,0,1,demo,Demo PEA,2025-04-01T12:00:00,,standard,,
+5,NL0010273215,ASML Holding,stock,ASML.AS,AMS,EUR,sell,2025-09-01,2,700,0,1,demo,Demo PEA,2025-09-01T12:00:00,,,,
+6,FR0000120578,Sanofi,stock,SAN.PA,PAR,EUR,buy,2026-04-20,5,90,0,1,demo,Demo PEA,2026-04-20T12:00:00,,standard,,
+7,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2025-01-20,8,220,0,1.2,demo,Demo CTO,2025-01-20T12:00:00,,standard,,
+8,IE00B3RBWM25,Vanguard FTSE All-World Dist,etf,VWRL.AS,AMS,EUR,buy,2025-05-05,40,120,0,1,demo,Demo CTO,2025-05-05T12:00:00,,standard,,
+9,IE0031442068,iShares Core S&P 500 Dist,etf,IUSA.AS,AMS,EUR,buy,2025-01-10,20,50,0,1,demo,Demo AV,2025-01-10T12:00:00,,standard,,
