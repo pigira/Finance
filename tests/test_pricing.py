@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.models import Asset, FxRate, PriceHistory
-from app.providers.base import Listing, PriceProvider, PriceSeries, ProviderError, Quote
+from app.providers.base import (
+    Listing,
+    PriceProvider,
+    PriceSeries,
+    ProviderError,
+    PublishedDividend,
+    Quote,
+)
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import pricing
 from app.services.fx import get_rate_for_date
@@ -42,6 +49,12 @@ class ScriptedProvider(PriceProvider):
 
     def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
         return PriceSeries([], "", 1.0)
+
+    def get_dividends(self, ticker: str) -> list[PublishedDividend]:
+        return []
+
+    def get_announced_dividend(self, ticker: str) -> PublishedDividend | None:
+        return None
 
 
 def usd_quote(price: float) -> Quote:

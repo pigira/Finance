@@ -14,6 +14,9 @@ ISIN lookup, as observed against the live service (November 2026):
 The search answer has no currency, so each candidate is completed with one
 quote request. Yahoo spells a quote in pence "GBp": `normalize_currency`
 turns it into currency GBP with price_scale 0.01.
+
+Dividends: the amounts are adjusted for splits and in the currency of the quote, unless Yahoo
+says otherwise. An announcement is a date without an amount, and the ETFs tried have none.
 """
 
 import logging
@@ -32,6 +35,7 @@ from app.providers.base import (
     PriceProvider,
     PriceSeries,
     ProviderError,
+    PublishedDividend,
     Quote,
     normalize_currency,
 )
@@ -205,6 +209,53 @@ class YahooProvider(PriceProvider):
         ]
         currency, price_scale = normalize_currency(quote_currency)
         return PriceSeries(points, currency, price_scale)
+
+    # ---- dividends --------------------------------------------------------
+
+    def get_dividends(self, ticker: str) -> list[PublishedDividend]:
+        try:
+            yf_ticker = yf.Ticker(ticker)
+            answer = yf_ticker.dividends
+            # Filled by the call above, read key by key: see get_quote.
+            quote_currency = str(yf_ticker.history_metadata.get("currency") or "")
+        except Exception as exc:  # same reason as in _search_raw
+            raise ProviderError(f"Yahoo dividends failed for {ticker}: {exc}") from exc
+
+        # A series of amounts, or, when some are not in the currency of the quote, a table
+        # which gives the currency of each.
+        if "currency" in getattr(answer, "columns", ()):
+            amounts = answer["Dividends"]
+            currencies = [str(currency or quote_currency) for currency in answer["currency"]]
+        else:
+            amounts = answer
+            currencies = [quote_currency] * len(answer)
+
+        dividends = []
+        for (timestamp, amount), code in zip(amounts.items(), currencies, strict=True):
+            currency, scale = normalize_currency(code)
+            if amount > 0:  # also rejects NaN
+                day = timestamp.date()
+                dividends.append(PublishedDividend(day, float(amount) * scale, currency))
+        return dividends
+
+    def get_announced_dividend(self, ticker: str) -> PublishedDividend | None:
+        try:
+            calendar = yf.Ticker(ticker).calendar or {}
+        except (LookupError, TypeError):  # an answer without any calendar
+            return None
+        except Exception as exc:  # same reason as in _search_raw
+            response = getattr(exc, "response", None)
+            if getattr(response, "status_code", None) == 404:
+                return None
+            raise ProviderError(f"Yahoo calendar failed for {ticker}: {exc}") from exc
+
+        ex_date = calendar.get("Ex-Dividend Date")
+        if ex_date is None:
+            return None
+        pay_date = calendar.get("Dividend Date")
+        if pay_date is not None and pay_date < ex_date:
+            pay_date = None  # still the one of the dividend before
+        return PublishedDividend(ex_date, None, "", pay_date)
 
 
 class YahooFxProvider(FxProvider):

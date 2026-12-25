@@ -102,6 +102,19 @@ class PriceSeries:
 
 
 @dataclass(frozen=True)
+class PublishedDividend:
+    """What a provider publishes about one dividend."""
+
+    ex_date: date
+    # Per share, adjusted for later splits. None: announced without its amount.
+    amount: float | None
+    # ISO code of the major unit, which `amount` is in. "": unknown, and `amount` is then in
+    # the unit the Asset is quoted in.
+    currency: str
+    pay_date: date | None = None
+
+
+@dataclass(frozen=True)
 class FxQuote:
     """An EUR-based FX rate: `rate` units of `currency` per 1 EUR."""
 
@@ -128,6 +141,16 @@ class PriceProvider(ABC):
     def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
         """Return daily closes from `start` to `end`, both included. Raises ProviderError
         when unavailable; no close in that range is not an error."""
+
+    @abstractmethod
+    def get_dividends(self, ticker: str) -> list[PublishedDividend]:
+        """Return the past dividends, oldest first. Raises ProviderError when unavailable;
+        an Asset that never paid any is not an error."""
+
+    @abstractmethod
+    def get_announced_dividend(self, ticker: str) -> PublishedDividend | None:
+        """Return the dividend announced last, which may be past by now, None when there is
+        none. Raises ProviderError when unavailable."""
 
 
 class FxProvider(ABC):

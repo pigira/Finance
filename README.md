@@ -181,10 +181,28 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 - They are asked for after today's prices, not at the same time. When some cannot be fetched,
   the chart names them and offers "Réessayer". Once stored, no request is needed to draw a curve.
 
+### Dividends published by Yahoo
+
+- The background task and `python -m app.refresh` also store what Yahoo publishes about the
+  assets you hold, or sold less than 12 months ago: past dividends, and the date of the next one
+  when it is announced. No screen shows them yet.
+- What to expect is worked out from them at each reading: every dividend is expected again a year
+  later, on the quantity held the day before the ex-dividend date. An announced date replaces the
+  closest estimate, within 30 days.
+- An imported dividend settles the closest earlier ex-dividend date, up to 120 days. One that
+  nothing settles is pending, then "not received" after 60 days. An asset without Yahoo data
+  expects nothing. Yahoo never creates income: only your imports do.
+
+**After a stock split, correct your purchases**: edit each one bought before it, with the new
+quantity and the new price per share (10 shares at 100 € become 20 at 50 €), and the sales made
+before it the same way. Yahoo rewrites its past dividends per share for the split; with the old
+quantity, the expected amounts would be wrong.
+
 ### Refresh from cron
 
 `python -m app.refresh` refreshes everything once, ignoring the cache, and fetches the
-missing past prices. It exits with code 1 if a current price or rate could not be fetched.
+missing past prices and the dividends. It exits with code 1 if a current price or rate could
+not be fetched.
 
 ```bash
 crontab -e
@@ -268,7 +286,8 @@ stop updating: Yahoo has no official API and changes without notice.
 
 ## Calculation rules
 
-All maths is in `app/calc.py` (pure functions, no I/O). Per purchase, with
+All maths is in `app/calc.py` (pure functions, no I/O), except the expected dividends, in
+`app/dividends.py`. Per purchase, with
 `r_buy` the FX rate at purchase and `r_now` the current one (both 1 for EUR):
 
 ```
@@ -332,6 +351,7 @@ app/
   config.py          settings (.env)
   db.py, models.py   SQLAlchemy engine and tables
   calc.py            portfolio maths (pure)
+  dividends.py       expected and pending dividends (pure)
   isin.py            ISIN check digit
   schemas.py         validation of the purchase, sale and envelope forms
   formatting.py      French number and date formatting
@@ -342,7 +362,8 @@ app/
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
                      curves.py (value over time, its parts, period gains), envelopes.py, export.py,
-                     income.py, income_file.py (CSV format), income_import.py (preview, import)
+                     income.py, income_file.py (CSV format), income_import.py (preview, import),
+                     expected.py (published dividends: refresh, what is expected)
   routers/           pages.py, lots.py, sales.py, income.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/

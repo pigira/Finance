@@ -21,6 +21,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from app import seed_dividends  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import Envelope, Transaction  # noqa: E402
@@ -152,6 +153,24 @@ def settings(tmp_path: Path) -> Settings:
         fx_provider="mock",
         background_refresh_hours=0,
     )
+
+
+@pytest.fixture(scope="session")
+def _seeded_dividends_demo(tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    """The database of the demo script, made once."""
+    path = tmp_path_factory.mktemp("demo") / "demo.db"
+    assert seed_dividends.main(path) == 0
+    return path.read_bytes()
+
+
+@pytest.fixture
+def dividends_demo(tmp_path: Path, _seeded_dividends_demo: bytes) -> Settings:
+    """Settings on a copy of the dividends demo. A module about it uses them as `settings`."""
+    path = tmp_path / "demo.db"
+    path.write_bytes(_seeded_dividends_demo)
+    settings = seed_dividends.demo_settings(path)
+    settings.background_refresh_hours = 0
+    return settings
 
 
 @pytest.fixture

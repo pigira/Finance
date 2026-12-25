@@ -47,21 +47,9 @@ IUSA = {
 }
 
 
-@pytest.fixture(scope="module")
-def seeded(tmp_path_factory: pytest.TempPathFactory) -> bytes:
-    """The database of the demo script, made once."""
-    path = tmp_path_factory.mktemp("demo") / "demo.db"
-    assert seed_dividends.main(path) == 0
-    return path.read_bytes()
-
-
 @pytest.fixture
-def settings(tmp_path: Path, seeded: bytes) -> Settings:
-    path = tmp_path / "demo.db"
-    path.write_bytes(seeded)
-    settings = seed_dividends.demo_settings(path)
-    settings.background_refresh_hours = 0
-    return settings
+def settings(dividends_demo: Settings) -> Settings:
+    return dividends_demo
 
 
 def preview(client: TestClient, text: str, **choices: str) -> str:
@@ -177,11 +165,11 @@ def test_the_export_imports_nothing_again(client: TestClient, session: Session) 
 
 
 def test_the_export_restores_everything_elsewhere(
-    client: TestClient, seeded: bytes, tmp_path: Path
+    client: TestClient, _seeded_dividends_demo: bytes, tmp_path: Path
 ) -> None:
     import_file(client, DEMO_FILE)
     exported = client.get("/export/income.csv").text
-    (tmp_path / "other.db").write_bytes(seeded)
+    (tmp_path / "other.db").write_bytes(_seeded_dividends_demo)
     other = create_app(seed_dividends.demo_settings(tmp_path / "other.db"))
     other_client = TestClient(other, base_url=BASE_URL)
     assert import_file(other_client, exported) == 17

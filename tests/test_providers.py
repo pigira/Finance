@@ -12,6 +12,7 @@ from app.providers import yahoo
 from app.providers.base import (
     PricePoint,
     ProviderError,
+    PublishedDividend,
     normalize_currency,
     parse_currency_input,
     quoted_currency_code,
@@ -329,3 +330,102 @@ def test_yahoo_fx_uses_eur_pair_tickers(fake_yfinance: None) -> None:
     historical = provider.get_rate("USD", date(2024, 3, 16))
     assert historical is not None
     assert (historical.rate_date, historical.rate) == (date(2024, 3, 15), 3.0)
+
+
+# ---- Yahoo dividends ----------------------------------------------------------
+
+
+def fake_dividends(monkeypatch: pytest.MonkeyPatch, answer=None, calendar=None) -> None:
+    """`calendar`: what Yahoo's calendar gives, or the exception it raises."""
+
+    class Ticker(FakeTicker):
+        dividends = answer
+
+        @property
+        def calendar(self) -> dict:
+            if isinstance(calendar, Exception):
+                raise calendar
+            return calendar
+
+    monkeypatch.setattr(yahoo.yf, "Ticker", Ticker)
+
+
+def by_day(values: dict[str, list]) -> pd.DataFrame:
+    index = pd.to_datetime(["2025-05-12", "2025-11-10"]).tz_localize("Europe/London")
+    return pd.DataFrame(values, index=index)
+
+
+def test_yahoo_dividends_are_in_the_currency_of_the_quote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_dividends(monkeypatch, by_day({"Dividends": [0.25, 0.26]})["Dividends"])
+    assert YahooProvider().get_dividends("IWDA.L") == [
+        PublishedDividend(date(2025, 5, 12), 0.25, "USD"),
+        PublishedDividend(date(2025, 11, 10), 0.26, "USD"),
+    ]
+
+
+def test_yahoo_dividends_in_pence_are_converted_to_pounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_dividends(monkeypatch, by_day({"Dividends": [25.0, float("nan")]})["Dividends"])
+    (dividend,) = YahooProvider().get_dividends("SWDA.L")
+    assert (dividend.amount, dividend.currency) == (0.25, "GBP")
+
+
+def test_yahoo_dividends_keep_a_currency_of_their_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    table = by_day({"Dividends": [0.25, 25.0], "currency": ["USD", "GBp"]})
+    fake_dividends(monkeypatch, table)
+    dividends = YahooProvider().get_dividends("SWDA.L")
+    assert [(row.amount, row.currency) for row in dividends] == [(0.25, "USD"), (0.25, "GBP")]
+
+
+def test_yahoo_without_dividends_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_dividends(monkeypatch, pd.Series())
+    assert YahooProvider().get_dividends("IWDA.AS") == []
+
+
+def test_yahoo_dividends_failure_raises_provider_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_dividends(monkeypatch, pd.Series())
+    with pytest.raises(ProviderError):
+        YahooProvider().get_dividends("DELISTED")
+
+
+def test_yahoo_announces_a_date_without_an_amount(monkeypatch: pytest.MonkeyPatch) -> None:
+    ex_date, pay_date = date(2026, 8, 10), date(2026, 8, 13)
+    fake_dividends(monkeypatch, calendar={"Ex-Dividend Date": ex_date, "Dividend Date": pay_date})
+    announced = YahooProvider().get_announced_dividend("MSFT")
+    assert announced == PublishedDividend(ex_date, None, "", pay_date)
+
+    # The payment of the dividend before is not the one of this dividend.
+    old = date(2026, 5, 14)
+    fake_dividends(monkeypatch, calendar={"Ex-Dividend Date": ex_date, "Dividend Date": old})
+    assert YahooProvider().get_announced_dividend("MSFT").pay_date is None
+
+
+def http_error(status: int) -> Exception:
+    error = RuntimeError(f"HTTP Error {status}")
+    error.response = SimpleNamespace(status_code=status)
+    return error
+
+
+@pytest.mark.parametrize("calendar", [{}, {"Earnings Date": []}, http_error(404), KeyError("x")])
+def test_yahoo_without_a_calendar_announces_nothing(
+    monkeypatch: pytest.MonkeyPatch, calendar: dict | Exception
+) -> None:
+    fake_dividends(monkeypatch, calendar=calendar)
+    assert YahooProvider().get_announced_dividend("IWDA.AS") is None
+
+
+def test_yahoo_calendar_failure_raises_provider_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_dividends(monkeypatch, calendar=http_error(429))
+    with pytest.raises(ProviderError):
+        YahooProvider().get_announced_dividend("MSFT")
+
+
+def test_mock_dividends_stop_today() -> None:
+    dividends = MockProvider(today=date(2026, 8, 20)).get_dividends("MSFT")
+    assert dividends[-1] == PublishedDividend(date(2026, 8, 20), 0.83, "USD")
+    assert MockProvider().get_dividends("IWDA.AS") == []
+    with pytest.raises(ProviderError):
+        MockProvider().get_dividends("FAIL.XX")

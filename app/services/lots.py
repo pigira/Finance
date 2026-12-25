@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
-from app.services import backfill, history, income, pricing
+from app.services import backfill, expected, history, income, pricing
 from app.services.errors import FormError
 
 
@@ -144,7 +144,9 @@ def _apply_asset_fields(
     asset.asset_type = form.asset_type
     ticker = form.ticker or None
     if ticker != asset.ticker:
-        backfill.forget(session, asset)  # past closes of another listing
+        # Both are about another listing.
+        backfill.forget(session, asset)
+        expected.forget(session, asset)
     asset.ticker = ticker
     if form.ongoing_charges_pct is not None or not is_new_lot:
         asset.ongoing_charges_pct = form.ongoing_charges_pct

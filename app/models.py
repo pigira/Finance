@@ -251,3 +251,18 @@ class FxRate(Base):
     @hybrid_property
     def is_backfilled(self) -> bool:
         return self.source.endswith(BACKFILL_SUFFIX)
+
+
+class DividendEvent(Base):
+    """What the provider published about one dividend, nothing else: projections, quantities
+    and statuses are derived (app/dividends.py). Rewritten at each refresh."""
+
+    __tablename__ = "dividend_events"
+
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), primary_key=True)
+    ex_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    pay_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # In `currency` (major unit), adjusted for splits. NULL: announced without its amount.
+    amount_per_share: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(3))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
