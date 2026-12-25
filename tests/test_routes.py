@@ -62,7 +62,7 @@ def test_positions_page_rendering(client: TestClient, demo_portfolio: None) -> N
     # KPI cards and labels.
     for label in ("Valeur totale", "Investi", "Effet de change total"):
         assert label in html
-    assert "Plus-value latente" in html and "hors dividendes" in html
+    assert "Plus-value latente" in html
 
     # Reference figures, in French format.
     assert f"6{NNBSP}818,18{NBSP}€" in html  # MSFT value

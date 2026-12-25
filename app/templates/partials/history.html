@@ -74,7 +74,7 @@
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'value'">
     <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
     <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
-    <li class="card-note">L'écart entre les deux est le gain total.</li>
+    <li class="card-note">L'écart entre les deux{% if curve.has_income %}, plus les revenus non réinvestis,{% endif %} est le gain total.</li>
   </ul>
   {% if curve.failed and not curve.is_loading %}
   <p class="history-status" role="status">Certains cours passés n'ont pas pu être chargés ({{ curve.failed | join(" ; ") }}) : la courbe est incomplète.
@@ -115,15 +115,17 @@
         </template>
       </tbody>
     </table>
-    <table :hidden="isDetailed || $store.ui.chartView !== 'value'">
-      <caption class="sr-only">Valeur, versements et gain total à plusieurs dates de la période</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th></tr></thead>
+    <div class="value-table" :hidden="isDetailed || $store.ui.chartView !== 'value'" tabindex="0" role="region" aria-label="Chiffres de la courbe">
+    <table>
+      <caption class="sr-only">Valeur, versements{% if curve.has_income %}, gain total et revenus{% else %} et gain total{% endif %} à plusieurs dates de la période</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th>{% if curve.has_income %}<th scope="col">Dont revenus</th>{% endif %}</tr></thead>
       <tbody>
         <template x-for="row in rows" :key="row.date">
-          <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td></tr>
+          <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td>{% if curve.has_income %}<td x-text="row.income"></td>{% endif %}</tr>
         </template>
       </tbody>
     </table>
+    </div>
   </details>
   <script type="application/json" x-ref="data">{{ curve.data | tojson }}</script>
   {% endif %}

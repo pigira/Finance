@@ -310,7 +310,7 @@ def test_the_page_loads_the_history_then_draws_it(client: TestClient, etf_lot: i
     html = client.get("/").text
     assert 'hx-post="/history"' not in html
     data = curve_data(html)
-    assert data["points"][0] == ["2023-09-12", pytest.approx(780, abs=60), 802]
+    assert data["points"][0] == ["2023-09-12", pytest.approx(780, abs=60), 802, 0, 0]
     assert set(data["periods"]) == {"1w", "1m", "3m", "ytd", "1y", "5y", "all"}
     assert data["estimatedUntil"] is None
 

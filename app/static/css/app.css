@@ -666,10 +666,10 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 .history-figures th:first-child { padding-left: 0; text-align: left; }
 .history-figures thead th { color: var(--muted); font-weight: 600; }
 .history-figures tbody th { font-weight: 500; }
-/* Up to eight columns: it scrolls sideways, its dates stay. */
-.parts-table { position: relative; overflow-x: auto; }
+/* Up to eight columns, or five with the Income on a phone: it scrolls sideways, its dates stay. */
+.parts-table, .value-table { position: relative; overflow-x: auto; }
 .parts-table thead th { min-width: 104px; vertical-align: bottom; white-space: normal; }
-.parts-table th:first-child { position: sticky; left: 0; background: var(--surface); background-clip: padding-box; }
+.parts-table th:first-child, .value-table th:first-child { position: sticky; left: 0; background: var(--surface); background-clip: padding-box; }
 
 /* Allocation */
 .allocation-body { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 40px; }
