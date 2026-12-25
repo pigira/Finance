@@ -329,7 +329,7 @@ def build_portfolio(
     positions = [
         _build_position(
             asset,
-            _distinct_label(asset, assets),
+            distinct_label(asset, assets),
             prices.get(asset.id),
             rates.get(asset.currency),
             settings,
@@ -445,7 +445,7 @@ def _last_refresh_at(
 # ---- one position ----------------------------------------------------------
 
 
-def _distinct_label(asset: Asset, assets: Sequence[Asset]) -> str:
+def distinct_label(asset: Asset, assets: Sequence[Asset]) -> str:
     """Asset name; with its ticker (or exchange) when another held Asset has the same name."""
     if sum(other.name == asset.name for other in assets) == 1:
         return asset.name

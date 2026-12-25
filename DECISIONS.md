@@ -199,7 +199,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 
 | # | Decision | Why |
 |---|---|---|
-| 128 | Income is imported from Paramètres, and from the "Revenus" section once it exists. The sidebar does not change. | Importing is rare; the section only exists when there is Income. |
+| 128 | Income is imported from Paramètres, and from the "Revenus" section once it exists. The sidebar has no entry for it; "Dividendes" (#154) also leads to it. | Importing is rare; the section only exists when there is Income. |
 | 129 | The preview writes nothing and asks for no FX rate. The file travels in the page, and "Importer" works everything out again: if the result differs from what was shown, the new preview is shown instead. | Nothing to store or clean up on the server, and nobody imports rows they have not seen. |
 | 130 | An import is all or nothing for the rows it announces: one missing FX rate and nothing is saved. An invalid row, by contrast, is left out from the preview on. | A half-done import is hard to check. An invalid row is known beforehand. |
 | 131 | Two rows are the same Income with the same Envelope, date, type, ISIN (or title without one), currency and net. Those already in the database are counted, not just looked for: accepting a duplicate once is enough. | GitHub issue #28: importing the same file again must add nothing, accepted duplicates included. |
@@ -230,3 +230,18 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 151 | A failed dividend request is counted by `python -m app.refresh`, but does not change its exit code, like a missing history. | What was stored stays in use; an Asset without Yahoo data would otherwise fail every night. A missing current rate does count (exit code 1), as for the prices. |
 | 152 | An Asset whose price is typed by hand is not asked for and expects nothing, even with a ticker. | Its ticker is not trusted for the price either. |
 | 153 | A cancellation, like any payment, goes to the closest earlier Ex-dividend date. One that arrives after the next Ex-dividend date is therefore charged to that one. | Nothing in the file says which payment is cancelled. |
+
+## "Dividendes" page
+
+| # | Decision | Why |
+|---|---|---|
+| 154 | The page is `/dividendes`, second in the navigation. Its four key figures always cover everything; the filters are those of the history and its chart, and live in the address. | GitHub issue #31. A figure that says "au total" must not depend on a menu further down. |
+| 155 | "En attente" comes before the plan. | It is short, already late, and may call for an action: importing a file or asking the broker. |
+| 156 | A month of the plan is that of the Ex-dividend date, even when the payment date is known. Months without anything are left out. | The payment date is rarely known: mixing both would put two dividends of the same kind under different rules. |
+| 157 | "Estimé" is under the amount per share, the status is about the date alone ("Date confirmée", "Date estimée"). | A confirmed date does not make the amount certain (GLOSSARY.md), and the amount per share stays visible in Private mode. |
+| 158 | A row without an amount in EUR (#150) shows "—", and the totals say how many they leave out. A month without any amount shows "—". The Position still counts in the cost of the yield. | The rule is "at least one row in the plan". The yield is then understated, and the note says why. |
+| 159 | The chart has one bar per year, years without Income included. The six Envelopes that received the most have a colour each, in that order; "Autres (n)" holds the rest. A filter never changes a colour. | Same palette and limit as "Répartition" (#37). A missing year would look like continuous Income. |
+| 160 | The history has no delete button. | Deleting an Income may delete a Lot: it stays beside the gains it changes, on the dashboard and on the page of the Asset. |
+| 161 | A refresh is due per Asset, 24 hours after its last request. The time of a request that failed, or that found nothing, is in memory only. | An Asset for which Yahoo has nothing would otherwise be asked for at each opening. A restart asks once more, as for the histories. |
+| 162 | After a failure, an Asset or a rate is asked for again when the page is opened `PRICE_TTL_MINUTES` later, or at once with "Réessayer" or "Actualiser". | Same rule as the prices. A rate that is not of today is due too: the plan is said to be at the rate of the day. |
+| 163 | The refresh replaces the key figures, "En attente" and the plan, never the history. | Yahoo never creates Income. A filter chosen meanwhile is not lost. |

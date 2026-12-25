@@ -1,0 +1,125 @@
+{# What depends on Yahoo: the key figures, the plan and what is pending. Old data is shown at
+   once and refreshed once the page is there (POST /dividends), whose answer sends
+   "dividends-loaded": this part, and nothing else, is then asked for again. #}
+{% from "macros.html" import icon %}
+
+{# "3 lignes sans montant, non comptées": the totals leave them out. #}
+{% macro not_counted(rows, before=" · ") -%}
+{% set count = rows | selectattr("amount_eur", "none") | list | length %}
+{%- if count %}{{ before }}{{ count }} ligne{{ "s" if count > 1 }} sans montant, non comptée{{ "s" if count > 1 }}{% endif %}
+{%- endmacro %}
+
+{% macro unknown(why) -%}
+<span aria-hidden="true">—</span> <span class="sr-only">{{ why }}</span>
+{%- endmacro %}
+
+{% set statuses = {"confirme": "Date confirmée", "estime": "Date estimée", "attendu": "Attendu", "attendu_non_recu": "Non reçu"} %}
+
+{% macro columns() -%}
+<thead>
+  <tr>
+    <th scope="col" class="col-date">Détachement</th>
+    <th scope="col" class="col-asset">Titre</th>
+    <th scope="col" class="col-envelope">Compte</th>
+    <th scope="col">Paiement</th>
+    <th scope="col">Par action</th>
+    <th scope="col">Quantité</th>
+    <th scope="col">Brut</th>
+    <th scope="col">Statut</th>
+  </tr>
+</thead>
+{%- endmacro %}
+
+{% macro dividend_row(row) -%}
+{% set dividend = row.dividend %}
+<tbody class="position">
+  <tr class="position-row">
+    <td data-label="Détachement" class="col-date">{{ dividend.ex_date | date_fr }}</td>
+    <td class="col-asset"><a class="asset-name" href="{{ asset_url(row.asset) }}" title="Ouvrir la fiche">{{ row.asset.name }}</a></td>
+    <td data-label="Compte" class="col-envelope">{{ row.envelope.name }}</td>
+    <td data-label="Paiement">{% if dividend.pay_date %}{{ dividend.pay_date | date_fr }}{% else %}{{ unknown("non connu") }}{% endif %}</td>
+    <td data-label="Par action">
+      {%- if dividend.amount_per_share is none %}{{ unknown("montant non publié") }}
+      {%- else %}{{ dividend.amount_per_share | price(dividend.currency) }}
+      {%- if dividend.amount_is_estimated %}<span class="cell-note">estimé</span>{% endif %}{% endif -%}
+    </td>
+    <td data-label="Quantité">{{ dividend.quantity | qty }}</td>
+    <td data-label="Brut">
+      {%- if row.amount_eur is not none %}{{ row.amount_eur | money }}
+      {%- else %}{{ unknown("montant non publié" if dividend.amount_per_share is none else "taux de change inconnu") }}{% endif -%}
+    </td>
+    <td data-label="Statut"><span class="badge{% if dividend.status == 'attendu_non_recu' %} badge-warn{% endif %}">{{ statuses[dividend.status] }}</span></td>
+  </tr>
+</tbody>
+{%- endmacro %}
+
+<div class="portfolio" id="dividends-expected" hx-get="/dividendes" hx-trigger="dividends-loaded from:body"
+     hx-select="#dividends-expected" hx-target="#dividends-expected" hx-swap="outerHTML">
+  {% if view.refresh_is_due %}
+  <p class="history-status" role="status" hx-post="/dividends" hx-trigger="load" hx-swap="none">Mise à jour des dividendes…</p>
+  {% elif view.failures %}
+  <p class="history-status" role="status">Dividendes non mis à jour pour {{ view.failures | join(" ; ") }} : ce sont les derniers chiffres connus.
+    <button type="button" class="link-btn" hx-post="/dividends?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
+  </p>
+  {% endif %}
+  <section class="kpis kpis-dividends" aria-label="Indicateurs clés">
+    <article class="card kpi">
+      <h2 class="kpi-label">Reçu en {{ view.today.year }}</h2>
+      <p class="kpi-value">{{ view.received_this_year_eur | money }}</p>
+      <p class="kpi-sub">net, depuis le 1er janvier</p>
+    </article>
+    <article class="card kpi">
+      <h2 class="kpi-label">Reçu au total</h2>
+      <p class="kpi-value">{{ view.received_eur | money }}</p>
+      <p class="kpi-sub">net, tous revenus compris</p>
+    </article>
+    <article class="card kpi">
+      <h2 class="kpi-label">Attendu sur 12 mois</h2>
+      <p class="kpi-value">{{ view.expected.plan_eur | money }}</p>
+      <p class="kpi-sub">brut, au taux de change du jour{{ not_counted(view.expected.plan) }}</p>
+    </article>
+    <article class="card kpi">
+      <h2 class="kpi-label">Rendement sur coût</h2>
+      <p class="kpi-value">{% if view.yield_on_cost is none %}{{ unknown("non calculable") }}{% else %}{{ view.yield_on_cost | pct }}{% endif %}</p>
+      <p class="kpi-sub">brut attendu sur 12 mois / coût des positions au planning{{ not_counted(view.expected.plan) }}</p>
+    </article>
+  </section>
+
+  {% if view.expected.pending %}
+  <section class="card positions-card" aria-labelledby="pending-title">
+    <header class="card-header">
+      <h2 id="pending-title" class="card-title">En attente</h2>
+      <p class="card-note">{{ view.expected.pending_eur | money }} bruts, non compris dans l'attendu{{ not_counted(view.expected.pending) }}</p>
+    </header>
+    <table class="positions sales expected">
+      {{ columns() }}
+      {% for row in view.expected.pending %}{{ dividend_row(row) }}{% endfor %}
+    </table>
+    <p class="card-note table-note">Dividendes détachés qu'aucun revenu importé ne solde. «&nbsp;Non reçu&nbsp;» : plus de 60 jours après le détachement.</p>
+  </section>
+  {% endif %}
+
+  <section class="card positions-card" aria-labelledby="plan-title">
+    <header class="card-header">
+      <h2 id="plan-title" class="card-title">Planning sur 12 mois</h2>
+      <p class="card-note">montants bruts en euros, par mois de détachement</p>
+    </header>
+    {% if view.months %}
+    <table class="positions sales expected">
+      {{ columns() }}
+      {% for month in view.months %}
+      <tbody class="month">
+        <tr class="month-row">
+          <th colspan="6" scope="colgroup">{{ month.first_day | month_fr }}
+            {%- if month.has_total %} <span class="card-note">{{ not_counted(month.rows, before="") }}</span>{% endif %}</th>
+          <td>{% if month.has_total %}{{ month.total_eur | money }}{% else %}{{ unknown("aucun montant connu") }}{% endif %}</td><td class="month-end"></td>
+        </tr>
+      </tbody>
+      {% for row in month.rows %}{{ dividend_row(row) }}{% endfor %}
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="filter-empty">Aucun dividende attendu sur les 12 prochains mois.</p>
+    {% endif %}
+  </section>
+</div>

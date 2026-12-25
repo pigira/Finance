@@ -18,6 +18,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   creates its DRIP purchase, or is attached to the one you already typed. Income is listed on the
   dashboard and on the page of its asset. It counts in the total gain, the total performance and
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
+- **Dividends** ("Dividendes", in the navigation): what was received this year and in total (net),
+  what is expected over 12 months (gross) and the yield on cost; the dividends expected month by
+  month; those that should have been paid and were not ("En attente"); and everything received, by
+  Envelope, asset and year, with a yearly chart. An amount that is not published is marked "estimé".
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
   its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
@@ -107,7 +111,8 @@ prices and a date frozen on 30/06/2026:
 ```
 
 It starts without any income: import `fixtures/dividendes_demo.csv` from Paramètres, then
-`fixtures/dividendes_demo_doublon.csv` to see a duplicate. To start again, stop the server and
+`fixtures/dividendes_demo_doublon.csv` to see a duplicate. "Dividendes" then shows 29,62 € received
+in 2026, 225,62 € in total, 210,53 € expected and a yield on cost of 2,37 %. To start again, stop the server and
 delete `data/demo_dividendes.db`.
 
 The mock providers return fixed prices, so no network is needed. Use a separate
@@ -185,7 +190,11 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 
 - The background task and `python -m app.refresh` also store what Yahoo publishes about the
   assets you hold, or sold less than 12 months ago: past dividends, and the date of the next one
-  when it is announced. No screen shows them yet.
+  when it is announced.
+- "Dividendes" reads the database only. When an asset was not read for 24 hours, or a rate is not of
+  today, the page asks for it in the background once displayed, then updates its figures. If Yahoo fails, the last known
+  figures stay, the page names what is concerned and offers "Réessayer"; otherwise they are
+  tried again after `PRICE_TTL_MINUTES`.
 - What to expect is worked out from them at each reading: every dividend is expected again a year
   later, on the quantity held the day before the ex-dividend date. An announced date replaces the
   closest estimate, within 30 days.
@@ -314,6 +323,9 @@ total_gain   = pl_eur + realized_pl + income
 total_pct    = total_gain / cost_eur of everything ever bought
 ```
 
+On "Dividendes", the yield on cost is the gross amount expected over 12 months, at today's rates,
+divided by the `cost_eur` of the open positions with at least one dividend in that plan.
+
 `income` is the net amount of each payment, at the FX rate of its payment date. A purchase paid
 for by an imported reinvested dividend is left out of "everything ever bought" and of the net
 contributions; a DRIP purchase you typed without its income is not
@@ -363,7 +375,8 @@ app/
                      history.py (replays purchases and sales),
                      curves.py (value over time, its parts, period gains), envelopes.py, export.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
-                     expected.py (published dividends: refresh, what is expected)
+                     expected.py (published dividends: refresh, what is expected),
+                     dividends_page.py (what "Dividendes" shows)
   routers/           pages.py, lots.py, sales.py, income.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/

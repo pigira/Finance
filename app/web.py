@@ -5,7 +5,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -59,6 +59,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         qty=_quantity,
         rate=formatting.format_rate,
         date_fr=formatting.format_date,
+        month_fr=formatting.format_month,
         datetime_fr=lambda value: formatting.format_datetime(value, tz_name),
         short_datetime=lambda value: formatting.format_short_datetime(value, tz_name, utc_now()),
         input_number=formatting.format_input_number,
@@ -143,10 +144,15 @@ def render_current_content(
     return render(request, context["content_template"], {**context, "flash_error": flash_error})
 
 
+def current_address(request: Request) -> SplitResult:
+    """Of the page an HTMX request comes from (HTMX sends it)."""
+    return urlsplit(request.headers.get("HX-Current-URL", "/"))
+
+
 def current_content(request: Request, session: Session) -> dict[str, Any] | None:
-    """What the page an HTMX request comes from shows (HTMX sends its address): the
-    dashboard as selected, or the page of an Asset. None for any other page."""
-    address = urlsplit(request.headers.get("HX-Current-URL", "/"))
+    """What the page an HTMX request comes from shows: the dashboard as selected, or the page
+    of an Asset. None for any other page."""
+    address = current_address(request)
     if address.path == "/":
         view = view_of(request, session, dict(parse_qsl(address.query)))
         return {"content_template": "partials/portfolio_content.html", "view": view}
@@ -158,7 +164,7 @@ def current_content(request: Request, session: Session) -> dict[str, Any] | None
 
 def asset_content(request: Request, session: Session, asset_id: str) -> dict[str, Any] | None:
     """The page of an Asset; None when it does not exist."""
-    known_id = id_or_none(asset_id)
+    known_id = int_or_none(asset_id)
     if known_id is None:
         return None
     page = build_asset_page(session, request.app.state.settings, known_id)
@@ -185,7 +191,7 @@ def coming_from(url: str, asset_id: int | None) -> str:
 
 
 def from_asset(request: Request) -> int | None:
-    return id_or_none(request.query_params.get("from_asset"))
+    return int_or_none(request.query_params.get("from_asset"))
 
 
 def way_back(asset_id: int | None) -> str:
@@ -222,13 +228,13 @@ def view_of(request: Request, session: Session, query: Mapping[str, str]) -> Por
     return build_portfolio(
         session,
         request.app.state.settings,
-        envelope_id=id_or_none(query.get("envelope")),
-        asset_id=id_or_none(query.get("asset")),
+        envelope_id=int_or_none(query.get("envelope")),
+        asset_id=int_or_none(query.get("asset")),
         origin=origin if origin in ORIGIN_LABELS else None,
     )
 
 
-def id_or_none(value: str | None) -> int | None:
+def int_or_none(value: str | None) -> int | None:
     try:
         return int(value or "")
     except ValueError:

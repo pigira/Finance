@@ -7,13 +7,14 @@ Rules
 * What is expected or pending is derived on every read (app/dividends.py). Income only comes
   from an import: nothing here creates any.
 * A failed request is tried a second time at once (fetching.py). A failure never raises out of
-  `run`: what was stored stays.
+  `run`: what was stored stays, and the Asset is asked for again a little later.
 """
 
 import logging
+import threading
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,6 +34,40 @@ logger = logging.getLogger(__name__)
 
 # What settles an Expected dividend: neither interest nor a Compensation does.
 SETTLING_TYPES = ("dividende", REINVESTED)
+
+# The page asks for a refresh when an Asset was not read for that long.
+REFRESH_AFTER = timedelta(hours=24)
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    at: datetime
+    failed: bool
+    is_due: bool = False  # "Réessayer": again, without waiting
+
+
+# The last request about each Asset, by (Asset id, ticker). In memory only: it covers what
+# `dividend_events` cannot tell, a failure or an Asset for which nothing is published.
+_attempts: dict[tuple[int, str | None], _Attempt] = {}
+# The same for the rates, by currency. Only the failures: a rate says of which day it is.
+_failed_rates: dict[str, _Attempt] = {}
+
+# Two pages opened at once must not ask for the same dividends twice.
+_run_lock = threading.Lock()
+
+
+def clear_memory() -> None:
+    _attempts.clear()
+    _failed_rates.clear()
+
+
+def retry_failed() -> None:
+    """Make what just failed due again. It stays known as failed meanwhile."""
+    for key, attempt in list(_attempts.items()):
+        if attempt.failed:
+            _attempts[key] = replace(attempt, is_due=True)
+    for currency, attempt in list(_failed_rates.items()):
+        _failed_rates[currency] = replace(attempt, is_due=True)
 
 
 @dataclass
@@ -59,14 +94,15 @@ class ExpectedView:
 
     @property
     def plan_eur(self) -> float:
-        return _total(self.plan)
+        return total_eur(self.plan)
 
     @property
     def pending_eur(self) -> float:
-        return _total(self.pending)
+        return total_eur(self.pending)
 
 
-def _total(rows: list[Row]) -> float:
+def total_eur(rows: list[Row]) -> float:
+    """Without the rows whose amount or rate is unknown."""
     return sum(row.amount_eur for row in rows if row.amount_eur is not None)
 
 
@@ -143,12 +179,98 @@ def _followed_assets(session: Session, today: date) -> list[Asset]:
     ]
 
 
+def refresh_is_due(session: Session, settings: Settings, now: datetime | None = None) -> bool:
+    """True when the page should ask for a refresh, once displayed."""
+    now = now or utc_now()
+    today = local_today(settings.display_timezone, now)
+    assets = _followed_assets(session, today)
+    return bool(
+        _due_assets(session, assets, settings, now)
+        or _due_currencies(session, assets, settings, now, today)
+    )
+
+
+def failures(session: Session, settings: Settings, now: datetime | None = None) -> list[str]:
+    """What could not be fetched last time, so that its figures may be old: the names of the
+    Assets, then the missing rates."""
+    today = local_today(settings.display_timezone, now)
+    assets = _followed_assets(session, today)
+    fetched = _fetched_at(session)
+    names = sorted(
+        asset.name
+        for asset in assets
+        if (attempt := _last_attempt(asset, fetched.get(asset.id))) and attempt.failed
+    )
+    asset_ids = [asset.id for asset in assets]
+    old = [code for code in _old_currencies(session, asset_ids, today) if code in _failed_rates]
+    return names + [f"taux de change {currency}" for currency in sorted(old)]
+
+
 # ---- refresh ---------------------------------------------------------------------
+
+
+def _fetched_at(session: Session) -> dict[int, datetime]:
+    """When the stored dividends of each Asset were read. Absent: it has none."""
+    newest = select(DividendEvent.asset_id, func.max(DividendEvent.fetched_at))
+    return {key: at for key, at in session.execute(newest.group_by(DividendEvent.asset_id))}
+
+
+def _last_attempt(asset: Asset, fetched_at: datetime | None) -> _Attempt | None:
+    """None when something more recent is stored: `python -m app.refresh` is another process."""
+    attempt = _attempts.get((asset.id, asset.ticker))
+    if attempt is None or (fetched_at is not None and fetched_at > attempt.at):
+        return None
+    return attempt
+
+
+def _can_retry(failure: _Attempt, settings: Settings, now: datetime) -> bool:
+    # At least a minute: the page asks again as long as something is due.
+    pause = timedelta(minutes=max(1, settings.price_ttl_minutes))
+    return failure.is_due or now - failure.at > pause
+
+
+def _due_assets(
+    session: Session, assets: list[Asset], settings: Settings, now: datetime
+) -> list[Asset]:
+    fetched = _fetched_at(session)
+
+    def is_due(asset: Asset) -> bool:
+        fetched_at = fetched.get(asset.id)
+        attempt = _last_attempt(asset, fetched_at)
+        if attempt is not None and attempt.failed:
+            return _can_retry(attempt, settings, now)
+        read_at = attempt.at if attempt is not None else fetched_at
+        return read_at is None or now - read_at > REFRESH_AFTER
+
+    return [asset for asset in assets if is_due(asset)]
+
+
+def _due_currencies(
+    session: Session, assets: list[Asset], settings: Settings, now: datetime, today: date
+) -> list[str]:
+    return [
+        currency
+        for currency in _old_currencies(session, [asset.id for asset in assets], today)
+        if (failure := _failed_rates.get(currency)) is None or _can_retry(failure, settings, now)
+    ]
+
+
+def _old_currencies(session: Session, asset_ids: list[int], today: date) -> list[str]:
+    """The currencies of the dividends of these Assets whose rate is not of today."""
+    paid_in = select(DividendEvent.currency).where(DividendEvent.asset_id.in_(asset_ids)).distinct()
+    rates = pricing.latest_fx_rates(session)
+    return [
+        currency
+        for currency in session.scalars(paid_in)
+        if currency != EUR and (currency not in rates or rates[currency].rate_date < today)
+    ]
 
 
 def forget(session: Session, asset: Asset) -> None:
     """Drop the dividends of an Asset whose ticker changes."""
     session.execute(delete(DividendEvent).where(DividendEvent.asset_id == asset.id))
+    for key in [key for key in _attempts if key[0] == asset.id]:
+        _attempts.pop(key, None)
 
 
 def run(
@@ -157,14 +279,19 @@ def run(
     fx_provider: FxProvider,
     settings: Settings,
     now: datetime | None = None,
+    *,
+    only_due: bool = False,
 ) -> DividendReport:
-    """Fetch the dividends of every followed Asset. Never raises because of a provider:
-    failures are counted in the report."""
+    """Fetch the dividends of every followed Asset (`only_due`: of those not read recently).
+    Never raises because of a provider: failures are counted in the report."""
     now = now or utc_now()
     today = local_today(settings.display_timezone, now)
     report = DividendReport()
-    with session_factory() as session:
-        asset_tickers = {asset.id: asset.ticker or "" for asset in _followed_assets(session, today)}
+    with _run_lock, session_factory() as session:
+        followed = _followed_assets(session, today)
+        followed_ids = [asset.id for asset in followed]
+        assets = _due_assets(session, followed, settings, now) if only_due else followed
+        asset_tickers = {asset.id: asset.ticker or "" for asset in assets}
         session.rollback()  # nothing stays open in the database during the requests
 
         tickers = list(dict.fromkeys(asset_tickers.values()))
@@ -185,12 +312,13 @@ def run(
                 asset = session.get(Asset, asset_id, populate_existing=True)
                 if asset is not None and asset.ticker == ticker:  # not changed meanwhile
                     _store(session, asset, past[ticker], announced[ticker], today, now)
+                _attempts[asset_id, ticker] = _Attempt(now, failed=bool(errors))
                 if errors:
                     report.failed += 1
                 else:
                     report.fetched += 1
             session.commit()
-        report.rates_failed = _refresh_rates(session, fx_provider, list(asset_tickers), today, now)
+        report.rates_failed = _refresh_rates(session, fx_provider, followed_ids, today, now)
     return report
 
 
@@ -252,13 +380,7 @@ def _refresh_rates(
 ) -> int:
     """The rates that the price refresh does not fetch: a dividend in another currency than
     its Asset, or an Asset sold since. Returns how many failed."""
-    paid_in = select(DividendEvent.currency).where(DividendEvent.asset_id.in_(asset_ids)).distinct()
-    rates = pricing.latest_fx_rates(session)
-    missing = [
-        currency
-        for currency in session.scalars(paid_in)
-        if currency != EUR and (currency not in rates or rates[currency].rate_date < today)
-    ]
+    missing = _old_currencies(session, asset_ids, today)
     session.rollback()  # as in `run`
     quotes = fetch_all(lambda code: fetch_rate_with_lookback(provider, code, today), missing)
     failed = 0
@@ -266,8 +388,10 @@ def _refresh_rates(
         for currency, quote in zip(missing, quotes, strict=True):
             if quote is None or isinstance(quote, ProviderError):
                 logger.warning("rate of the dividends in %s failed: %s", currency, quote)
+                _failed_rates[currency] = _Attempt(now, failed=True)
                 failed += 1
             else:
+                _failed_rates.pop(currency, None)
                 store_rate(session, quote, rate_date=today, fetched_at=now)
         session.commit()
     return failed

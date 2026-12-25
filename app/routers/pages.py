@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import get_session
+from app.services import dividends_page
 from app.services.export import envelopes_csv, income_csv, transactions_csv
 from app.timeutil import local_today
-from app.web import asset_content, get_settings, page_context, render, view_of
+from app.web import asset_content, get_settings, int_or_none, page_context, render, view_of
 
 router = APIRouter()
 
@@ -34,6 +35,24 @@ def asset_page(
         context = page_context(request, session, "portfolio")
         return render(request, "asset_missing.html", context, status_code=404)
     return render(request, "asset.html", page_context(request, session, "portfolio", **content))
+
+
+@router.get("/dividendes", response_class=HTMLResponse)
+def dividends(
+    request: Request,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> HTMLResponse:
+    """What was received and what is expected. The parameters are the filters of the history."""
+    query = request.query_params
+    view = dividends_page.build(
+        session,
+        settings,
+        envelope_id=int_or_none(query.get("envelope")),
+        asset_id=int_or_none(query.get("asset")),
+        year=int_or_none(query.get("year")),
+    )
+    return render(request, "dividends.html", page_context(request, session, "dividends", view=view))
 
 
 @router.get("/export/transactions.csv")

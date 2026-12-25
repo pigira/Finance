@@ -19,7 +19,7 @@ from app.web import (
     get_fx_provider,
     get_price_provider,
     get_settings,
-    id_or_none,
+    int_or_none,
     is_private,
     page_context,
     read_form,
@@ -42,7 +42,7 @@ async def read_upload(request: Request) -> tuple[str, bytes] | None:
 @router.get("/income/import", response_class=HTMLResponse)
 def import_page(request: Request, session: Session = Depends(get_session)) -> HTMLResponse:
     """Choose a file. `?imported=17`: what the import that led here has just done."""
-    imported = id_or_none(request.query_params.get("imported"))
+    imported = int_or_none(request.query_params.get("imported"))
     return _render_upload(request, session, imported=imported)
 
 

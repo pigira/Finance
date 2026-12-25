@@ -26,7 +26,7 @@ from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import Envelope, Transaction  # noqa: E402
 from app.schemas import EnvelopeForm, LotForm, SaleForm  # noqa: E402
-from app.services import backfill, envelopes, fetching, lots, pricing, sales  # noqa: E402
+from app.services import backfill, envelopes, expected, fetching, lots, pricing, sales  # noqa: E402
 from app.timeutil import freeze_today  # noqa: E402
 
 # The app only answers to its own host names (see app/security.py).
@@ -126,10 +126,12 @@ def _clean_failure_registry() -> Iterator[None]:
     pricing.price_failures.clear()
     pricing.fx_failures.clear()
     backfill.clear_memory()
+    expected.clear_memory()
     yield
     pricing.price_failures.clear()
     pricing.fx_failures.clear()
     backfill.clear_memory()
+    expected.clear_memory()
 
 
 @pytest.fixture(autouse=True)

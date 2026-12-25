@@ -15,6 +15,11 @@ MINUS = "−"  # real minus sign: same width as "+", so columns stay aligned
 
 HIDDEN = "•••"  # in place of an amount or a quantity, in Private mode
 
+MONTHS = (
+    *("janvier", "février", "mars", "avril", "mai", "juin"),
+    *("juillet", "août", "septembre", "octobre", "novembre", "décembre"),
+)
+
 CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥"}
 
 
@@ -60,6 +65,11 @@ def format_rate(value: float) -> str:
 
 def format_date(value: date) -> str:
     return value.strftime("%d/%m/%Y")
+
+
+def format_month(value: date) -> str:
+    """ "Août 2026"."""
+    return f"{MONTHS[value.month - 1].capitalize()} {value.year}"
 
 
 def format_datetime(utc_naive: datetime, tz_name: str) -> str:
