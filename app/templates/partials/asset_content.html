@@ -18,7 +18,7 @@
         {% if not position %}<span class="cell-note">position soldée</span>{% endif %}
       </td>
       <td data-label="Quantité">{{ (position.result.quantity if position else 0) | qty }}</td>
-      <td data-label="PRU">{% if position %}{{ position.result.pru_eur | money }}{% else %}{{ nothing_left }}{% endif %}</td>
+      <td data-label="PRU">{% if position %}{{ position.result.pru_eur | price }}{% else %}{{ nothing_left }}{% endif %}</td>
       <td data-label="Valeur">{{ (position.result.value_eur if position else 0) | money }}</td>
       <td class="col-gain" id="gain-envelope-{{ entry.envelope.id }}"><span class="cell-label">{{ gain_label() }}</span>{{ period_gain(entry.progress) }}</td>
       <td data-label="Plus-value latente" class="col-pl">
@@ -45,8 +45,8 @@
       <td data-label="Quantité achetée">{{ transaction.quantity | qty }}</td>
       <td data-label="Restante">{{ (lot.result.quantity if lot.result else 0) | qty }}{% if not lot.result %} <span class="badge" title="Vendu en totalité">vendu</span>{% endif %}</td>
       <td data-label="Prix unitaire">
-        {{ transaction.unit_price | money(asset.currency) }}
-        {% if transaction.market_price is not none and transaction.market_price != transaction.unit_price %}<span class="cell-note" title="Cours du marché à la date d'achat">marché {{ transaction.market_price | money(asset.currency) }}</span>{% endif %}
+        {{ transaction.unit_price | price(asset.currency) }}
+        {% if transaction.market_price is not none and transaction.market_price != transaction.unit_price %}<span class="cell-note" title="Cours du marché à la date d'achat">marché {{ transaction.market_price | price(asset.currency) }}</span>{% endif %}
       </td>
       <td data-label="Taux à l'achat">
         {% if is_foreign and transaction.fx_rate %}

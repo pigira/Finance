@@ -1,6 +1,6 @@
 {% from "macros.html" import icon %}
 <!doctype html>
-<html lang="fr" data-theme="dark">
+<html lang="fr" data-theme="dark"{% if private_mode() %} data-private{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -63,6 +63,11 @@
                   hx-indicator="#refresh-button, #portfolio-content" hx-disabled-elt="this"
                   title="Actualise les cours et les taux de change de plus de {{ settings.price_ttl_minutes }} min">
             {{ icon("refresh", "spin-on-request") }}<span>Actualiser</span>
+          </button>
+          <button id="private-button" class="btn btn-quiet btn-icon" type="button" x-data
+                  @click="$store.ui.togglePrivate()" title="Mode privé : masque les montants et les quantités"
+                  :aria-pressed="$store.ui.isPrivate" aria-pressed="{{ private_mode() | tojson }}" aria-label="Mode privé">
+            <span class="only-public">{{ icon("eye") }}</span><span class="only-private">{{ icon("eye-off") }}</span>
           </button>
           <button class="btn btn-quiet btn-icon" type="button" x-data
                   @click="$store.ui.toggleTheme()"

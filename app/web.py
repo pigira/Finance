@@ -1,6 +1,7 @@
 """Shared web plumbing: templates, Jinja filters and FastAPI dependencies."""
 
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,12 @@ APP_DIR = Path(__file__).parent
 TEMPLATES_DIR = APP_DIR / "templates"
 STATIC_DIR = APP_DIR / "static"
 
+# Private mode: chosen in the browser (app.js), read here so that no amount is even sent as text.
+PRIVATE_COOKIE = "pecule_private"
+PRIVATE_COOKIE_SECONDS = 365 * 24 * 3600
+# Set by `render`: a filter does not know the request when used in an imported macro.
+_private: ContextVar[bool] = ContextVar("private", default=False)
+
 
 def build_templates(settings: Settings) -> Jinja2Templates:
     """Create the Jinja environment and register the French formatting filters."""
@@ -45,9 +52,10 @@ def build_templates(settings: Settings) -> Jinja2Templates:
     tz_name = settings.display_timezone
 
     templates.env.filters.update(
-        money=formatting.format_money,
+        money=_money,
+        price=formatting.format_money,  # of one share: says nothing of how many are held
         pct=formatting.format_percent,
-        qty=formatting.format_quantity,
+        qty=_quantity,
         rate=formatting.format_rate,
         date_fr=formatting.format_date,
         datetime_fr=lambda value: formatting.format_datetime(value, tz_name),
@@ -58,6 +66,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
     )
     templates.env.globals.update(
         app_name=APP_NAME,
+        private_mode=_private.get,
         settings=settings,
         envelope_type_labels=ENVELOPE_TYPE_LABELS,
         origin_labels=ORIGIN_LABELS,
@@ -72,6 +81,18 @@ def build_templates(settings: Settings) -> Jinja2Templates:
     return templates
 
 
+def is_private(request: Request) -> bool:
+    return request.cookies.get(PRIVATE_COOKIE) == "1"
+
+
+def _money(value: float, currency: str = EUR, signed: bool = False) -> str:
+    return formatting.HIDDEN if _private.get() else formatting.format_money(value, currency, signed)
+
+
+def _quantity(value: float) -> str:
+    return formatting.HIDDEN if _private.get() else formatting.format_quantity(value)
+
+
 def _static_version() -> str:
     newest = max(
         (path.stat().st_mtime for path in STATIC_DIR.rglob("*") if path.is_file()), default=0
@@ -83,7 +104,18 @@ def render(
     request: Request, template_name: str, context: dict[str, Any], status_code: int = 200
 ) -> HTMLResponse:
     templates: Jinja2Templates = request.app.state.templates
-    return templates.TemplateResponse(request, template_name, context, status_code=status_code)
+    private = is_private(request)
+    token = _private.set(private)
+    try:
+        response = templates.TemplateResponse(
+            request, template_name, context, status_code=status_code
+        )
+    finally:
+        _private.reset(token)
+    if private:
+        # Safari forgets after 7 days a cookie set by a script, but not one set by a server.
+        response.set_cookie(PRIVATE_COOKIE, "1", max_age=PRIVATE_COOKIE_SECONDS, samesite="lax")
+    return response
 
 
 def page_context(

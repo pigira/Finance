@@ -1,6 +1,6 @@
 {# The key figures of `view`: those of its selection, on the dashboard as on the page of an
    Asset. #}
-{% from "macros.html" import icon, delta, pl, by_period, gain_label, period_gain %}
+{% from "macros.html" import icon, gain, pl, by_period, gain_label, period_gain %}
 {% from "portfolio_macros.html" import annual_cost_tip, exit_cost_text, exit_cost_tip, discount_note, realized_fx_note with context %}
 {% set totals = view.totals %}
 {% set selection = view.selection %}
@@ -24,7 +24,7 @@
     </article>
     <article class="card kpi">
       <h2 class="kpi-label">Gain total</h2>
-      <p class="kpi-value">{{ delta(performance.pl_eur | money(signed=true), performance.pl_eur | trend) }}</p>
+      <p class="kpi-value">{{ gain(performance.pl_eur) }}</p>
       <p class="kpi-sub">latent et réalisé, hors dividendes</p>
     </article>
   </div>

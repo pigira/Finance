@@ -7,7 +7,7 @@
 {% macro delete_attributes(transaction, asset, is_last=false) -%}
 {% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) -%}
 hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
-        hx-confirm="Supprimer {{ "la vente" if transaction.is_sale else "l'achat" }} du {{ transaction.trade_date | date_fr }} ({{ transaction.quantity | qty }} × {{ asset.name }}) ?{% if is_last %} C'est la dernière opération de cet actif : sa fiche disparaît avec elle, et vous reviendrez au portefeuille.{% endif %}"
+        hx-confirm="Supprimer {{ "la vente" if transaction.is_sale else "l'achat" }} du {{ transaction.trade_date | date_fr }} ({% if not private_mode() %}{{ transaction.quantity | qty }} × {% endif %}{{ asset.name }}) ?{% if is_last %} C'est la dernière opération de cet actif : sa fiche disparaît avec elle, et vous reviendrez au portefeuille.{% endif %}"
 {%- endmacro %}
 
 {# Edit and delete a Lot or a Sale. `from_asset`: id of the Asset, on its own page. #}
@@ -78,7 +78,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {% macro last_price(position, key) -%}
 {% set asset = position.asset %}
               {% if asset.manual_price %}
-              <span x-show="!editing">{{ position.last_price | money(asset.currency) }}</span>
+              <span x-show="!editing">{{ position.last_price | price(asset.currency) }}</span>
               <form class="price-form" :hidden="!editing" hidden
                     hx-post="/assets/{{ asset.id }}/price" hx-target="#portfolio-content" hx-swap="outerHTML"
                     @keydown.escape="editing = false; $refs.menu.focus()" @submit="$refs.menu.focus()">
@@ -88,7 +88,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
                 <button type="submit" class="icon-btn" title="Enregistrer" aria-label="Enregistrer le prix">{{ icon("check") }}</button>
               </form>
               {% else %}
-              <span>{{ position.last_price | money(asset.currency) }}</span>
+              <span>{{ position.last_price | price(asset.currency) }}</span>
               {% endif %}
               <span class="price-meta">
                 {% if asset.manual_price %}<span class="badge" title="Prix saisi à la main, pas de cours via API">manuel</span>{% endif %}
@@ -105,7 +105,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {% macro position_summary(position, key, own_envelope) -%}
         <dl class="facts tip-area">
           <div><dt>Quantité</dt><dd>{{ position.result.quantity | qty }}</dd></div>
-          <div><dt title="Prix de revient unitaire en euros, frais inclus">PRU</dt><dd>{{ position.result.pru_eur | money }}</dd></div>
+          <div><dt title="Prix de revient unitaire en euros, frais inclus">PRU</dt><dd>{{ position.result.pru_eur | price }}</dd></div>
           <div>
             <dt>Dernier cours</dt>
             <dd>
@@ -152,7 +152,7 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
       {% endif %}
       {% if names_envelope %}<td data-label="Compte" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
       <td data-label="Quantité">{{ transaction.quantity | qty }}</td>
-      <td data-label="Prix unitaire">{{ transaction.unit_price | money(asset.currency) }}</td>
+      <td data-label="Prix unitaire">{{ transaction.unit_price | price(asset.currency) }}</td>
       <td data-label="Plus-value réalisée" class="col-pl">{{ pl_cell(sale.result, sale.is_foreign) }}</td>
       <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset, from_asset) }}</div></td>
     </tr>

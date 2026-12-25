@@ -183,3 +183,14 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 119 | A form opened from the page carries `from_asset=<id>` and goes back there once saved or cancelled; opened from the dashboard, it goes back to "/" as before. A new purchase typed for another Asset leads to the page of that one. | An id rather than an address: nothing can make a form lead to another site. |
 | 120 | Deleting the last transaction of an Asset from its page leads to the dashboard, and the confirmation says so beforehand. | Its page no longer exists. The Asset stays known for the purchase form, as before. |
 | 121 | An unknown or malformed Asset, or one without any transaction, gives a 404 page with a link back to the dashboard. | An old bookmark or a link from another tab should not end on raw JSON. |
+
+## Private mode
+
+| # | Decision | Why |
+|---|---|---|
+| 122 | "Mode privé" (the eye in the top bar) hides every amount and every quantity, tooltips and confirmations included. Prices per share (last price, purchase price, PRU), percentages, dates and FX rates stay. | A quantity times a public price is an amount. A price per share says nothing of what is held. |
+| 123 | An amount shown with its percentage leaves the percentage alone; any other becomes "•••", without a substitute such as a share of the portfolio. A hidden gain keeps its arrow and colour. | A column always means the same thing. The percentages already tell a gain from a loss. This is not the "€ / %" toggle back (#34): it hides, it does not choose a unit. |
+| 124 | The "Valeur" and "Versements" curves stay, without figures on the axis; their amounts are "•••" in the tooltip, the legend and "Voir les chiffres". | Their shape without a scale does not give the amounts. |
+| 125 | It protects from a glance or a screenshot, not from someone using the computer: the data of the charts is still in the page. The forms, Paramètres and the CSV export hide nothing. | One cannot type a hidden amount, and opening them is deliberate. |
+| 126 | The choice is a cookie, not localStorage: the server writes "•••" itself, in the `money` and `qty` filters; the `price` filter, for prices per share, never hides. The server renews the cookie at each page. | No amount shows for an instant at load, and a new figure is hidden unless one decides otherwise. Safari drops a cookie set by a script after 7 days. |
+| 127 | Switching loads the page again, except on a form, which keeps what was typed. A page shown again (another tab, "Back") checks the choice first. "Plus de chiffres" and "Détailler" close (#35, #112). | A redraw could be overtaken by a refresh asked for before the switch, with its amounts. |

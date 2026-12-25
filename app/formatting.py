@@ -13,6 +13,8 @@ NBSP = " "  # no-break space, between a number and its unit
 NNBSP = " "  # narrow no-break space, thousands separator
 MINUS = "−"  # real minus sign: same width as "+", so columns stay aligned
 
+HIDDEN = "•••"  # in place of an amount or a quantity, in Private mode
+
 CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥"}
 
 
