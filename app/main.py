@@ -16,7 +16,7 @@ from app.providers import build_fx_provider, build_price_provider
 from app.routers import fragments, income, lots, pages, sales
 from app.routers import settings as settings_pages  # `settings` is the configuration below
 from app.security import SameOriginMiddleware
-from app.services import backfill, pricing
+from app.services import backfill, expected, pricing
 from app.timeutil import freeze_today
 from app.web import STATIC_DIR, build_templates
 
@@ -78,7 +78,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 async def _background_refresh_loop(app: FastAPI) -> None:
-    """Refresh every price and rate, every BACKGROUND_REFRESH_HOURS, forever."""
+    """Refresh every price, rate and dividend, every BACKGROUND_REFRESH_HOURS, forever."""
     settings: Settings = app.state.settings
     interval_seconds = settings.background_refresh_hours * 3600
     while True:
@@ -86,7 +86,7 @@ async def _background_refresh_loop(app: FastAPI) -> None:
         try:
             # The refresh does blocking I/O: run it in a worker thread so the
             # event loop keeps serving pages meanwhile.
-            for run in (pricing.run_refresh, backfill.run):
+            for run in (pricing.run_refresh, backfill.run, expected.run):
                 report = await asyncio.to_thread(
                     run,
                     app.state.session_factory,

@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 class Base(DeclarativeBase):
@@ -88,6 +88,10 @@ def init_db(engine: Engine) -> None:
         if version == 4:
             # Only a new table, cash_movements, which create_all just built.
             _add_columns(connection, {}, version=5)
+            version = 5
+        if version == 5:
+            # The same for dividend_events.
+            _add_columns(connection, {}, version=6)
         connection.commit()
 
     with Session(engine) as session:

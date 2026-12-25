@@ -1,5 +1,5 @@
-"""Providers of the dividends demo (PRICE_PROVIDER=demo): the fictional prices and rates of
-fixtures/yahoo_demo.json, the same on any date."""
+"""Providers of the dividends demo (PRICE_PROVIDER=demo): the fictional prices, rates and
+dividends of fixtures/yahoo_demo.json, the same on any date."""
 
 import json
 from datetime import date, timedelta
@@ -15,6 +15,7 @@ from app.providers.base import (
     PriceProvider,
     PriceSeries,
     ProviderError,
+    PublishedDividend,
     Quote,
 )
 
@@ -44,6 +45,27 @@ class DemoProvider(PriceProvider):
         days = (start + timedelta(days=n) for n in range((end - start).days + 1))
         points = [PricePoint(day, quote.price) for day in days if day.weekday() < 5]
         return PriceSeries(points, quote.currency, quote.price_scale)
+
+    def get_dividends(self, ticker: str) -> list[PublishedDividend]:
+        events = _data()["events"].get(ticker)
+        if events is None:
+            return []
+        return [
+            PublishedDividend(date.fromisoformat(day), amount, events["currency"])
+            for day, amount in events["history"]
+        ]
+
+    def get_announced_dividend(self, ticker: str) -> PublishedDividend | None:
+        events = _data()["events"].get(ticker, {})
+        announced = events.get("announced")
+        if announced is None:
+            return None
+        return PublishedDividend(
+            ex_date=date.fromisoformat(announced["ex_date"]),
+            amount=announced["amount"],
+            currency=events["currency"],
+            pay_date=date.fromisoformat(announced["pay_date"]),
+        )
 
 
 class DemoFxProvider(FxProvider):

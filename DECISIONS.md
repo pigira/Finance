@@ -215,3 +215,16 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 141 | An Envelope that only has Income has Period gains in EUR, but no percentage and no chart. "Performance totale" shows "—" when nothing was bought. | Its Total gain is not zero, so "Gain YTD: 0 €" would be wrong; there is no capital to compare it with. |
 | 142 | "Performance totale" shows as soon as there is a Sale or some Income. | Without either, it repeats the unrealized P/L. |
 | 143 | "Dont revenus" is in the tooltip of the "Valeur" view and in its table, and only when there is Income. On a phone, that table then scrolls sideways like the one of #113. | That view is the one read as a gap between two lines. Its five columns of amounts do not fit in 390 px. |
+
+## Expected dividends
+
+| # | Decision | Why |
+|---|---|---|
+| 144 | `dividend_events` holds what the provider publishes and nothing else, rewritten at each refresh. The plan, the quantities, what is settled and the statuses are derived on every read (`app/dividends.py`). | GitHub issue #30, and the reasons of docs/adr/0001: a Lot or an Income edited later cannot leave a stale status. |
+| 145 | The past dividends and the announcement are two requests. When only the announcement cannot be fetched, the past is updated and the known announcement stays; when Yahoo answers that there is none, it is removed. | Yahoo's calendar is the more fragile of the two, and has nothing for the ETFs tried. "Unknown" is not "withdrawn". |
+| 146 | The amounts are in the currency of the quote, in pounds for a quote in pence, unless Yahoo states another one for a dividend. The rate of that currency is then fetched with the dividends. | yfinance passes on such a currency when Yahoo gives one: ignoring it would convert the amount wrongly. |
+| 147 | The payment date of an announcement is kept once the dividend is past, and ignored when it is before the Ex-dividend date. | The past dividends have no payment date; Yahoo's calendar can still show the payment of the dividend before. |
+| 148 | An Ex-dividend date and a projection are paired closest first. A monthly payer whose first dividend is less than 2 years old can therefore miss a month: 10 June, without a projection of its own, replaces the one of 10 July, 30 days away. | A date never takes the projection that another one matches better. The gap closes by itself once a second year is published. |
+| 149 | A payment only settles an Ex-dividend date on which the Position was held the day before. | After selling, a late payment belongs to the last dividend one was entitled to, not to the next one of the company. |
+| 150 | A dividend whose amount or FX rate is unknown stays listed, without an amount in EUR, and is left out of the totals. | A new payer can announce a date before any amount exists. Zero would be wrong. |
+| 151 | A failed dividend request is counted by `python -m app.refresh`, but does not change its exit code, like a missing history. | What was stored stays in use; a security without Yahoo data would otherwise fail every night. |

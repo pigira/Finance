@@ -21,7 +21,7 @@ from app.models import Transaction
 from app.providers import build_fx_provider, build_price_provider
 from app.providers.demo import FIXTURES_DIR
 from app.schemas import EnvelopeForm, LotForm, SaleForm
-from app.services import backfill, envelopes, lots, pricing, sales
+from app.services import backfill, envelopes, expected, lots, pricing, sales
 from app.timeutil import freeze_today
 
 DATABASE_PATH = Path("data/demo_dividendes.db")
@@ -72,6 +72,7 @@ def main(path: Path = DATABASE_PATH) -> int:
                 lots.create_lot(session, form, settings)
         pricing.refresh_all(session, price_provider, fx_provider, settings)
     backfill.run(session_factory, price_provider, fx_provider, settings)
+    expected.run(session_factory, price_provider, fx_provider, settings)
     engine.dispose()
 
     print(f"Dividends demo created in {path}: {len(rows)} transactions, as of {DEMO_TODAY}.")

@@ -17,6 +17,7 @@ from app.providers.base import (
     PriceProvider,
     PriceSeries,
     ProviderError,
+    PublishedDividend,
     Quote,
     normalize_currency,
 )
@@ -54,6 +55,13 @@ _QUOTES: dict[str, tuple[float, str]] = {
     "VWCE.DE": (128.40, "EUR"),
     "VWRA.L": (141.20, "USD"),
 }
+
+# ticker -> (raw amount per share, quoted currency, (month, day) of each Ex-dividend date).
+# The other tickers never pay any.
+_DIVIDENDS: dict[str, tuple[float, str, list[tuple[int, int]]]] = {
+    "MSFT": (0.83, "USD", [(2, 19), (5, 21), (8, 20), (11, 19)]),
+}
+_DIVIDEND_YEARS = 3
 
 # Units of currency per 1 EUR "now".
 _FX_NOW: dict[str, float] = {
@@ -128,6 +136,23 @@ class MockProvider(PriceProvider):
                 points.append(PricePoint(day=day, close=round(close, 4)))
             day += timedelta(days=1)
         return PriceSeries(points, quote.currency, quote.price_scale)
+
+    def get_dividends(self, ticker: str) -> list[PublishedDividend]:
+        self.get_quote(ticker)  # fails for the same tickers
+        if ticker not in _DIVIDENDS:
+            return []
+        amount, currency, days = _DIVIDENDS[ticker]
+        today = self._today or utc_now().date()
+        ex_dates = [
+            date(year, month, day)
+            for year in range(today.year - _DIVIDEND_YEARS, today.year + 1)
+            for month, day in days
+        ]
+        return [PublishedDividend(day, amount, currency) for day in ex_dates if day <= today]
+
+    def get_announced_dividend(self, ticker: str) -> PublishedDividend | None:
+        self.get_quote(ticker)
+        return None
 
     @staticmethod
     def _to_listing(row: tuple[str, str, str, str, str, str]) -> Listing:

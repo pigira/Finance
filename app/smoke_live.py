@@ -31,6 +31,9 @@ def main() -> int:
         ("Yahoo: listings of ISIN IE00B4L5Y983", lambda: yahoo.search("IE00B4L5Y983")),
         ("Yahoo: quote of MSFT (USD)", lambda: yahoo.get_quote("MSFT")),
         ("Yahoo: quote of SWDA.L (pence)", lambda: yahoo.get_quote("SWDA.L")),
+        ("Yahoo: last dividends of MSFT", lambda: yahoo.get_dividends("MSFT")[-4:]),
+        ("Yahoo: dividend announced by MSFT", lambda: yahoo.get_announced_dividend("MSFT")),
+        ("Yahoo: dividend announced by VWRL.AS", lambda: yahoo.get_announced_dividend("VWRL.AS")),
         (
             "Frankfurter: EUR/USD on Saturday 2024-03-16",
             lambda: frankfurter.get_rate("USD", SATURDAY),
@@ -58,6 +61,8 @@ def main() -> int:
     print("- listings: IWDA.L first (found by ISIN), then other exchanges found by name")
     print("  (IWDA.AS, EUNL.DE...), each with a currency;")
     print("- SWDA.L: currency='GBP' and price_scale=0.01 (Yahoo quotes it in pence);")
+    print("- dividends: amounts in USD; an announcement has a date, no amount, and None is normal")
+    print("  for an ETF;")
     print(f"- both FX answers: rate_date={PREVIOUS_FRIDAY} (the Friday before that Saturday).")
     return 1 if failures else 0
 

@@ -436,22 +436,86 @@ def test_v4_migration_only_adds_a_table(tmp_path: Path) -> None:
 
     assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
     assert rows(path, "cash_movements") == []
-    assert rows(path, "schema_version", "version") == [(5,)]
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
     assert backup.name.startswith("old-v4-")
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
+# ---- version 6: the table of the published dividends ------------------------------
+
+V5_DATABASE = (
+    V4_DATABASE.replace(
+        "INSERT INTO schema_version VALUES (4,", "INSERT INTO schema_version VALUES (5,"
+    )
+    + """
+CREATE TABLE cash_movements (
+    id INTEGER NOT NULL,
+    envelope_id INTEGER NOT NULL,
+    asset_id INTEGER,
+    isin VARCHAR(12),
+    title VARCHAR(200) NOT NULL,
+    lot_id INTEGER,
+    lot_created BOOLEAN NOT NULL,
+    type VARCHAR(20) NOT NULL,
+    pay_date DATE NOT NULL,
+    gross FLOAT NOT NULL,
+    withholding FLOAT NOT NULL,
+    net FLOAT NOT NULL,
+    currency VARCHAR(3) NOT NULL,
+    fx_rate FLOAT,
+    fx_source VARCHAR(20),
+    source VARCHAR(200) NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT ck_cash_movements_type
+        CHECK (type in ('dividende', 'interet', 'indemnite', 'dividende_reinvesti')),
+    CONSTRAINT uq_cash_movements_lot UNIQUE (lot_id),
+    FOREIGN KEY(envelope_id) REFERENCES envelopes (id),
+    FOREIGN KEY(asset_id) REFERENCES assets (id),
+    FOREIGN KEY(lot_id) REFERENCES transactions (id)
+);
+CREATE INDEX ix_cash_movements_envelope_date ON cash_movements (envelope_id, pay_date);
+INSERT INTO cash_movements VALUES
+    (1, 1, 1, 'IE00B4L5Y983', 'MSCI World', 2, 0, 'dividende_reinvesti', '2024-05-02',
+     11.28, 0.0, 11.28, 'EUR', NULL, NULL, 'releve.csv', '2026-12-01 09:00:00'),
+    (2, 1, NULL, NULL, 'Interets', NULL, 0, 'interet', '2025-12-31',
+     10.0, 1.5, 8.5, 'USD', 1.1, 'ecb', 'releve.csv', '2026-12-01 09:00:00');
+"""
+)
+
+
+def test_v5_migration_only_adds_a_table(tmp_path: Path) -> None:
+    path = old_database(tmp_path, V5_DATABASE)
+    tables = (
+        *("transactions", "assets", "envelopes", "price_history", "fx_rates"),
+        "cash_movements",
+    )
+    before = {table: (columns_of(path, table), rows(path, table)) for table in tables}
+
+    engine = make_engine(f"sqlite:///{path}")
+    init_db(engine)
+    init_db(engine)  # up to date: no second backup
+
+    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert rows(path, "dividend_events") == []
+    assert rows(path, "schema_version", "version") == [(6,)]
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.name.startswith("old-v5-")
+    assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
+
+
+@pytest.mark.parametrize("table", ["cash_movements", "dividend_events"])
 @pytest.mark.parametrize(
     "script", ["", V1_SCHEMA + V1_PURCHASES, V2_DATABASE, V3_DATABASE, V4_DATABASE]
 )
-def test_the_income_table_is_the_same_whatever_the_version_before(
-    tmp_path: Path, script: str
+def test_a_new_table_is_the_same_whatever_the_version_before(
+    tmp_path: Path, script: str, table: str
 ) -> None:
     path = old_database(tmp_path, script)
     init_db(make_engine(f"sqlite:///{path}"))
     init_db(make_engine(f"sqlite:///{tmp_path}/new.db"))
-    definition = "SELECT sql FROM sqlite_master WHERE tbl_name = 'cash_movements' ORDER BY name"
+    definition = f"SELECT sql FROM sqlite_master WHERE tbl_name = '{table}' ORDER BY name"
     with (
         closing(sqlite3.connect(path)) as migrated,
         closing(sqlite3.connect(tmp_path / "new.db")) as new,

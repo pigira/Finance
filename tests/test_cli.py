@@ -50,7 +50,9 @@ def test_seed_demo_then_refresh(cli_database: None, capsys: pytest.CaptureFixtur
 
     assert refresh.main() == 0
     # Four of the five listed assets: the Closed position is left out.
-    assert "prices: 4 updated, 0 failed" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "prices: 4 updated, 0 failed" in out
+    assert "dividends: " in out and out.rstrip().endswith("0 failed")
 
 
 def test_demo_shows_a_partial_sale_and_a_foreign_closed_position(cli_database: None) -> None:
