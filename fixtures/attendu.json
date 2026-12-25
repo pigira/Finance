@@ -1,0 +1,158 @@
+{
+ "as_of": "2026-06-30",
+ "taux_usd_par_eur": 1.2,
+ "lignes_importees": 17,
+ "nets_par_compte_type_devise": {
+  "Demo AV | dividende_reinvesti | EUR": 12.0,
+  "Demo CTO | dividende | USD": 92.34,
+  "Demo CTO | interet | USD": 26.0,
+  "Demo PEA | dividende | EUR": 110.0,
+  "Demo PEA | indemnite | EUR": 5.0
+ },
+ "recu_total_eur": 225.62,
+ "recu_2026_eur": 29.62,
+ "en_attente": [
+  {
+   "ex_date": "2026-04-20",
+   "compte": "Demo PEA",
+   "ticker": "SAN.PA",
+   "quantite": 10,
+   "montant": 32.0,
+   "devise": "EUR",
+   "statut": "attendu_non_recu"
+  },
+  {
+   "ex_date": "2026-05-18",
+   "compte": "Demo PEA",
+   "ticker": "BNP.PA",
+   "quantite": 20,
+   "montant": 84.0,
+   "devise": "EUR",
+   "statut": "attendu"
+  },
+  {
+   "ex_date": "2026-06-11",
+   "compte": "Demo CTO",
+   "ticker": "VWRL.AS",
+   "quantite": 40,
+   "montant": 28.0,
+   "devise": "USD",
+   "statut": "attendu"
+  }
+ ],
+ "planning_12_mois": [
+  {
+   "ex_date": "2026-08-10",
+   "compte": "Demo CTO",
+   "ticker": "AAPL",
+   "quantite": 8,
+   "montant": 2.08,
+   "devise": "USD",
+   "statut": "confirme"
+  },
+  {
+   "ex_date": "2026-09-18",
+   "compte": "Demo CTO",
+   "ticker": "VWRL.AS",
+   "quantite": 40,
+   "montant": 20.0,
+   "devise": "USD",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2026-11-10",
+   "compte": "Demo CTO",
+   "ticker": "AAPL",
+   "quantite": 8,
+   "montant": 2.0,
+   "devise": "USD",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2026-12-18",
+   "compte": "Demo CTO",
+   "ticker": "VWRL.AS",
+   "quantite": 40,
+   "montant": 22.0,
+   "devise": "USD",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2027-02-09",
+   "compte": "Demo CTO",
+   "ticker": "AAPL",
+   "quantite": 8,
+   "montant": 2.08,
+   "devise": "USD",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2027-03-19",
+   "compte": "Demo CTO",
+   "ticker": "VWRL.AS",
+   "quantite": 40,
+   "montant": 16.0,
+   "devise": "USD",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2027-04-20",
+   "compte": "Demo PEA",
+   "ticker": "SAN.PA",
+   "quantite": 15,
+   "montant": 48.0,
+   "devise": "EUR",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2027-05-11",
+   "compte": "Demo CTO",
+   "ticker": "AAPL",
+   "quantite": 8,
+   "montant": 2.08,
+   "devise": "USD",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2027-05-18",
+   "compte": "Demo PEA",
+   "ticker": "BNP.PA",
+   "quantite": 20,
+   "montant": 84.0,
+   "devise": "EUR",
+   "statut": "estime"
+  },
+  {
+   "ex_date": "2027-06-11",
+   "compte": "Demo CTO",
+   "ticker": "VWRL.AS",
+   "quantite": 40,
+   "montant": 28.0,
+   "devise": "USD",
+   "statut": "estime"
+  }
+ ],
+ "attendu_12_mois_eur": 210.53,
+ "doublon": {
+  "fichier": "dividendes_demo_doublon.csv",
+  "lignes": 3,
+  "doublons_signales": 1
+ },
+ "valeurs_de_controle": {
+  "note": "Avec les cours et le taux de yahoo_demo.json, après import de dividendes_demo.csv. EUR, arrondi au centime.",
+  "valeur_totale_eur": 12878.67,
+  "versements_eur": 12616.67,
+  "gain_total_hors_revenus_eur": 250.0,
+  "gain_total_eur": 475.62,
+  "performance_totale_pct": 3.39,
+  "gain_total_par_compte_eur": {
+   "Demo PEA": 165.0,
+   "Demo CTO": 98.62,
+   "Demo AV": 212.0
+  },
+  "revenus_sans_titre_eur": 21.67,
+  "cout_positions_concernees_eur": 8866.67,
+  "rendement_sur_cout_pct": 2.37,
+  "en_attente_eur": 139.33
+ }
+}
