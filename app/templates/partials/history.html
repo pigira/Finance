@@ -77,7 +77,7 @@
     <li class="card-note">{% if curve.has_income %}{{ t("L'écart entre les deux, plus les revenus non réinvestis, est le gain total.") }}{% else %}{{ t("L'écart entre les deux est le gain total.") }}{% endif %}</li>
   </ul>
   {% if curve.failed and not curve.is_loading %}
-  <p class="history-status" role="status">{{ t("Certains cours passés n'ont pas pu être chargés ({names}) : la courbe est incomplète.", names=curve.failed | join(" ; ")) }}
+  <p class="history-status" role="status">{{ t("Certains cours passés n'ont pas pu être chargés ({names}) : la courbe est incomplète.", names=curve.failed | join(t(" ; "))) }}
     <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button>
   </p>
   {% endif %}

@@ -96,6 +96,21 @@
   window.addEventListener("pageshow", (event) => { if (event.persisted) applyPrivateMode(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) applyPrivateMode(); });
 
+  /* ---- Interface language ---- */
+
+  // Chosen in Paramètres, and read by the server. "Back" may show a page as it was before: one
+  // without anything typed in it is loaded again. A form keeps its language (web.py).
+  window.addEventListener("pageshow", function () {
+    const saved = /(?:^|; )pecule_language=(fr|en)(?:;|$)/.exec(document.cookie);
+    if ((saved ? saved[1] : "fr") === language) return;
+    const isSettings = document.getElementById("display") !== null;
+    if (!isSettings && !document.querySelector("#portfolio-content, #dividends-content")) return;
+    root.style.visibility = "hidden";
+    // Paramètres may be the answer to a refused deletion: reloading would send it again.
+    if (isSettings) location.replace("/settings");
+    else location.reload();
+  });
+
   /* ---- Date helpers (dd/mm/yyyy in both languages) ---- */
 
   // Keep digits only and insert the slashes while typing: "15032024" -> "15/03/2024".
@@ -627,7 +642,7 @@
             const named = data.parts.map((part, index) => part.label + " " + this.partFigures[index]);
             this.summary = t(
               "Du {from} au {to}, à la fin de la période : {parts} ; total {total}. Le détail figure sous le graphique.",
-              { ...dates, parts: named.join(" ; "), total: figure(last) }
+              { ...dates, parts: named.join(t(" ; ")), total: figure(last) }
             );
           }
 
