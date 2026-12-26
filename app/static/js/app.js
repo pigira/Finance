@@ -364,8 +364,8 @@
   document.addEventListener("alpine:init", function () {
     Alpine.store("ui", {
       theme: root.dataset.theme || "dark",
-      // What is expanded ("more-figures"). In memory only: it survives a redraw of the
-      // dashboard, not a page load.
+      // What is expanded ("more-figures", "plan-detail"). In memory only: it survives a redraw
+      // of the page, not a page load.
       opened: {},
       // The row opened by "Modifier le prix actuel" (Asset id), until the next selection.
       // Otherwise, the expanded row is the selected one, as rendered by the server.

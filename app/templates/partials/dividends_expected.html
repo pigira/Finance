@@ -15,6 +15,42 @@
 
 {% set statuses = {"confirme": "Date confirmée", "estime": "Date estimée", "attendu": "Attendu", "attendu_non_recu": "Non reçu"} %}
 
+{# The detail of a bar: "48,00 € estimé · Demo PEA", then what it leaves out. #}
+{% macro bar_detail(bar, separator) -%}
+{% for part in bar.parts %}{{ part.amount_eur | money }}{{ " estimé" if part.is_estimated }} · {{ part.label }}{{ separator if not loop.last }}{% endfor %}
+{{- not_counted(bar.month.rows, before=separator if bar.parts else "") }}
+{%- endmacro %}
+
+{# One bar per month, in HTML: the amounts are written on it, and hidden like any other in
+   Private mode. It takes its colours from the CSS, and needs no script. #}
+{% macro plan_chart(chart) -%}
+<ol class="plan-chart">
+  {% for bar in chart.bars %}
+  {% set month = bar.month %}
+  <li class="plan-month{% if month.rows %} has-tip{% endif %}" id="plan-{{ month.first_day.isoformat() }}"{% if month.rows %} tabindex="0" data-tip="{{ bar_detail(bar, "\n") }}"{% endif %}>
+    <span class="plan-label">{{ month.first_day | month_fr }}</span>
+    <span class="plan-track">
+      <span class="plan-amount">
+        {%- if month.has_total %}{{ month.total_eur | money }}
+        {%- elif month.rows %}{{ unknown("aucun montant connu") }}
+        {%- else %}Rien{% endif -%}
+      </span>
+      <span class="plan-bar" style="--share: {{ bar.share | round(4) }}" aria-hidden="true">
+        {%- for part in bar.parts %}<span class="plan-part{% if part.is_estimated %} is-estimated{% endif %}" style="--color: var(--series-{{ part.color_slot }}); flex-grow: {{ (part.amount_eur / month.total_eur) | round(4) }}"></span>{% endfor -%}
+      </span>
+      {% if month.rows %}<span class="sr-only">{{ bar_detail(bar, " ; ") }}</span>{% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ol>
+<ul class="history-legend plan-legend">
+  {% for label, slot in chart.legend %}
+  <li><span class="swatch" style="background: var(--series-{{ slot }})"></span>{{ label }}</li>
+  {% endfor %}
+  {% if chart.has_estimates %}<li><span class="swatch plan-part is-estimated"></span>Hachuré : montant estimé</li>{% endif %}
+</ul>
+{%- endmacro %}
+
 {% macro columns() -%}
 <thead>
   <tr>
@@ -102,9 +138,15 @@
   <section class="card positions-card" aria-labelledby="plan-title">
     <header class="card-header">
       <h2 id="plan-title" class="card-title">Planning sur 12 mois</h2>
-      <p class="card-note">montants bruts en euros, par mois de détachement</p>
+      <p class="card-note">{% if view.months %}{{ view.expected.plan_eur | money }} bruts au taux de change du jour, par mois de détachement{{ not_counted(view.expected.plan) }}{% else %}montants bruts en euros, par mois de détachement{% endif %}</p>
     </header>
     {% if view.months %}
+    {{ plan_chart(view.plan_chart) }}
+    {# In the store: this part is replaced by the refresh, the choice stays. #}
+    <button type="button" class="btn btn-quiet more-button plan-detail-button" id="plan-detail-button" aria-controls="plan-detail"
+            @click="$store.ui.toggle('plan-detail')"
+            :aria-expanded="$store.ui.isOpen('plan-detail')" aria-expanded="false"><span x-text="$store.ui.isOpen('plan-detail') ? 'Masquer le détail' : 'Afficher le détail'">Afficher le détail</span>{{ icon("chevron") }}</button>
+    <div id="plan-detail" :hidden="!$store.ui.isOpen('plan-detail')" hidden>
     <table class="positions sales expected">
       {{ columns() }}
       {% for month in view.months %}
@@ -118,6 +160,7 @@
       {% for row in month.rows %}{{ dividend_row(row) }}{% endfor %}
       {% endfor %}
     </table>
+    </div>
     {% else %}
     <p class="filter-empty">Aucun dividende attendu sur les 12 prochains mois.</p>
     {% endif %}

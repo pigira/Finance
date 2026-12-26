@@ -1,14 +1,15 @@
 """Builds everything the "Dividendes" page shows: what was received, what is expected month by
 month, and what is pending. Reads the database only, like portfolio.py."""
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from itertools import groupby
 
 from sqlalchemy.orm import Session
 
-from app import calc
+from app import calc, dividends
 from app.config import Settings
 from app.models import Envelope, Income
 from app.services import expected, history
@@ -32,6 +33,42 @@ class MonthView:
     def has_total(self) -> bool:
         """False: no amount is known, and zero would be wrong."""
         return any(row.amount_eur is not None for row in self.rows)
+
+
+@dataclass(frozen=True)
+class PlanPart:
+    """What one Envelope (or several small ones together) expects in one month, either
+    published or estimated."""
+
+    label: str
+    color_slot: int  # as in the yearly chart
+    is_estimated: bool  # the amount, whatever the date
+    amount_eur: float
+
+
+@dataclass(frozen=True)
+class PlanBar:
+    """One month of the chart of the plan, even when nothing is expected in it."""
+
+    month: MonthView
+    parts: list[PlanPart]  # from the bottom of the bar
+    share: float  # of the largest month: the size of the bar
+
+
+@dataclass(frozen=True)
+class PlanChart:
+    bars: list[PlanBar]
+
+    @property
+    def legend(self) -> list[tuple[str, int]]:
+        """The Envelopes drawn, as (label, colour slot), in the order of the bars."""
+        drawn = {(part.label, part.color_slot) for bar in self.bars for part in bar.parts}
+        # "Autres" has the slot 0, and comes last.
+        return sorted(drawn, key=lambda entry: (entry[1] == OTHER_SLICE_COLOR, entry[1]))
+
+    @property
+    def has_estimates(self) -> bool:
+        return any(part.is_estimated for bar in self.bars for part in bar.parts)
 
 
 @dataclass(frozen=True)
@@ -90,6 +127,7 @@ class DividendsView:
     today: date
     income: list[Income]  # all of it, the most recent first
     expected: expected.ExpectedView
+    plan_chart: PlanChart
     yield_on_cost: float | None  # None: nothing in the plan
     history: HistoryView
     refresh_is_due: bool
@@ -122,12 +160,15 @@ def build(
     """The filters reduce the history and its chart, nothing else. Unknown ones are ignored."""
     view = expected.build(session, settings, now)
     income = all_income(session)
+    today = local_today(settings.display_timezone, now)
+    ranked = _ranked_envelopes(income, view.plan)
     return DividendsView(
-        today=local_today(settings.display_timezone, now),
+        today=today,
         income=income,
         expected=view,
+        plan_chart=_build_plan_chart(view.plan, dividends.plan_months(today), ranked),
         yield_on_cost=_yield_on_cost(view),
-        history=_build_history(income, envelope_id, asset_id, year),
+        history=_build_history(income, ranked, envelope_id, asset_id, year),
         refresh_is_due=expected.refresh_is_due(session, settings, now),
         failures=expected.failures(session, settings, now),
     )
@@ -144,7 +185,11 @@ def _yield_on_cost(view: expected.ExpectedView) -> float | None:
 
 
 def _build_history(
-    income: list[Income], envelope_id: int | None, asset_id: int | None, year: int | None
+    income: list[Income],
+    ranked: Sequence[Envelope],
+    envelope_id: int | None,
+    asset_id: int | None,
+    year: int | None,
 ) -> HistoryView:
     envelopes = sorted({row.envelope for row in income}, key=lambda envelope: envelope.name)
     assets = sorted({row.asset for row in income if row.asset}, key=lambda asset: asset.name)
@@ -170,17 +215,70 @@ def _build_history(
         asset_id=asset_id,
         year=year,
         rows=rows,
-        chart=_build_chart(rows, _ranked_envelopes(income)),
+        chart=_build_chart(rows, ranked),
     )
 
 
-def _ranked_envelopes(income: list[Income]) -> list[Envelope]:
-    """The one that received the most first. Never reduced by the filters: the colour of an
-    Envelope depends on its rank here."""
-    received: dict[Envelope, float] = {}
+def _ranked_envelopes(income: list[Income], plan: list[expected.Row]) -> list[Envelope]:
+    """The one that received the most first, then those that only expect something. Never
+    reduced by the filters: the colour of an Envelope, in both charts, depends on its rank."""
+    received: dict[Envelope, float] = defaultdict(float)
     for row in income:
-        received[row.envelope] = received.get(row.envelope, 0.0) + row.net_eur
-    return sorted(received, key=lambda envelope: (-received[envelope], envelope.name))
+        received[row.envelope] += row.net_eur
+    planned: dict[Envelope, float] = defaultdict(float)
+    for row in plan:
+        if row.envelope not in received:
+            planned[row.envelope] += row.amount_eur or 0.0
+    return [
+        envelope
+        for amounts in (received, planned)
+        for envelope in sorted(amounts, key=lambda e: (-amounts[e], e.name))
+    ]
+
+
+def _groups(
+    ranked: Sequence[Envelope], shown: Collection[Envelope]
+) -> list[tuple[str, int, list[Envelope]]]:
+    """How a chart splits the Envelopes it shows: label, colour slot, Envelopes."""
+    named = enumerate(ranked[:MAX_NAMED_SLICES], start=1)
+    groups = [(envelope.name, slot, [envelope]) for slot, envelope in named if envelope in shown]
+    others = [envelope for envelope in ranked[MAX_NAMED_SLICES:] if envelope in shown]
+    if others:
+        label = others[0].name if len(others) == 1 else f"Autres ({len(others)})"
+        groups.append((label, OTHER_SLICE_COLOR, others))
+    return groups
+
+
+def _build_plan_chart(
+    plan: list[expected.Row], first_days: list[date], ranked: Sequence[Envelope]
+) -> PlanChart:
+    known = [row for row in plan if row.amount_eur is not None]
+    groups = _groups(ranked, {row.envelope for row in known})
+    months = [
+        MonthView(day, [row for row in plan if row.dividend.ex_date.replace(day=1) == day])
+        for day in first_days
+    ]
+    largest = max((month.total_eur for month in months), default=0.0)
+
+    def parts(month: MonthView) -> list[PlanPart]:
+        found = []
+        for label, slot, envelopes in groups:
+            for is_estimated in (False, True):
+                amount = expected.total_eur(
+                    [
+                        row
+                        for row in month.rows
+                        if row.envelope in envelopes
+                        and row.dividend.amount_is_estimated == is_estimated
+                    ]
+                )
+                if amount:
+                    found.append(PlanPart(label, slot, is_estimated, amount))
+        return found
+
+    return PlanChart(
+        [PlanBar(m, parts(m), m.total_eur / largest if largest else 0.0) for m in months]
+    )
 
 
 def _build_chart(rows: list[Income], ranked: Sequence[Envelope]) -> YearlyChart:
@@ -188,19 +286,14 @@ def _build_chart(rows: list[Income], ranked: Sequence[Envelope]) -> YearlyChart:
         return YearlyChart([], [])
     paid_in = [row.pay_date.year for row in rows]
     years = list(range(min(paid_in), max(paid_in) + 1))  # a year without Income included
-    shown = {row.envelope for row in rows}
 
-    def series(label: str, color_slot: int, envelopes: Sequence[Envelope]) -> YearlySeries:
-        amounts = [
+    def amounts(envelopes: list[Envelope]) -> list[float]:
+        return [
             sum(r.net_eur for r in rows if r.pay_date.year == year and r.envelope in envelopes)
             for year in years
         ]
-        return YearlySeries(label, color_slot, amounts)
 
-    named = ranked[:MAX_NAMED_SLICES]
-    chart = [series(e.name, slot, [e]) for slot, e in enumerate(named, start=1) if e in shown]
-    others = [envelope for envelope in ranked[MAX_NAMED_SLICES:] if envelope in shown]
-    if others:
-        label = others[0].name if len(others) == 1 else f"Autres ({len(others)})"
-        chart.append(series(label, OTHER_SLICE_COLOR, others))
-    return YearlyChart(years, chart)
+    groups = _groups(ranked, {row.envelope for row in rows})
+    return YearlyChart(
+        years, [YearlySeries(label, slot, amounts(members)) for label, slot, members in groups]
+    )

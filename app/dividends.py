@@ -79,6 +79,18 @@ def plan(
     ]
 
 
+def plan_months(today: date) -> list[date]:
+    """The first day of each month that `plan` covers. The 12 months from tomorrow on touch
+    13 of them, unless they start with a month: the first and the last are then partial."""
+    month = (today + timedelta(days=1)).replace(day=1)
+    last_day = months_before(today, -12)
+    months = []
+    while month <= last_day:
+        months.append(month)
+        month = months_before(month, -1)
+    return months
+
+
 def pending(
     published: Iterable[PublishedDividend],
     quantities: Quantities,
