@@ -5,7 +5,6 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
-from itertools import groupby
 
 from sqlalchemy.orm import Session
 
@@ -44,6 +43,7 @@ class PlanPart:
     color_slot: int  # as in the yearly chart
     is_estimated: bool  # the amount, whatever the date
     amount_eur: float
+    share: float  # of its month
 
 
 @dataclass(frozen=True)
@@ -144,8 +144,7 @@ class DividendsView:
     @property
     def months(self) -> list[MonthView]:
         """The plan, without the months in which nothing is expected."""
-        by_month = groupby(self.expected.plan, key=lambda row: row.dividend.ex_date.replace(day=1))
-        return [MonthView(first_day, list(rows)) for first_day, rows in by_month]
+        return [bar.month for bar in self.plan_chart.bars if bar.month.rows]
 
 
 def build(
@@ -236,7 +235,7 @@ def _ranked_envelopes(income: list[Income], plan: list[expected.Row]) -> list[En
     ]
 
 
-def _groups(
+def _envelope_groups(
     ranked: Sequence[Envelope], shown: Collection[Envelope]
 ) -> list[tuple[str, int, list[Envelope]]]:
     """How a chart splits the Envelopes it shows: label, colour slot, Envelopes."""
@@ -253,7 +252,7 @@ def _build_plan_chart(
     plan: list[expected.Row], first_days: list[date], ranked: Sequence[Envelope]
 ) -> PlanChart:
     known = [row for row in plan if row.amount_eur is not None]
-    groups = _groups(ranked, {row.envelope for row in known})
+    groups = _envelope_groups(ranked, {row.envelope for row in known})
     months = [
         MonthView(day, [row for row in plan if row.dividend.ex_date.replace(day=1) == day])
         for day in first_days
@@ -273,12 +272,11 @@ def _build_plan_chart(
                     ]
                 )
                 if amount:
-                    found.append(PlanPart(label, slot, is_estimated, amount))
+                    share = calc.safe_ratio(amount, month.total_eur)
+                    found.append(PlanPart(label, slot, is_estimated, amount, share))
         return found
 
-    return PlanChart(
-        [PlanBar(m, parts(m), m.total_eur / largest if largest else 0.0) for m in months]
-    )
+    return PlanChart([PlanBar(m, parts(m), calc.safe_ratio(m.total_eur, largest)) for m in months])
 
 
 def _build_chart(rows: list[Income], ranked: Sequence[Envelope]) -> YearlyChart:
@@ -293,7 +291,7 @@ def _build_chart(rows: list[Income], ranked: Sequence[Envelope]) -> YearlyChart:
             for year in years
         ]
 
-    groups = _groups(ranked, {row.envelope for row in rows})
+    groups = _envelope_groups(ranked, {row.envelope for row in rows})
     return YearlyChart(
         years, [YearlySeries(label, slot, amounts(members)) for label, slot, members in groups]
     )

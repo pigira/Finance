@@ -1113,10 +1113,11 @@ input[type="file"] { max-width: 100%; }
 .plan-chart { display: flex; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .plan-month { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; border-radius: var(--radius-small); }
 .plan-month:hover { background: var(--surface-raised); }
-.plan-track { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 220px; border-bottom: 1px solid var(--border-strong); }
+.plan-track { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 236px; border-bottom: 1px solid var(--border-strong); }
 .plan-label { order: 1; padding: 6px 2px; color: var(--muted); text-align: center; }
-.plan-amount { padding-bottom: 4px; font-weight: 600; white-space: nowrap; }
+.plan-amount { padding-bottom: 4px; text-align: center; font-weight: 600; white-space: nowrap; }
 .plan-bar { display: flex; flex-direction: column-reverse; gap: 2px; width: min(56px, 70%); height: calc(var(--share) * 180px); min-height: max-content; }
+.plan-amount .cell-note { white-space: normal; }
 .plan-bar:empty { display: none; }
 /* Never too small to tell the hatching: the amount is written beside it. */
 .plan-part { --hatch: var(--color, var(--text-2)); flex: 1 0 0; min-width: 8px; min-height: 8px; border-radius: 3px; background: var(--hatch); }
@@ -1133,8 +1134,8 @@ input[type="file"] { max-width: 100%; }
   .plan-month { display: grid; flex: none; grid-template-columns: 116px minmax(0, 1fr); align-items: center; min-height: 28px; }
   .plan-label { order: 0; padding: 0; text-align: left; }
   .plan-track { flex-direction: row; justify-content: flex-start; gap: 8px; height: auto; border-bottom: 0; }
-  .plan-bar { flex-direction: row; flex: none; width: calc(var(--share) * (100% - 110px)); min-width: max-content; height: 16px; }
-  .plan-amount { order: 1; padding: 0; }
+  .plan-bar { flex-direction: row; flex: none; width: calc(var(--share) * (100% - 118px)); min-width: max-content; height: 16px; }
+  .plan-amount { order: 1; padding: 0; text-align: left; }
   .plan-month.has-tip::after { left: 0; right: auto; }
 }
 .filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px 16px; margin-bottom: 20px; }

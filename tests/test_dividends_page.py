@@ -273,10 +273,20 @@ def test_a_month_without_known_amount_is_not_zero(
     assert bars(page)["Août 2026"] == "— aucun montant connu"
     assert bars(page)["Juillet 2026"] == "Rien"
     assert tips(page)["Août 2026"] == "1 ligne sans montant, non comptée"
-    assert bars(page)["Mai 2027"] == "84,00 €"
+    assert bars(page)["Mai 2027"] == "84,00 € + 1 sans montant"
     assert "1 ligne sans montant, non comptée" in tips(page)["Mai 2027"]
     header = text_of(section(page, "plan").split("</header>")[0])
     assert "132,00 €" in header and "8 lignes sans montant, non comptées" in header
+
+
+def test_a_plan_without_any_known_amount_has_no_zero_total(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    session.query(FxRate).delete()
+    session.query(DividendEvent).filter(DividendEvent.currency == "EUR").delete()
+    session.commit()
+    header = text_of(section(get(client), "plan").split("</header>")[0])
+    assert "aucun montant connu" in header and "0,00 €" not in header
 
 
 def test_nothing_expected_shows_no_chart(
