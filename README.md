@@ -472,7 +472,9 @@ tax          = gains * (income tax + social charges on gains)
 - Private mode hides the amounts on the page, not in the printable page nor in the CSV.
 
 In the CSV, the rows `average_purchase` and `average_sale` with the `sale_id` of a `sale` are what
-its average price is made of.
+its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
+gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
+negative; the box holds it without its sign.
 
 ## Project layout
 
@@ -504,7 +506,8 @@ app/
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
                      expected.py (published dividends: refresh, what is expected),
-                     dividends_page.py (what "Dividendes" shows), tax_report.py (the Tax report)
+                     dividends_page.py (what "Dividendes" shows), tax_report.py (the Tax report),
+                     tax_report_file.py (its CSV)
   routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script

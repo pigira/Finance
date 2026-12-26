@@ -50,7 +50,10 @@ class FrenchRules:
     social_rate_on_gains: float
     # By the country that starts the ISIN. A country that is not there has no treaty in force.
     treaty_rates: Mapping[str, TreatyRate]
+    boxes: Mapping[str, Box]  # by the names below
     sources: tuple[Source, ...]
+    # Why the two social rates differ, when they do. Knows {gains} and {income}.
+    social_rates_note: str | None = None
 
     @property
     def rate_on_income(self) -> float:
@@ -66,10 +69,10 @@ CREDIT_BASE_ABROAD = "credit_base_abroad"
 CREDIT_IN_FRANCE = "credit_in_france"
 GAIN = "gain"
 LOSS = "loss"
-FOREIGN_ACCOUNTS = "foreign_accounts"
-FOREIGN_CONTRACTS = "foreign_contracts"
+FOREIGN_ENVELOPES = "foreign_envelopes"
+FOREIGN_INSURANCE = "foreign_insurance"
 
-FRENCH_BOXES = {
+BOXES_2025 = {
     SHARE_DIVIDENDS: Box("2DC", "2042", N_("Dividendes d'actions")),
     OTHER_DISTRIBUTIONS: Box("2TS", "2042", N_("Autres revenus distribués (ETF, fonds…)")),
     INTEREST: Box("2TR", "2042", N_("Intérêts")),
@@ -82,8 +85,8 @@ FRENCH_BOXES = {
     ),
     GAIN: Box("3VG", "2042 C", N_("Plus-value imposable")),
     LOSS: Box("3VH", "2042 C", N_("Moins-value de l'année, à reporter"), is_confirmed=False),
-    FOREIGN_ACCOUNTS: Box("8UU", "2042", N_("Comptes hors de France")),
-    FOREIGN_CONTRACTS: Box(
+    FOREIGN_ENVELOPES: Box("8UU", "2042", N_("Comptes hors de France")),
+    FOREIGN_INSURANCE: Box(
         "8TT", "2042", N_("Contrats d'assurance-vie hors de France"), is_confirmed=False
     ),
 }
@@ -127,6 +130,11 @@ FRANCE_2025 = FrenchRules(
     # 1 January 2026 for dividends and interest.
     social_rate_on_gains=0.186,
     treaty_rates=TREATY_RATES_2025,
+    boxes=BOXES_2025,
+    social_rates_note=N_(
+        "Les prélèvements sociaux de 2025 sont comptés à {gains} sur les plus-values et à {income} "
+        "sur les dividendes et intérêts : la hausse ne touche ces derniers qu'à partir de 2026."
+    ),
     sources=(
         Source(
             N_("Taux des prélèvements sociaux"),

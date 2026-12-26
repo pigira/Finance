@@ -1,5 +1,5 @@
 {# The detail tables of a Tax report. Printed, they stay tables whatever the width of the paper. #}
-{% from "macros.html" import icon %}
+{% from "macros.html" import gain %}
 
 {% macro title_cell(name, url, envelope, printed) -%}
 <td class="col-asset">
@@ -51,8 +51,8 @@
     <td data-label="{{ t("Prix moyen") }}">{{ result.average_eur | price }}</td>
     <td data-label="{{ t("Coût d'acquisition") }}">{{ result.cost_eur | money }}</td>
     <td data-label="{{ t("Vente nette") }}">{{ result.proceeds_eur | money }}</td>
-    <td data-label="{{ t("Plus-value imposable") }}"><strong>{{ result.gain_eur | money(signed=true) }}</strong></td>
-    <td data-label="{{ t("Plus-value dans Pécule") }}">{{ row.realized_pl_eur | money(signed=true) }}</td>
+    <td data-label="{{ t("Plus-value imposable") }}"><strong>{{ gain(result.gain_eur) }}</strong></td>
+    <td data-label="{{ t("Plus-value dans Pécule") }}">{{ gain(row.realized_pl_eur) }}</td>
   </tr>
   <tr class="tax-steps-row"><td colspan="8">
     <details{% if printed %} open{% endif %}>

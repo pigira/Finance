@@ -202,6 +202,69 @@ def test_a_share_from_a_country_without_a_treaty(session: Session, settings: Set
     assert amounts(build(session, settings)) == {"2TS": 100}
 
 
+def test_a_loss_and_typed_amounts_are_in_the_csv(
+    client: TestClient, session: Session, settings: Settings, fictional: dict
+) -> None:
+    def rows() -> list[dict[str, str]]:
+        return list(csv.DictReader(client.get(CSV).text.splitlines()))
+
+    client.post(DETAILS, data={"prior_losses": "145", "already_paid": "20,50"})
+    declared = [float(r["taxable_gain_eur"]) for r in rows() if r["box"] == "3VG"]
+    assert sum(declared) == pytest.approx(300)
+    paid = [r["amount_eur"] for r in rows() if r["kind"] == "tax_already_paid"]
+    assert paid == ["20.5"]
+
+    other = add_lot(
+        session, settings, lot(fictional["france"], MSFT, "05/01/2024", "10", "400", fx_rate="1",
+                               fx_source="manual")
+    )  # fmt: skip
+    sell(session, other, {"trade_date": "01/10/2025", "quantity": "10", "unit_price": "200",
+                          "fx_rate": "1"})  # fmt: skip
+    assert amounts(build(session, settings))["3VH"] == 1555  # 445 - 2 000
+    assert {r["box"] for r in rows() if r["kind"] == "sale"} == {"3VH"}
+
+
+def test_a_cancellation_lowers_neither_another_box_nor_the_tax_on_it(
+    session: Session, settings: Settings
+) -> None:
+    france = account(session, "CTO Paris", "cto", "FR")
+    receive(session, france, "dividende", date(2025, 5, 5), -100, -15, "US5949181045")
+    receive(session, france, "interet", date(2025, 5, 5), 60)
+    report = build(session, settings)
+    assert amounts(report) == {"2TR": 60}
+    assert report.tax_eur == pytest.approx(18)
+    assert (report.credit_eur, report.cancelled_eur) == pytest.approx((0, 100))
+
+
+def test_the_credit_on_interest_leads_to_its_rows(client: TestClient, session: Session) -> None:
+    abroad = account(session, "CTO Berlin", "cto", "DE")
+    receive(session, abroad, "interet", date(2025, 5, 5), 100, 10, "IT0005083057")
+    page = client.get(REPORT).text
+    links = set(re.findall(r'href="#(tax-[^"]*)"', page))
+    assert links == {"tax-income", "tax-envelopes"}
+    assert all(f'id="{link}"' in page for link in links)
+
+
+def test_the_reason_of_the_difference_is_the_right_one(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    france = account(session, "CTO Paris", "cto", "FR")
+    espp = {"origin": "espp", "market_price": "100"}
+    bought = add_lot(session, settings, lot(france, ETF, "02/01/2025", "10", "85", **espp))
+    sell(session, bought, {"trade_date": "01/10/2025", "quantity": "10", "unit_price": "110"})
+    page = text_of(client.get(REPORT).text)
+    assert "cet écart est définitif" in page
+    assert "premier entré, premier sorti" not in page
+
+
+def test_an_account_that_received_income_was_open(session: Session, settings: Settings) -> None:
+    abroad = account(session, "CTO Berlin", "cto", "DE")
+    add_lot(session, settings, lot(abroad, ETF, "05/01/2026", "1", "100"))
+    assert "8UU" not in amounts(build(session, settings))
+    receive(session, abroad, "interet", date(2025, 5, 5), 10)
+    assert amounts(build(session, settings))["8UU"] == 1
+
+
 # ---- what is missing -------------------------------------------------------------------
 
 
@@ -239,6 +302,16 @@ def test_personal_details_are_optional_and_kept_per_year(
 
     client.post(DETAILS, data={"prior_losses": "", "already_paid": ""})
     assert build(session, settings).prior_losses_eur is None
+
+
+def test_a_missing_fx_rate_makes_the_report_incomplete(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    session.get(Envelope, 1).country = "FR"
+    receive(session, session.get(Envelope, 1), "interet", date(2025, 5, 5), 100, currency="JPY")
+    client.post(DETAILS, data={"prior_losses": "0", "already_paid": "0"})
+    assert not build(session, settings).is_complete
+    assert "le taux de change de 1 opération" in text_of(client.get(REPORT).text)
 
 
 def test_a_wrong_detail_is_refused(client: TestClient, session: Session) -> None:
@@ -339,11 +412,14 @@ def test_every_amount_can_be_added_up_from_the_csv(client: TestClient, fictional
     assert total("gross_eur", box="2DC") == pytest.approx(150)
     assert total("gross_eur", box="2TS") == pytest.approx(40)
     assert total("credit_eur", credit_box="8VL") == pytest.approx(15)
+    assert total("net_eur", net_box="8PL") == pytest.approx(70)
     assert total("taxable_gain_eur", kind="sale") == pytest.approx(445)
     assert total("realized_pl_fifo_eur", kind="sale") == pytest.approx(1145)
     purchases = [r for r in rows if r["kind"] == "average_purchase" and r["isin"] == ETF["isin"]]
     assert [float(r["average_price_eur"]) for r in purchases] == pytest.approx([95, 305 / 3, 103])
-    assert [r["account"] for r in rows if r["kind"] == "foreign_account"] == ["CTO Berlin"]
+    assert [(r["envelope"], r["box"]) for r in rows if r["kind"] == "foreign_envelope"] == [
+        ("CTO Berlin", "8UU")
+    ]
 
 
 # ---- the country of an account ------------------------------------------------------------

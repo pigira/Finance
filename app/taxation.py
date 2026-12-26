@@ -110,6 +110,11 @@ class NetGains:
     prior_used_eur: float  # of the losses of the years before
     loss_eur: float  # of the year, to carry forward (positive)
 
+    @property
+    def net_eur(self) -> float:
+        """Of the Sales of the year, before the losses of the years before."""
+        return self.taxable_eur + self.prior_used_eur - self.loss_eur
+
 
 def offset_losses(gains_eur: Iterable[float], prior_losses_eur: float) -> NetGains:
     """The losses of the year are taken off its gains first, then those of the years before."""

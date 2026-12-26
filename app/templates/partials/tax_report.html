@@ -1,12 +1,11 @@
 {# The French Tax report (services/tax_report.FrenchReport). `printed`: on the printable page,
    which has no links to the app and nothing folded. #}
-{% from "macros.html" import icon %}
+{% from "macros.html" import icon, gain %}
 {% from "tax_macros.html" import income_table, sales_table with context %}
 {% set part_labels = {
   "gains": {"income_tax": N_("Impôt sur les plus-values"), "social": N_("Prélèvements sociaux sur les plus-values")},
   "income": {"income_tax": N_("Impôt sur les dividendes et intérêts"), "social": N_("Prélèvements sociaux sur les dividendes et intérêts")},
 } %}
-{% set gains_net = report.gains.taxable_eur + report.gains.prior_used_eur - report.gains.loss_eur %}
 {% set details_url = tax_url(report.country, report.year, "/details") %}
 
 <div class="notice {% if not report.is_complete %}notice-warn{% endif %} tax-status">
@@ -18,10 +17,11 @@
     <ul>
       {% if report.needs_prior_losses %}<li>{{ t("vos moins-values des années précédentes, qui baisseraient l'impôt ;") }}</li>{% endif %}
       {% if report.needs_already_paid %}<li>{{ t("l'impôt que vous avez déjà payé, pour savoir ce qui reste dû ;") }}</li>{% endif %}
-      {% for envelope in report.accounts_without_country %}
+      {% for envelope in report.envelopes_without_country %}
       {% set name %}{% if printed %}{{ envelope.name }}{% else %}<a href="/settings/envelopes/{{ envelope.id }}/edit">{{ envelope.name }}</a>{% endif %}{% endset %}
       <li>{{ t("le pays du compte {name}, compté comme tenu en France.", name=name) }}</li>
       {% endfor %}
+      {% if report.rows_without_rate %}<li>{{ tn(report.rows_without_rate, "le taux de change de {count} opération, comptée comme si elle était en euros.", "le taux de change de {count} opérations, comptées comme si elles étaient en euros.") }}</li>{% endif %}
     </ul>
     {% endif %}
   </div>
@@ -47,7 +47,7 @@
   </div>
   <div class="card kpi">
     <h2 class="kpi-label">{{ t("Dividendes et intérêts") }}</h2>
-    <p class="kpi-value">{{ report.parts[2].base_eur | money }}</p>
+    <p class="kpi-value">{{ report.income_eur | money }}</p>
     <p class="kpi-sub">{{ t("bruts, avant toute retenue") }}</p>
   </div>
 </section>
@@ -75,7 +75,7 @@
       <span class="tax-part-name">{{ t("Crédit d'impôt étranger") }}
         <span class="cell-note">{{ t("à déduire : déjà payé à l'étranger") }}</span></span>
       <span class="tax-track" aria-hidden="true"><span class="tax-bar is-credit" style="--share: {{ report.credit_eur / largest if largest else 0 }}"></span></span>
-      <span class="tax-amount">− {{ report.credit_eur | money }}</span>
+      <span class="tax-amount">{{ (-report.credit_eur) | money }}</span>
     </li>
     {% endif %}
     <li class="tax-total">
@@ -115,20 +115,23 @@
     <h2 id="tax-sales-title" class="card-title">{{ t("Ventes de l'année") }}</h2>
     <p class="card-note">{{ t("Au prix moyen pondéré de tous les achats du titre dans le compte, frais compris.") }}</p>
   </header>
-  {% if report.sales | selectattr("differs_from_fifo") | list %}
-  <p class="notice tax-note">{{ t("Pourquoi deux plus-values ? Ailleurs, Pécule suit chaque achat : le premier entré, premier sorti. L'administration française demande un prix moyen. Une fois tout vendu, le total est en général le même ; seule l'année change.") }}</p>
+  {% if report.espp_explains %}
+  <p class="notice tax-note">{{ t("Les achats ESPP comptent ici au prix du marché, car la décote est imposée comme un salaire. Ailleurs, Pécule compte ce que vous avez payé : cet écart est définitif.") }}</p>
+  {% endif %}
+  {% if report.fifo_explains %}
+  <p class="notice tax-note">{{ t("Pourquoi deux plus-values ? Ailleurs, Pécule suit chaque achat : le premier entré, premier sorti. L'administration française demande un prix moyen. Cet écart disparaît une fois tout vendu ; seule l'année change.") }}</p>
   {% endif %}
   {{ sales_table(report.sales, printed) }}
   <dl class="tax-sums">
-    <div><dt>{{ t("Total des ventes") }}</dt><dd>{{ gains_net | money(signed=true) }}</dd></div>
-    {% if report.gains.prior_used_eur %}<div><dt>{{ t("Moins-values précédentes utilisées") }}</dt><dd>− {{ report.gains.prior_used_eur | money }}</dd></div>{% endif %}
+    <div><dt>{{ t("Total des ventes") }}</dt><dd>{{ gain(report.gains.net_eur) }}</dd></div>
+    {% if report.gains.prior_used_eur %}<div><dt>{{ t("Moins-values précédentes utilisées") }}</dt><dd>{{ (-report.gains.prior_used_eur) | money }}</dd></div>{% endif %}
     {% if report.gains.loss_eur %}<div><dt>{{ t("Moins-value à reporter sur les dix années suivantes") }}</dt><dd>{{ report.gains.loss_eur | money }}</dd></div>
     {% else %}<div><dt>{{ t("Plus-value imposable") }}</dt><dd>{{ report.gains.taxable_eur | money }}</dd></div>{% endif %}
   </dl>
 </section>
 {% endif %}
 
-{% for id, title, rows in [("dividends", t("Dividendes reçus"), report.dividends), ("interest", t("Intérêts reçus"), report.interest), ("compensations", t("Indemnités, à qualifier"), report.compensations)] if rows %}
+{% for id, title, rows in [("income", t("Dividendes et intérêts reçus"), report.counted_income), ("compensations", t("Indemnités, à qualifier"), report.compensations)] if rows %}
 <section class="card positions-card" id="tax-{{ id }}" aria-labelledby="tax-{{ id }}-title">
   <header class="card-header">
     <h2 id="tax-{{ id }}-title" class="card-title">{{ title }}</h2>
@@ -138,14 +141,14 @@
 </section>
 {% endfor %}
 
-{% if report.foreign_accounts %}
-<section class="card" id="tax-accounts" aria-labelledby="tax-accounts-title">
+{% if report.foreign_envelopes %}
+<section class="card" id="tax-envelopes" aria-labelledby="tax-accounts-title">
   <header class="card-header">
     <h2 id="tax-accounts-title" class="card-title">{{ t("Comptes tenus hors de France") }}</h2>
     <p class="card-note">{{ t("Un formulaire 3916 – 3916 bis par compte, même sans opération dans l'année.") }}</p>
   </header>
   <ul class="tax-accounts">
-    {% for envelope in report.foreign_accounts %}
+    {% for envelope in report.foreign_envelopes %}
     <li><strong>{{ envelope.name }}</strong> · {{ country_name(envelope.country) }}{% if envelope.broker %} · {{ envelope.broker }}{% endif %}</li>
     {% endfor %}
   </ul>
@@ -156,16 +159,17 @@
 <section class="card" aria-labelledby="tax-untaxed-title">
   <header class="card-header"><h2 id="tax-untaxed-title" class="card-title">{{ t("PEA, PEA-PME, assurance-vie et PER") }}</h2></header>
   <p>{{ t("Dans ces comptes, seuls les retraits peuvent être imposés, pas les ventes ni les dividendes. Pécule ne suit pas les retraits : si vous en avez fait en {year}, ils manquent à ce rapport.", year=report.year) }}</p>
-  {% if report.untaxed_accounts %}<p class="card-note">{{ t("Vos comptes concernés : {names}", names=report.untaxed_accounts | map(attribute="name") | join(", ")) }}</p>{% endif %}
+  {% if report.untaxed_envelopes %}<p class="card-note">{{ t("Vos comptes concernés : {names}", names=report.untaxed_envelopes | map(attribute="name") | join(", ")) }}</p>{% endif %}
 </section>
 
 <section class="card" aria-labelledby="tax-checks-title">
   <header class="card-header"><h2 id="tax-checks-title" class="card-title">{{ t("À vérifier") }}</h2></header>
   <ul class="tax-checks">
     <li>{{ t("L'option pour le barème progressif (case 2OP) et la contribution sur les hauts revenus ne sont pas calculées.") }}</li>
-    {% if report.rules.social_rate_on_gains != report.rules.social_rate_on_income %}<li>{{ t("Les prélèvements sociaux de 2025 sont comptés à {gains} sur les plus-values et à {income} sur les dividendes et intérêts : la hausse ne touche ces derniers qu'à partir de 2026.", gains=report.rules.social_rate_on_gains | pct, income=report.rules.social_rate_on_income | pct) }}</li>{% endif %}
+    {% if report.rules.social_rates_note %}<li>{{ t(report.rules.social_rates_note, gains=report.rules.social_rate_on_gains | pct, income=report.rules.social_rate_on_income | pct) }}</li>{% endif %}
+    {% if report.cancelled_eur %}<li>{{ t("{amount} d'annulations dépassent ce qui a été reçu dans l'année : elles ne sont comptées dans aucune case.", amount=report.cancelled_eur | money) }}</li>{% endif %}
     {% if report.has_income_abroad %}<li>{{ t("Dividendes et intérêts reçus hors de France sans prélèvement au moment du paiement : le taux des prélèvements sociaux pourrait être celui des plus-values.") }}</li>{% endif %}
-    {% if report.uncredited_eur >= 0.005 %}<li>{{ t("{amount} retenus ne donnent pas de crédit d'impôt étranger : au-delà du taux de la convention, pays sans règle connue, ou prélèvement français à compter dans l'impôt déjà payé.", amount=report.uncredited_eur | money) }}</li>{% endif %}
+    {% if report.uncredited_eur %}<li>{{ t("{amount} retenus ne donnent pas de crédit d'impôt étranger : au-delà du taux de la convention, pays sans règle connue, ou prélèvement français à compter dans l'impôt déjà payé.", amount=report.uncredited_eur | money) }}</li>{% endif %}
     {% if report.has_espp %}<li>{{ t("Achats ESPP : comptés au prix du marché, car la décote est imposée comme un salaire. Vérifiez-le sur vos documents d'employeur.") }}</li>{% endif %}
     {% if report.sales %}<li>{{ t("Un prix moyen par compte : si vous avez le même titre dans plusieurs comptes, un seul prix moyen pour tous est aussi possible.") }}</li>{% endif %}
   </ul>

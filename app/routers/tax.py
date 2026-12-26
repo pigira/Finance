@@ -13,8 +13,8 @@ from app.config import Settings
 from app.db import get_session
 from app.formatting import format_input_number
 from app.schemas import TaxDetailsForm, form_errors
-from app.services import tax_report
-from app.tax_rules import TAX_COUNTRIES, years_with_rules
+from app.services import tax_report, tax_report_file
+from app.tax_rules import TAX_COUNTRIES, rules_of, years_with_rules
 from app.web import (
     COOKIE_SECONDS,
     csv_response,
@@ -100,21 +100,20 @@ def report_csv(
     if report is None:
         return _back_to_page(request)
     name = f"rapport-fiscal-{report.country}-{report.year}.csv"
-    return csv_response(name, tax_report.report_csv(report))
+    return csv_response(name, tax_report_file.report_csv(report))
 
 
 @router.get("/details", response_class=HTMLResponse)
 def details_page(
     request: Request,
     session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
 ) -> Response:
-    report = _report_of(request, session, settings)
-    if report is None:
+    country, year = _chosen(request.query_params, "country", "year")
+    if country is None or year is None or rules_of(country, year) is None:
         return _back_to_page(request)
-    details = tax_report.read_details(session, report.country, report.year)
+    details = tax_report.read_details(session, country, year)
     values = {name: format_input_number(v) for name, v in details.model_dump().items()}
-    return _render_details(request, session, report.country, report.year, values)
+    return _render_details(request, session, country, year, values)
 
 
 @router.post("/details", response_class=HTMLResponse)
@@ -122,19 +121,16 @@ def save_details(
     request: Request,
     data: dict[str, str] = Depends(read_form),
     session: Session = Depends(get_session),
-    settings: Settings = Depends(get_settings),
 ) -> Response:
-    report = _report_of(request, session, settings)
-    if report is None:
+    country, year = _chosen(request.query_params, "country", "year")
+    if country is None or year is None or rules_of(country, year) is None:
         return _back_to_page(request)
     try:
         form = TaxDetailsForm.model_validate(data)
     except ValidationError as exc:
-        return _render_details(
-            request, session, report.country, report.year, data, form_errors(exc)
-        )
-    tax_report.save_details(session, report.country, report.year, form)
-    return RedirectResponse(tax_url(report.country, report.year), status_code=303)
+        return _render_details(request, session, country, year, data, form_errors(exc))
+    tax_report.save_details(session, country, year, form)
+    return RedirectResponse(tax_url(country, year), status_code=303)
 
 
 def _report_of(

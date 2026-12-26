@@ -2,8 +2,6 @@
 estimated tax, and what is missing. Derived on every read, never stored (docs/adr/0003). Reads
 the database only, but for `save_details`."""
 
-import csv
-import io
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -18,7 +16,6 @@ from app.i18n import name_key
 from app.models import REINVESTED, Envelope, Income, TaxDetail, Transaction
 from app.schemas import TaxDetailsForm
 from app.services import history
-from app.services.csv_file import plain_number
 from app.services.envelopes import effective_opening_date
 from app.tax_rules import Box, FrenchRules
 from app.timeutil import local_today
@@ -26,7 +23,10 @@ from app.timeutil import local_today
 # The only Envelope type taxed each year: the others are taxed when money is withdrawn, which
 # Pécule does not track.
 TAXED_EACH_YEAR = "cto"
-CONTRACTS = ("assurance_vie", "per")
+# Declared abroad in a box of their own.
+INSURANCE_TYPES = ("assurance_vie", "per")
+INCOME_BOXES = (tax_rules.SHARE_DIVIDENDS, tax_rules.OTHER_DISTRIBUTIONS, tax_rules.INTEREST)
+CREDIT_BOXES = (tax_rules.CREDIT_ABROAD, tax_rules.CREDIT_IN_FRANCE)
 DIVIDENDS = ("dividende", REINVESTED)
 COMPENSATION = "indemnite"
 HALF_A_CENT = 0.005
@@ -40,6 +40,7 @@ class IncomeRow:
     withheld_eur: float
     credit_eur: float  # the part of it that lowers the French tax
     credit_box: Box | None
+    net_box: Box | None  # where the net amount goes too, as the base of the credit
 
     @property
     def net_eur(self) -> float:
@@ -51,16 +52,22 @@ class SaleRow:
     sale: Transaction
     result: taxation.TaxableSale
     realized_pl_eur: float  # FIFO: the one of the dashboard
+    has_espp: bool  # an ESPP purchase counts in the average, at its Market price
 
     @property
     def differs_from_fifo(self) -> bool:
         return abs(self.result.gain_eur - self.realized_pl_eur) >= HALF_A_CENT
 
+    @property
+    def averages_purchases(self) -> bool:
+        """With a single purchase, the average and FIFO give the same cost."""
+        return sum(not step.is_sale for step in self.result.steps) > 1
+
 
 @dataclass(frozen=True)
 class BoxTotal:
     box: Box
-    amount: float  # in EUR, or a number of accounts
+    amount: float  # in EUR, or a number of Envelopes
     detail: str  # the part of the page that lists its rows
     is_count: bool = False
 
@@ -90,12 +97,13 @@ class FrenchReport:
     parts: list[TaxPart]
     gains: taxation.NetGains
     credit_eur: float
-    foreign_accounts: list[Envelope]
-    untaxed_accounts: list[Envelope]  # taxed at withdrawal
-    accounts_without_country: list[Envelope]
+    foreign_envelopes: list[Envelope]
+    untaxed_envelopes: list[Envelope]  # taxed at withdrawal
+    envelopes_without_country: list[Envelope]
     prior_losses_eur: float | None  # None: not filled in
     already_paid_eur: float | None
-    has_espp: bool
+    cancelled_eur: float  # cancellations above what was received: in no box
+    rows_without_rate: int  # in a foreign currency, counted as if in EUR
 
     @property
     def tax_eur(self) -> float:
@@ -107,12 +115,25 @@ class FrenchReport:
         return None if self.already_paid_eur is None else self.tax_eur - self.already_paid_eur
 
     @property
-    def dividends(self) -> list[IncomeRow]:
-        return [row for row in self.income if row.income.type in DIVIDENDS]
+    def income_eur(self) -> float:
+        """Dividends and interest that are taxed, gross."""
+        return next(part.base_eur for part in self.parts if part.kind == "income")
 
     @property
-    def interest(self) -> list[IncomeRow]:
-        return [row for row in self.income if row.income.type == "interet"]
+    def counted_income(self) -> list[IncomeRow]:
+        return [row for row in self.income if row.box]
+
+    @property
+    def fifo_explains(self) -> bool:
+        return any(row.differs_from_fifo and row.averages_purchases for row in self.sales)
+
+    @property
+    def espp_explains(self) -> bool:
+        return any(row.differs_from_fifo and row.has_espp for row in self.sales)
+
+    @property
+    def has_espp(self) -> bool:
+        return any(row.has_espp for row in self.sales)
 
     @property
     def compensations(self) -> list[IncomeRow]:
@@ -121,16 +142,22 @@ class FrenchReport:
     @property
     def uncredited_eur(self) -> float:
         """Withheld, and not a credit: above the treaty rate, or withheld by France."""
-        return sum(row.withheld_eur - row.credit_eur for row in self.income if row.box)
+        amount = sum(row.withheld_eur - row.credit_eur for row in self.counted_income)
+        return amount if amount >= HALF_A_CENT else 0.0
 
     @property
     def has_income_abroad(self) -> bool:
-        return any(row.box and is_abroad(row.income.envelope) for row in self.income)
+        return any(is_abroad(row.income.envelope) for row in self.counted_income)
+
+    @property
+    def sales_box(self) -> Box:
+        """Where the Sales of the year end up, together."""
+        name = tax_rules.LOSS if self.gains.loss_eur else tax_rules.GAIN
+        return self.rules.boxes[name]
 
     @property
     def needs_prior_losses(self) -> bool:
-        has_gain = self.gains.taxable_eur + self.gains.prior_used_eur > 0
-        return self.prior_losses_eur is None and has_gain
+        return self.prior_losses_eur is None and self.gains.net_eur > 0
 
     @property
     def needs_already_paid(self) -> bool:
@@ -139,13 +166,22 @@ class FrenchReport:
     @property
     def is_complete(self) -> bool:
         return not (
-            self.needs_prior_losses or self.needs_already_paid or self.accounts_without_country
+            self.needs_prior_losses
+            or self.needs_already_paid
+            or self.envelopes_without_country
+            or self.rows_without_rate
         )
 
 
 def is_abroad(envelope: Envelope) -> bool:
     """An Envelope without a country counts as held in France; the report says it is missing."""
     return envelope.country not in (None, countries.FRANCE)
+
+
+def foreign_box(envelope: Envelope) -> str:
+    """The name of the box that says an Envelope is held abroad."""
+    is_insurance = envelope.envelope_type in INSURANCE_TYPES
+    return tax_rules.FOREIGN_INSURANCE if is_insurance else tax_rules.FOREIGN_ENVELOPES
 
 
 def year_choices(session: Session, settings: Settings, country: str) -> list[int]:
@@ -169,21 +205,24 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
     prior_losses, already_paid = details.prior_losses, details.already_paid
 
     income = [_income_row(row, rules) for row in _income_of(session, year)]
-    sales, has_espp = _sales_of(session, year)
+    sales, sales_without_rate = _sales_of(session, year)
     gains = taxation.offset_losses((row.result.gain_eur for row in sales), prior_losses or 0.0)
-    open_accounts = [envelope for envelope in envelopes if _is_open_in(envelope, year)]
-    foreign_accounts = [envelope for envelope in open_accounts if is_abroad(envelope)]
+    open_envelopes = _open_in(session, envelopes, year)
+    foreign_envelopes = [envelope for envelope in open_envelopes if is_abroad(envelope)]
 
-    # A cancellation of the year before can make a sum negative: there is no negative tax.
-    income_base = max(sum(row.gross_eur for row in income if row.box), 0.0)
-    credit = sum(row.credit_eur for row in income)
+    boxes = _boxes(rules, income, gains, foreign_envelopes)
+    # A box is never negative, and never lowers another one: neither does the tax.
+    declared = {total.box: total.amount for total in boxes}
+    income_base = sum(declared.get(rules.boxes[name], 0.0) for name in INCOME_BOXES)
+    credit = sum(declared.get(rules.boxes[name], 0.0) for name in CREDIT_BOXES)
+    received = sum(row.gross_eur for row in income if row.box)
     return FrenchReport(
         country=country,
         year=year,
         rules=rules,
         income=income,
         sales=sales,
-        boxes=_boxes(income, gains, foreign_accounts),
+        boxes=boxes,
         parts=[
             TaxPart("gains", "income_tax", gains.taxable_eur, rules.income_tax_rate),
             TaxPart("gains", "social", gains.taxable_eur, rules.social_rate_on_gains),
@@ -191,20 +230,28 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
             TaxPart("income", "social", income_base, rules.social_rate_on_income),
         ],
         gains=gains,
-        credit_eur=min(max(credit, 0.0), income_base * rules.rate_on_income),
-        foreign_accounts=foreign_accounts,
-        untaxed_accounts=[e for e in open_accounts if e.envelope_type != TAXED_EACH_YEAR],
-        accounts_without_country=[e for e in open_accounts if e.country is None],
+        credit_eur=min(credit, income_base * rules.rate_on_income),
+        foreign_envelopes=foreign_envelopes,
+        untaxed_envelopes=[e for e in open_envelopes if e.envelope_type != TAXED_EACH_YEAR],
+        envelopes_without_country=[e for e in open_envelopes if e.country is None],
         prior_losses_eur=prior_losses,
         already_paid_eur=already_paid,
-        has_espp=has_espp,
+        cancelled_eur=income_base - received if income_base - received >= HALF_A_CENT else 0.0,
+        rows_without_rate=sales_without_rate + sum(_lacks_rate(row.income) for row in income),
     )
 
 
-def _is_open_in(envelope: Envelope, year: int) -> bool:
-    """As far as Pécule knows: an Envelope has no closing date."""
-    opened_on = effective_opening_date(envelope)
-    return opened_on is None or opened_on.year <= year
+def _open_in(session: Session, envelopes: Iterable[Envelope], year: int) -> list[Envelope]:
+    """As far as Pécule knows: an Envelope has no closing date. One that received Income was open,
+    whatever its opening date says."""
+    received = select(Income.envelope_id).where(Income.pay_date <= date(year, 12, 31)).distinct()
+    with_income = set(session.scalars(received))
+
+    def is_open(envelope: Envelope) -> bool:
+        opened_on = effective_opening_date(envelope)
+        return opened_on is None or opened_on.year <= year or envelope.id in with_income
+
+    return [envelope for envelope in envelopes if is_open(envelope)]
 
 
 # ---- Income ------------------------------------------------------------------------------
@@ -225,11 +272,16 @@ def _income_of(session: Session, year: int) -> list[Income]:
     return list(session.scalars(statement))
 
 
+def _lacks_rate(row: Income | Transaction) -> bool:
+    currency = row.currency if isinstance(row, Income) else row.asset.currency
+    return currency != EUR and row.fx_rate is None
+
+
 def _income_row(income: Income, rules: FrenchRules) -> IncomeRow:
     rate = income.fx_rate or 1.0
     gross_eur, withheld_eur = income.gross / rate, income.withholding / rate
     if income.type == COMPENSATION:
-        return IncomeRow(income, None, gross_eur, withheld_eur, 0.0, None)
+        return IncomeRow(income, None, gross_eur, withheld_eur, 0.0, None, None)
 
     # The country of the issuer; interest without an ISIN comes from that of the Envelope.
     source = income.isin[:2] if income.isin else income.envelope.country or countries.FRANCE
@@ -247,22 +299,23 @@ def _income_row(income: Income, rules: FrenchRules) -> IncomeRow:
         box = tax_rules.SHARE_DIVIDENDS
     else:
         box = tax_rules.OTHER_DISTRIBUTIONS
-    credit_box = None
-    if credit_eur:
-        abroad = is_abroad(income.envelope)
-        name = tax_rules.CREDIT_ABROAD if abroad else tax_rules.CREDIT_IN_FRANCE
-        credit_box = tax_rules.FRENCH_BOXES[name]
+    credit_box = net_box = None
+    if credit_eur and is_abroad(income.envelope):
+        credit_box = rules.boxes[tax_rules.CREDIT_ABROAD]
+        net_box = rules.boxes[tax_rules.CREDIT_BASE_ABROAD]
+    elif credit_eur:
+        credit_box = rules.boxes[tax_rules.CREDIT_IN_FRANCE]
     return IncomeRow(
-        income, tax_rules.FRENCH_BOXES[box], gross_eur, withheld_eur, credit_eur, credit_box
+        income, rules.boxes[box], gross_eur, withheld_eur, credit_eur, credit_box, net_box
     )
 
 
 # ---- Sales -------------------------------------------------------------------------------
 
 
-def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], bool]:
-    """The Sales of the year at the weighted average price, the oldest first; and whether an
-    ESPP purchase counts in one of them.
+def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], int]:
+    """The Sales of the year at the weighted average price, the oldest first; and how many
+    transactions behind them lack their FX rate.
 
     The average is that of one security (its ISIN, whatever the exchange) in one Envelope: the
     tax authority accepts one average per intermediary, which is what brokers report."""
@@ -282,17 +335,20 @@ def _sales_of(session: Session, year: int) -> tuple[list[SaleRow], bool]:
         pools.setdefault(key, []).append(transaction)
 
     rows: list[SaleRow] = []
-    has_espp = False
+    without_rate: set[int] = set()
     for transactions in pools.values():
         sold = [t for t in transactions if t.is_sale and t.trade_date.year == year]
         if not sold:
             continue
         results = taxation.taxable_sales([_pool_movement(t) for t in transactions])
         realized = _realized_pl(transactions)
-        rows += [SaleRow(sale, results[sale.id], realized[sale.id]) for sale in sold]
-        used = {step.key for sale in sold for step in results[sale.id].steps}
-        has_espp |= any(t.origin == "espp" and t.id in used for t in transactions if t.is_lot)
-    return sorted(rows, key=lambda row: (row.sale.trade_date, row.sale.id)), has_espp
+        for sale in sold:
+            result = results[sale.id]
+            used = [t for t in transactions if t.id in {step.key for step in result.steps}]
+            has_espp = any(t.is_lot and t.origin == "espp" for t in used)
+            rows.append(SaleRow(sale, result, realized[sale.id], has_espp))
+            without_rate |= {t.id for t in used if _lacks_rate(t)}
+    return sorted(rows, key=lambda row: (row.sale.trade_date, row.sale.id)), len(without_rate)
 
 
 def _pool_movement(transaction: Transaction) -> taxation.PoolMovement:
@@ -326,11 +382,14 @@ def _realized_pl(transactions: Iterable[Transaction]) -> dict[int, float]:
 
 
 def _boxes(
-    income: Sequence[IncomeRow], gains: taxation.NetGains, foreign_accounts: Sequence[Envelope]
+    rules: FrenchRules,
+    income: Sequence[IncomeRow],
+    gains: taxation.NetGains,
+    foreign_envelopes: Sequence[Envelope],
 ) -> list[BoxTotal]:
-    """Those with something to write in, in the order of FRENCH_BOXES."""
-    boxes = tax_rules.FRENCH_BOXES
-    contracts = sum(e.envelope_type in CONTRACTS for e in foreign_accounts)
+    """Those with something to write in, in the order of the rules."""
+    boxes = rules.boxes
+    insurance = sum(foreign_box(e) == tax_rules.FOREIGN_INSURANCE for e in foreign_envelopes)
 
     def gross(name: str) -> float:
         return sum(row.gross_eur for row in income if row.box is boxes[name])
@@ -340,24 +399,24 @@ def _boxes(
 
     abroad = credited(tax_rules.CREDIT_ABROAD)
     found = {
-        tax_rules.SHARE_DIVIDENDS: (gross(tax_rules.SHARE_DIVIDENDS), "dividends"),
-        tax_rules.OTHER_DISTRIBUTIONS: (gross(tax_rules.OTHER_DISTRIBUTIONS), "dividends"),
-        tax_rules.INTEREST: (gross(tax_rules.INTEREST), "interest"),
+        tax_rules.SHARE_DIVIDENDS: (gross(tax_rules.SHARE_DIVIDENDS), "income"),
+        tax_rules.OTHER_DISTRIBUTIONS: (gross(tax_rules.OTHER_DISTRIBUTIONS), "income"),
+        tax_rules.INTEREST: (gross(tax_rules.INTEREST), "income"),
         tax_rules.CREDIT_IN_FRANCE: (
             sum(row.credit_eur for row in credited(tax_rules.CREDIT_IN_FRANCE)),
-            "dividends",
+            "income",
         ),
-        tax_rules.CREDIT_ABROAD: (sum(row.credit_eur for row in abroad), "dividends"),
-        tax_rules.CREDIT_BASE_ABROAD: (sum(row.net_eur for row in abroad), "dividends"),
+        tax_rules.CREDIT_ABROAD: (sum(row.credit_eur for row in abroad), "income"),
+        tax_rules.CREDIT_BASE_ABROAD: (sum(row.net_eur for row in abroad), "income"),
         tax_rules.GAIN: (gains.taxable_eur, "sales"),
         tax_rules.LOSS: (gains.loss_eur, "sales"),
-        tax_rules.FOREIGN_ACCOUNTS: (len(foreign_accounts) - contracts, "accounts"),
-        tax_rules.FOREIGN_CONTRACTS: (contracts, "accounts"),
+        tax_rules.FOREIGN_ENVELOPES: (len(foreign_envelopes) - insurance, "envelopes"),
+        tax_rules.FOREIGN_INSURANCE: (insurance, "envelopes"),
     }
     return [
-        BoxTotal(boxes[name], amount, detail, is_count=detail == "accounts")
+        BoxTotal(boxes[name], amount, detail, is_count=detail == "envelopes")
         for name, (amount, detail) in found.items()
-        if abs(amount) >= HALF_A_CENT
+        if amount >= HALF_A_CENT
     ]
 
 
@@ -379,114 +438,3 @@ def save_details(session: Session, country: str, year: int, form: TaxDetailsForm
         if amount is not None
     )
     session.commit()
-
-
-# ---- CSV -----------------------------------------------------------------------------------
-
-CSV_COLUMNS = [
-    "kind",
-    "date",
-    "account",
-    "account_country",
-    "isin",
-    "name",
-    "box",
-    "currency",
-    "fx_rate",
-    "gross_eur",
-    "withheld_eur",
-    "net_eur",
-    "credit_eur",
-    "credit_box",
-    "quantity",
-    "amount_eur",
-    "held_after",
-    "average_price_eur",
-    "acquisition_cost_eur",
-    "taxable_gain_eur",
-    "realized_pl_fifo_eur",
-    "sale_id",
-]
-INCOME_KINDS = {
-    "dividende": "dividend",
-    REINVESTED: "reinvested_dividend",
-    "interet": "interest",
-    COMPENSATION: "compensation",
-}
-
-
-def report_csv(report: FrenchReport) -> str:
-    """The detail: one row per Income, per Sale and per account abroad. The rows
-    "average_purchase" and "average_sale" that follow a Sale (same `sale_id`) are what its
-    average price is made of. The same in both languages, like the exports."""
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, CSV_COLUMNS, restval="", lineterminator="\n")
-    writer.writeheader()
-    for row in report.income:
-        income = row.income
-        writer.writerow(
-            {
-                "kind": INCOME_KINDS[income.type],
-                "date": income.pay_date.isoformat(),
-                **_account_cells(income.envelope),
-                "isin": income.isin or "",
-                "name": income.title,
-                "box": row.box.code if row.box else "",
-                "currency": income.currency,
-                "fx_rate": plain_number(income.fx_rate),
-                "gross_eur": _number(row.gross_eur),
-                "withheld_eur": _number(row.withheld_eur),
-                "net_eur": _number(row.net_eur),
-                "credit_eur": _number(row.credit_eur),
-                "credit_box": row.credit_box.code if row.credit_box else "",
-            }
-        )
-    for row in report.sales:
-        sale, result = row.sale, row.result
-        shared = {
-            **_account_cells(sale.envelope),
-            "isin": sale.asset.isin,
-            "name": sale.asset.name,
-            "sale_id": sale.id,
-        }
-        writer.writerow(
-            {
-                **shared,
-                "kind": "sale",
-                "date": sale.trade_date.isoformat(),
-                "box": tax_rules.FRENCH_BOXES[tax_rules.GAIN].code,
-                "currency": sale.asset.currency,
-                "fx_rate": plain_number(sale.fx_rate),
-                "quantity": _number(result.quantity),
-                "amount_eur": _number(result.proceeds_eur),
-                "held_after": _number(result.steps[-1].held),
-                "average_price_eur": _number(result.average_eur),
-                "acquisition_cost_eur": _number(result.cost_eur),
-                "taxable_gain_eur": _number(result.gain_eur),
-                "realized_pl_fifo_eur": _number(row.realized_pl_eur),
-            }
-        )
-        for step in result.steps[:-1]:
-            writer.writerow(
-                {
-                    **shared,
-                    "kind": "average_sale" if step.is_sale else "average_purchase",
-                    "date": step.day.isoformat(),
-                    "quantity": _number(step.quantity),
-                    "amount_eur": _number(step.amount_eur),
-                    "held_after": _number(step.held),
-                    "average_price_eur": _number(step.average_eur),
-                }
-            )
-    for envelope in report.foreign_accounts:
-        writer.writerow({"kind": "foreign_account", **_account_cells(envelope)})
-    return buffer.getvalue()
-
-
-def _account_cells(envelope: Envelope) -> dict[str, str]:
-    return {"account": envelope.name, "account_country": envelope.country or ""}
-
-
-def _number(value: float) -> str:
-    """Without the residues of the floats: 187.00000000000003."""
-    return plain_number(round(value, 6))
