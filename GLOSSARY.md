@@ -11,7 +11,7 @@ A security as listed on one exchange, identified by its ISIN and exchange togeth
 _Avoid_: Security, instrument, ticker
 
 **Envelope**:
-A named tax wrapper of one Envelope type, opened at one broker, that holds Lots, Sales and Income. Called "Compte" in the interface, "Account" in English.
+A named tax wrapper of one Envelope type, opened at one broker, that holds Lots, Sales and Income. It may have the country where it is held, which only the Tax report uses. Called "Compte" in the interface, "Account" in English.
 _Avoid_: Account, contract, wrapper, broker
 
 **Envelope type**:

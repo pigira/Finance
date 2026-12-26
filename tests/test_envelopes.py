@@ -382,7 +382,7 @@ def test_envelopes_export_holds_every_property(client: TestClient) -> None:
         "envelope_id,name,envelope_type,broker,opening_date,management_fee_pct,custody_fee_pct,"
         "custody_fee_per_position_eur,account_fee_eur,order_fee_pct,order_fee_min_eur,"
         "entry_fee_pct,exit_tax_rate_before_pct,exit_tax_threshold_years,"
-        "exit_tax_rate_after_pct,created_at"
+        "exit_tax_rate_after_pct,created_at,country"
     )
     assert pea.startswith(
         "2,PEA Boursorama,pea,Boursorama,2019-02-04,,0.1,2.0,,0.5,1.99,,31.4,5,18.6,"

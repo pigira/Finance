@@ -81,6 +81,7 @@ def envelopes_template() -> str:
                 "exit_tax_rate_before_pct": "31.4",
                 "exit_tax_threshold_years": "5",
                 "exit_tax_rate_after_pct": "18.6",
+                "country": "FR",
             },
             {"name": EXAMPLE, "envelope_type": "cto", "exit_tax_rate_before_pct": "31.4"},
         ],

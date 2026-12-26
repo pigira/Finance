@@ -22,7 +22,8 @@
         <span class="badge">{{ envelope_type_labels[envelope.envelope_type] }}</span>
         <span class="dd-note">{{ t("ligne {line}", line=row.row.line) }}
           {%- if envelope.broker %} · {{ envelope.broker }}{% endif %}
-          {%- if envelope.opening_date %} · {{ t("ouvert le {date}", date=envelope.opening_date | date_fr) }}{% endif %}</span>
+          {%- if envelope.opening_date %} · {{ t("ouvert le {date}", date=envelope.opening_date | date_fr) }}{% endif %}
+          {%- if envelope.country %} · {{ country_name(envelope.country) }}{% endif %}</span>
         {% if row.costs %}
         <span class="cell-note">{% for name, value in row.costs.items() %}<code>{{ name }}</code> {{ value | money if name.endswith("_eur") else value | plain }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
         {% endif %}

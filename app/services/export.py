@@ -110,6 +110,7 @@ ENVELOPE_COLUMNS = [
     "opening_date",
     *COST_FIELDS,
     "created_at",
+    "country",  # added later
 ]
 
 
@@ -128,6 +129,7 @@ def envelopes_csv(session: Session) -> str:
                 envelope.opening_date.isoformat() if envelope.opening_date else "",
                 *(plain_number(getattr(envelope, name)) for name in COST_FIELDS),
                 envelope.created_at.isoformat(timespec="seconds"),
+                envelope.country or "",
             ]
         )
     return buffer.getvalue()

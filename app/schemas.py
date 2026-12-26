@@ -21,6 +21,7 @@ from pydantic import (
 )
 
 from app.calc import EUR
+from app.countries import COUNTRIES, OTHER
 from app.i18n import is_english, t
 from app.isin import is_valid_isin, normalize_isin
 from app.models import ENVELOPE_TYPES, ORIGINS
@@ -305,6 +306,7 @@ class EnvelopeForm(BaseModel):
     envelope_type: Literal[ENVELOPE_TYPES]
     broker: str | None = None
     opening_date: OptionalDate = None
+    country: str | None = None  # an ISO code
     # Cost properties: percentages as typed (0,5 = 0.5 %), amounts in EUR, empty = None.
     management_fee_pct: OptionalDecimal = None
     custody_fee_pct: OptionalDecimal = None
@@ -329,6 +331,14 @@ class EnvelopeForm(BaseModel):
     @classmethod
     def _broker(cls, value: Any) -> str | None:
         return str(value or "").strip()[:100] or None
+
+    @field_validator("country", mode="before")
+    @classmethod
+    def _country(cls, value: Any) -> str | None:
+        code = str(value or "").strip().upper()
+        if code and code != OTHER and code not in COUNTRIES:
+            raise ValueError(t("Pays inconnu : « {code} »", code=code[:20]))
+        return code or None
 
     @field_validator("opening_date")
     @classmethod
@@ -381,6 +391,18 @@ class EnvelopeForm(BaseModel):
                 )
             )
         return self
+
+
+class TaxDetailsForm(BaseModel):
+    """What the owner may add to a French Tax report. Empty: not filled in, which is not zero."""
+
+    prior_losses: OptionalDecimal = None
+    already_paid: OptionalDecimal = None
+
+    @field_validator("prior_losses", "already_paid")
+    @classmethod
+    def _amount(cls, value: float | None) -> float | None:
+        return None if value is None else check_not_negative(value)
 
 
 def form_errors(error: ValidationError) -> dict[str, str]:

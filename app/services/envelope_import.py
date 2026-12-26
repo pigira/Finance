@@ -90,7 +90,7 @@ def plan_import(session: Session, settings: Settings, text: str) -> ImportPlan:
             continue
         lines[form.name] = row.line
         known = stored.get(form.name)
-        if known is not None and _values(known) == _values(form):
+        if known is not None and _is_same(known, form):
             planned.append(PlannedRow(row, KNOWN))
             if known is placeholder:
                 placeholder = None  # the file wants it as it is
@@ -110,6 +110,7 @@ def _form(cells: Cells, today: date) -> EnvelopeForm:
         "envelope_type": cells.text("envelope_type").lower(),
         "broker": cells.text("broker"),
         "opening_date": cells.day("opening_date"),
+        "country": cells.text("country"),
         **{name: cells.real(name) for name in COST_FIELDS},
     }
     try:
@@ -119,8 +120,15 @@ def _form(cells: Cells, today: date) -> EnvelopeForm:
 
 
 def _values(envelope: Envelope | EnvelopeForm) -> list[object]:
-    names = ("name", "envelope_type", "broker", "opening_date", *COST_FIELDS)
+    names = ("name", "envelope_type", "broker", "opening_date", "country", *COST_FIELDS)
     return [getattr(envelope, name) for name in names]
+
+
+def _is_same(known: Envelope, form: EnvelopeForm) -> bool:
+    """A file without the country, such as an older export, says nothing about it."""
+    if form.country is None:
+        form = form.model_copy(update={"country": known.country})
+    return _values(known) == _values(form)
 
 
 def _untouched_default(stored: list[Envelope]) -> Envelope | None:

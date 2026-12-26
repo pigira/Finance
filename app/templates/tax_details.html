@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, describedby, field_error, language_field %}
+{% block title %}{{ t("Compléter le rapport {year}", year=year) }}{% endblock %}
+{% block heading %}{{ t("Compléter le rapport {year}", year=year) }}{% endblock %}
+
+{% macro amount_field(name, label, hint) -%}
+<div class="field">
+  <label for="{{ name }}">{{ label }} <span class="label-note">{{ t("€, facultatif") }}</span></label>
+  <input id="{{ name }}" name="{{ name }}" value="{{ values.get(name, '') }}" type="text"
+         inputmode="decimal" autocomplete="off" {{ describedby(errors, name, hint=true) }}>
+  {{ field_error(errors, name) }}
+  <p class="hint" id="{{ name }}-hint">{{ hint }}</p>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<form class="lot-form" method="post" action="{{ action }}" novalidate>
+  {{ language_field() }}
+  {% if errors %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ t("Rien n'a été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
+  {% endif %}
+  <section class="card form-section" aria-labelledby="details-title">
+    <header class="card-header">
+      <h2 id="details-title" class="card-title">{{ t("Ce que Pécule ne peut pas savoir") }}</h2>
+      <p class="card-note">{{ t("Ces montants ne servent qu'au rapport de {year}. Écrivez 0 si vous n'en avez pas : un champ vide veut dire « à compléter ».", year=year) }}</p>
+    </header>
+    <div class="form-grid">
+      {{ amount_field("prior_losses", t("Moins-values des années précédentes"), t("Celles des dix dernières années, pas encore utilisées. Elles figurent sur vos déclarations passées.")) }}
+      {{ amount_field("already_paid", t("Impôt déjà payé"), t("L'impôt et les prélèvements sociaux retenus en France par vos courtiers, ou versés dans l'année. Ils figurent sur l'imprimé fiscal unique (IFU).")) }}
+    </div>
+  </section>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer") }}</button>
+    <a class="btn" href="{{ back_url }}">{{ t("Annuler") }}</a>
+  </div>
+</form>
+{% endblock %}

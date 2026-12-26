@@ -68,12 +68,14 @@
     return (rounded > 0 ? "▲ " : rounded < 0 ? "▼ " : "= ") + HIDDEN;
   }
 
+  // The pages whose amounts are written by the server: loaded again when what they show changes.
+  const FIGURES = "#portfolio-content, #dividends-content, #tax-content";
+
   // Shows the page as saved. One with figures is loaded again, hidden meanwhile; a form has
   // none to hide, and must keep what was typed.
   function applyPrivateMode() {
     if (isPrivate() === isPrivateSaved()) return;
-    const figures =
-      document.getElementById("portfolio-content") || document.getElementById("dividends-content");
+    const figures = document.querySelector(FIGURES);
     if (figures) {
       figures.style.visibility = "hidden";
       location.reload();
@@ -104,7 +106,7 @@
     const saved = /(?:^|; )pecule_language=(fr|en)(?:;|$)/.exec(document.cookie);
     if ((saved ? saved[1] : "fr") === language) return;
     const isSettings = document.getElementById("display") !== null;
-    if (!isSettings && !document.querySelector("#portfolio-content, #dividends-content")) return;
+    if (!isSettings && !document.querySelector(FIGURES)) return;
     root.style.visibility = "hidden";
     // Paramètres may be the answer to a refused deletion: reloading would send it again.
     if (isSettings) location.replace("/settings");

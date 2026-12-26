@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.formatting import HIDDEN
 from app.main import create_app
+from app.models import Envelope
 from app.services import backfill
 from app.translations import ENGLISH
 from app.web import LANGUAGE_COOKIE, PRIVATE_COOKIE
@@ -90,6 +91,7 @@ NOT_TRANSLATED = (
     r"Pécule|Compte par défaut|Fonds de pension employeur(?: \(démo\))?|Assurance-vie"
     r"|Langue / Language|Français|Boursorama|Dividende Démo|revenus\.csv|retenue \(withheld\)"
     r"|EUNL\.DE|Missing columns: [\w, ]+|Invalid number in “brut”|EXEMPLE - ligne a supprimer"
+    r"|“prélèvement forfaitaire unique”|“imprimé fiscal unique”|Loi n° 2025-1403"
 )
 FRENCH = re.compile(
     r"[à-öø-ÿœÀ-ÖØ-ßŒ«»]"
@@ -125,9 +127,12 @@ def full_portfolio(app: FastAPI, session: Session, settings: Settings, client: T
     add_lot(session, settings, MSFT_LOT_A)
     add_lot(session, settings, {**MSFT_LOT_A, "origin": "rsu", "trade_date": "15/04/2024"})
     add_lot(session, settings, MANUAL_FUND_LOT)
+    sell(session, etf, {**ETF_SALE, "trade_date": "10/01/2025", "quantity": "1"})
     backfill.run(
         app.state.session_factory, app.state.price_provider, app.state.fx_provider, settings
     )
+    session.add(Envelope(name="CTO Berlin", envelope_type="cto", country="DE"))
+    session.commit()
     session.expire_all()
     client.post("/income/import", data={"content": INCOME, "file_name": "revenus.csv",
                                         "signature": signature(client, INCOME)})  # fmt: skip
@@ -137,6 +142,8 @@ INCOME = f"""{COLUMNS}
 2024-06-13;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
 2024-07-01;Compte par défaut;interet;;Interest;EUR;3.00;0;3.00;;;test
 2024-08-01;Compte par défaut;indemnite;;Interest;EUR;2.00;0;2.00;;;test
+2025-06-13;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;3.00;7.00;;;test
+2025-08-01;Compte par défaut;indemnite;;Interest;EUR;2.00;0;2.00;;;test
 """
 
 
@@ -152,7 +159,9 @@ def preview(client: TestClient, content: str):
 PAGES = [
     "/", "/?envelope=1", "/?asset=1", "/?asset=2", "/?origin=espp", "/?origin=drip", "/assets/1",
     "/assets/2", "/assets/3", "/assets/999", "/dividendes", "/dividendes?year=2024",
-    "/dividendes?year=1999", "/lots/new", "/lots/1/edit", "/lots/3/edit",
+    "/dividendes?year=1999", "/fiscalite?country=fr&year=2025", "/fiscalite?country=nl&year=2025",
+    "/fiscalite/imprimer?country=fr&year=2025", "/fiscalite/details?country=fr&year=2025",
+    "/lots/new", "/lots/1/edit", "/lots/3/edit",
     "/sales/new?asset_id=2&envelope_id=1", "/sales/2/edit", "/settings", "/settings/envelopes/new",
     "/settings/envelopes/1/edit", "/income/import", "/import/envelopes", "/import/transactions",
     "/import/envelopes?imported=2", "/import/transactions?imported=1",
@@ -184,6 +193,8 @@ def test_no_french_is_left_on_the_empty_pages(client: TestClient) -> None:
     for url in (
         "/",
         "/dividendes",
+        "/fiscalite",
+        "/fiscalite?country=fr&year=2025",
         "/settings",
         "/income/import",
         "/import/envelopes",
@@ -341,7 +352,7 @@ def test_an_exported_income_file_is_read_in_both_languages(
     choose(client, language)
     page = preview(client, client.get("/export/income.csv").content.decode("utf-8-sig")).text
     already = {"fr": "Déjà importées", "en": "Already imported"}[language]
-    assert re.search(rf"<dt>{already}</dt><dd>3</dd>", page)
+    assert re.search(rf"<dt>{already}</dt><dd>5</dd>", page)
 
 
 def test_private_mode_hides_the_same_figures_in_both_languages(

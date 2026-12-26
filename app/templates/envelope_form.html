@@ -65,6 +65,18 @@
         {{ field_error(errors, "opening_date") }}
         <p class="hint" id="opening_date-hint">{{ t("Si vous la laissez vide, la date de votre plus ancien achat dans ce compte en tient lieu.") }}</p>
       </div>
+
+      <div class="field">
+        <label for="country">{{ t("Pays où le compte est tenu") }} <span class="label-note">{{ t("facultatif") }}</span></label>
+        <select id="country" name="country" {{ describedby(errors, "country", hint=true) }}>
+          <option value="">{{ t("Non renseigné") }}</option>
+          {% for code, name in countries %}
+          <option value="{{ code }}"{% if values.get("country") == code %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "country") }}
+        <p class="hint" id="country-hint">{{ t("Sert au rapport fiscal : un compte tenu à l'étranger se déclare.") }}</p>
+      </div>
     </div>
   </section>
 

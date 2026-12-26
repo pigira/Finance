@@ -427,6 +427,15 @@ INSERT INTO fx_rates VALUES ('USD', '2026-11-20', 1.1, 'ecb', '2026-11-20 10:00:
 )
 
 
+def assert_kept(path: Path, before: dict[str, tuple[str, list[tuple]]]) -> None:
+    """Every value is still there; the only new column of these tables is empty (version 8)."""
+    for table, (old_columns, old_rows) in before.items():
+        assert rows(path, table, old_columns) == old_rows
+        added = ", country" if table == "envelopes" else ""
+        assert columns_of(path, table) == old_columns + added
+    assert {country for (country,) in rows(path, "envelopes", "country")} == {None}
+
+
 def test_v4_migration_only_adds_a_table(tmp_path: Path) -> None:
     path = old_database(tmp_path, V4_DATABASE)
     tables = ("transactions", "assets", "envelopes", "price_history", "fx_rates")
@@ -434,7 +443,7 @@ def test_v4_migration_only_adds_a_table(tmp_path: Path) -> None:
 
     init_db(make_engine(f"sqlite:///{path}"))
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert_kept(path, before)
     assert rows(path, "cash_movements") == []
     assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
@@ -497,7 +506,7 @@ def test_v5_migration_only_adds_a_table(tmp_path: Path) -> None:
     init_db(engine)
     init_db(engine)  # up to date: no second backup
 
-    assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
+    assert_kept(path, before)
     assert rows(path, "dividend_events") == rows(path, "share_splits") == []
     assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
@@ -505,7 +514,9 @@ def test_v5_migration_only_adds_a_table(tmp_path: Path) -> None:
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
-@pytest.mark.parametrize("table", ["cash_movements", "dividend_events", "share_splits"])
+@pytest.mark.parametrize(
+    "table", ["cash_movements", "dividend_events", "share_splits", "tax_details"]
+)
 @pytest.mark.parametrize(
     "script", ["", V1_SCHEMA + V1_PURCHASES, V2_DATABASE, V3_DATABASE, V4_DATABASE]
 )
