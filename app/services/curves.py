@@ -3,12 +3,12 @@
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import calc
+from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
 from app.models import Asset, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
@@ -64,23 +64,18 @@ class Part:
 
 
 @dataclass(frozen=True)
-class PartCurve:
+class PartCurve(gains.PartCurve):
     label: str
     color_slot: int
     sold_count: int
-    first: date  # its first purchase
-    points: list[calc.HistoryPoint]  # on the same days as the whole selection
-    # By code of Period, for each of its points: the Period performance of these members as
-    # one group. 0 the day before the first purchase, None before that.
-    performances: dict[str, list[float | None]]
 
 
 @dataclass(frozen=True)
 class CurveView:
-    points: list[calc.HistoryPoint]  # from the first purchase to today
+    points: list[gains.HistoryPoint]  # from the first purchase to today
     periods: list[Period]
     # By code of Period: what was gained from its start to each of its points.
-    gains: dict[str, list[calc.PeriodGain]]
+    gains: dict[str, list[gains.PeriodGain]]
     parts: list[PartCurve]  # one level down; at every point they add up to the selection
     # Up to this day, some price or rate is an estimate: no quote is known. None: never.
     estimated_until: date | None
@@ -96,22 +91,22 @@ class CurveView:
 
     @property
     def data(self) -> dict[str, object]:
-        """Embedded as JSON for app.js. The Total gain is worked out from these amounts there:
-        rounded to the cent here, it could differ by one from the key figure."""
+        """Embedded as JSON for app.js, which only draws it. The amounts are not rounded here: on
+        half a cent, rounding twice would show another cent than the key figures."""
         return {
             "points": [
                 [
                     point.day.isoformat(),
-                    round(point.value_eur, 4),
-                    round(point.contributions_eur, 4),
-                    round(point.income_eur, 4),
-                    round(point.reinvested_eur, 4),
+                    point.value_eur,
+                    point.contributions_eur,
+                    point.income_eur,
+                    point.gain_eur,
                 ]
                 for point in self.points
             ],
             "periods": {period.code: period.start.isoformat() for period in self.periods},
             "gains": {
-                code: [[round(gain.gain_eur, 4), gain.performance] for gain in gains]
+                code: [[gain.gain_eur, gain.performance] for gain in gains]
                 for code, gains in self.gains.items()
             },
             "parts": [
@@ -119,10 +114,7 @@ class CurveView:
                     "label": part.label,
                     "color": part.color_slot,
                     "first": part.first.isoformat(),
-                    "points": [
-                        [round(point.value_eur, 4), round(point.contributions_eur, 4)]
-                        for point in part.points
-                    ],
+                    "points": [[p.value_eur, p.contributions_eur] for p in part.points],
                     "performances": {
                         code: [None if ratio is None else round(ratio, 6) for ratio in ratios]
                         for code, ratios in part.performances.items()
@@ -138,27 +130,20 @@ class CurveView:
 class Progress:
     """What a selection gained over each Period."""
 
-    gains: dict[str, calc.PeriodGain]  # by code of Period
+    gains: dict[str, gains.PeriodGain]  # by code of Period
     estimated: frozenset[str]  # the Periods whose starting value is an estimate
     is_ready: bool  # as for the curve
 
 
 @dataclass(frozen=True)
 class _Selected:
-    """The Positions of a selection, Closed ones included, and its Income."""
+    """A selection: what it holds or held, and what is known of its past."""
 
-    assets: list[Asset]  # empty: it only has Income
-    positions: list[calc.PositionHistory]
-    trade_days: set[date]
-    income: calc.Series  # all that was received so far, at each payment date
+    assets: list[Asset]  # empty: it has no transaction, but may have Income
+    holdings: gains.Holdings
     known_days: set[date]  # with a stored price or rate, while the Asset was held
     estimated_until: date | None
     gaps: list[backfill.Gap]
-
-    @property
-    def first(self) -> date:
-        """The first purchase; without any, the first Income."""
-        return min(self.trade_days or (day for day, _total in self.income))
 
     @property
     def is_ready(self) -> bool:
@@ -179,7 +164,6 @@ class Histories:
     ) -> None:
         """`current`: by id of Asset, for those still held. `income`: all of it."""
         self._income = income
-        self._linked_lots = {row.lot_id for row in income if row.lot_id is not None}
         self._today = local_today(settings.display_timezone, now)
         self._current = current
         self._assets = list(backfill.traded_assets(session).values())
@@ -197,115 +181,73 @@ class Histories:
         them). None without any transaction. `parts` splits it: together they must hold all
         of its Positions, each once."""
         selected = self._select(envelope_id, asset_id)
-        if selected is None or not selected.assets:
-            return None
-        first = selected.first
-        starts = calc.period_starts(self._today, first)
-        # And the day before: the step made by a purchase, a Sale or an Income must not look
-        # like a slope.
-        trade_days = selected.trade_days | {day for day, _total in selected.income}
-        also = trade_days | {day - timedelta(days=1) for day in trade_days} | set(starts.values())
-        days = calc.days_to_keep(
-            (
-                day
-                for day in selected.known_days | also | {self._today}
-                if self._is_covered(day, first)
-            ),
-            self._today,
-            also=also,
+        curve = selected.holdings.curve(
+            selected.known_days, [self._holdings_of(part.members) for part in parts]
         )
-        points = calc.value_history(selected.positions, days, selected.income)
+        if curve is None:
+            return None
         return CurveView(
-            points=points,
-            periods=[Period(code, PERIOD_LABELS[code], start) for code, start in starts.items()],
-            gains=self._gains(selected.income, points, starts),
-            parts=[self._part_curve(part, days, starts) for part in parts],
+            points=curve.points,
+            periods=[
+                Period(code, PERIOD_LABELS[code], start)
+                for code, start in selected.holdings.starts.items()
+            ],
+            gains=curve.gains,
+            parts=[
+                PartCurve(
+                    label=part.label,
+                    color_slot=part.color_slot,
+                    sold_count=part.sold_count,
+                    first=split.first,
+                    points=split.points,
+                    performances=split.performances,
+                )
+                for part, split in zip(parts, curve.parts, strict=True)
+            ],
             estimated_until=selected.estimated_until,
             is_loading=bool(selected.gaps),
             failed=_failed(selected.assets),
             is_ready=selected.is_ready,
         )
 
-    def _part_curve(self, part: Part, days: Sequence[date], starts: dict[str, date]) -> PartCurve:
-        """`days` and `starts`: those of the whole selection."""
-        members = [self._select(*member) for member in part.members]
-        positions = [p for member in members for p in member.positions]
-        income = self._income_of(part.members)
-        points = calc.value_history(positions, days, income)
-        first = min(day for member in members for day in member.trade_days)
-        day_before = first - timedelta(days=1)
-        # From its own first purchase, like the figure of its row: its last point is that figure.
-        own_points = [point for point in points if point.day >= first]
-        own_starts = {code: max(start, day_before) for code, start in starts.items()}
-        gains_by_code = self._gains(income, own_points, own_starts)
-        performances: dict[str, list[float | None]] = {}
-        for code, start in starts.items():
-            gains = gains_by_code[code]
-            known: dict[date, float | None] = {day_before: 0.0}
-            known |= {gain.day: gain.performance for gain in gains}
-            performances[code] = [known.get(day) for day in days if day >= start]
-        return PartCurve(
-            label=part.label,
-            color_slot=part.color_slot,
-            sold_count=part.sold_count,
-            first=first,
-            points=points,
-            performances=performances,
-        )
-
-    def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress | None:
-        """Same selections as `curve`, whose points it does not need all. None without any
-        transaction nor Income."""
+    def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress:
+        """Same selections as `curve`, whose points it does not need all. Without any transaction
+        nor Income, every gain is zero."""
         selected = self._select(envelope_id, asset_id)
-        if selected is None:
-            return None
-        first = selected.first
-        starts = calc.period_starts(self._today, first)
-        days = selected.trade_days | set(starts.values()) | {self._today}
-        points = calc.value_history(
-            selected.positions,
-            sorted(day for day in days if self._is_covered(day, first)),
-            selected.income,
-        )
-        until = selected.estimated_until
+        first, until = selected.holdings.first, selected.estimated_until
         return Progress(
-            gains={
-                code: gains[-1]
-                for code, gains in self._gains(selected.income, points, starts).items()
-            },
+            gains=selected.holdings.gains(),
             # Before the first purchase, the starting value is zero: no estimate.
             estimated=frozenset(
-                code for code, start in starts.items() if until and first <= start < until
+                code
+                for code, start in selected.holdings.starts.items()
+                if until and first <= start < until
             ),
             is_ready=selected.is_ready,
         )
 
-    def _gains(
-        self, income: calc.Series, points: Sequence[calc.HistoryPoint], starts: dict[str, date]
-    ) -> dict[str, list[calc.PeriodGain]]:
-        """By code of Period. `income`: the one counted in `points`."""
-        before = calc.income_before_periods(income, self._today)
-        return {
-            code: calc.period_gains(points, start, before[code]) for code, start in starts.items()
-        }
-
-    def _income_of(self, members: Iterable[tuple[int | None, int | None]]) -> calc.Series:
-        """All that these (envelope_id, asset_id) received so far, at each payment date."""
-        return calc.running_total(
-            (row.pay_date, row.net_eur)
-            for envelope_id, asset_id in members
-            for row in self._income
-            if envelope_id in (None, row.envelope_id) and asset_id in (None, row.asset_id)
+    def _holdings_of(self, members: Iterable[tuple[int | None, int | None]]) -> gains.Holdings:
+        """Several (envelope_id, asset_id) as one group."""
+        holdings = [self._select(*member).holdings for member in members]
+        return gains.Holdings(
+            positions=[position for held in holdings for position in held.positions],
+            income=[row for held in holdings for row in held.income],
+            today=self._today,
         )
 
-    def _is_covered(self, day: date, first: date) -> bool:
-        return first <= day <= self._today
+    def _income_of(
+        self, envelope_id: int | None, asset_id: int | None
+    ) -> list[gains.ReceivedIncome]:
+        return [
+            gains.ReceivedIncome(row.pay_date, row.net_eur, linked_lot=row.lot_id)
+            for row in self._income
+            if envelope_id in (None, row.envelope_id) and asset_id in (None, row.asset_id)
+        ]
 
-    def _select(self, envelope_id: int | None, asset_id: int | None) -> _Selected | None:
+    def _select(self, envelope_id: int | None, asset_id: int | None) -> _Selected:
         assets: list[Asset] = []
-        positions: list[calc.PositionHistory] = []
+        positions: list[gains.PositionHistory] = []
         estimated_until: list[date] = []
-        trade_days: set[date] = set()
         known_days: set[date] = set()
         for asset in self._assets:
             rows = [row for row in asset.transactions if envelope_id in (None, row.envelope_id)]
@@ -331,23 +273,16 @@ class Histories:
 
             prices, rates = self._known[asset.id]
             positions += [
-                calc.PositionHistory(movements, prices, rates, self._linked_lots)
-                for movements in histories
+                gains.PositionHistory(movements, prices, rates) for movements in histories
             ]
-            trade_days |= own_days
             days = {day for day, _price, _typed in own_prices} | {day for day, _ in own_rates or []}
             known_days |= {day for day in days if first <= day <= last}
-        income = self._income_of([(envelope_id, asset_id)])
-        if not assets and not income:
-            return None
         keys = {("price", asset.id) for asset in assets}
         keys |= {("fx", asset.currency) for asset in assets}
         keys |= {("split", asset.id) for asset in assets}
         return _Selected(
             assets,
-            positions,
-            trade_days,
-            income,
+            gains.Holdings(positions, self._income_of(envelope_id, asset_id), self._today),
             known_days,
             max(estimated_until, default=None),
             [gap for gap in self._gaps if gap.key in keys],

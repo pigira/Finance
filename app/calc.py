@@ -221,16 +221,6 @@ class RealizedResult:
     fx_effect_pct: float
 
 
-@dataclass(frozen=True)
-class TotalPerformance:
-    """Unrealized plus Realized P/L, plus Income."""
-
-    pl_eur: float
-    # On the cost of every Lot ever bought, sold quantities included, but for the linked ones.
-    # None for a gain without any such Lot: there is nothing to compare it with.
-    pl_pct: float | None
-
-
 def safe_ratio(numerator: float, denominator: float) -> float:
     """Divide, returning 0.0 instead of failing when the denominator is 0."""
     if denominator == 0:
@@ -352,7 +342,7 @@ def allocate(history: Sequence[Movement]) -> Allocation:
     open_lots: dict[Hashable, Lot] = {}
     realized: dict[Hashable, SaleResult] = {}
     oversold: list[Movement] = []
-    for movement in _in_fifo_order(history):
+    for movement in in_fifo_order(history):
         if isinstance(movement.content, Lot):
             open_lots[movement.key] = movement.content
             continue
@@ -369,7 +359,7 @@ def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
     first. Same `history` and same rules as `allocate`: it is what the Lots have left."""
     open_lots: dict[Hashable, Lot] = {}
     by_date: dict[date, float] = {}
-    for movement in _in_fifo_order(history):
+    for movement in in_fifo_order(history):
         if isinstance(movement.content, Lot):
             open_lots[movement.key] = movement.content
         else:
@@ -379,7 +369,7 @@ def open_quantities(history: Sequence[Movement]) -> list[tuple[date, float]]:
     return list(by_date.items())
 
 
-def _in_fifo_order(history: Sequence[Movement]) -> list[Movement]:
+def in_fifo_order(history: Sequence[Movement]) -> list[Movement]:
     """By date, Lots before Sales on the same day, then in the order given."""
     return sorted(history, key=lambda m: (m.trade_date, isinstance(m.content, Sale)))
 
@@ -452,25 +442,9 @@ def compute_realized(sales: Sequence[SaleResult]) -> RealizedResult:
     )
 
 
-def compute_total_performance(
-    open_positions: PortfolioResult,
-    realized: RealizedResult,
-    income_eur: float = 0.0,
-    reinvested_eur: float = 0.0,
-) -> TotalPerformance:
-    """`reinvested_eur`: the cost of the linked Lots, which the Income paid for."""
-    pl_eur = open_positions.pl_eur + realized.pl_eur + income_eur
-    # A Lot is either still open or sold, part by part: together, all that was ever bought.
-    cost_eur = open_positions.cost_eur + realized.cost_eur - reinvested_eur
-    if cost_eur < SMALLEST_CAPITAL_EUR:
-        return TotalPerformance(pl_eur=pl_eur, pl_pct=None if pl_eur else 0.0)
-    return TotalPerformance(pl_eur=pl_eur, pl_pct=pl_eur / cost_eur)
-
-
 # ---- history --------------------------------------------------------------------
 
 DAILY_MONTHS = 3  # recent enough for one point per day
-SMALLEST_CAPITAL_EUR = 0.01  # below: zero, but for the float residues of what was sold
 
 
 def months_before(day: date, months: int) -> date:
@@ -504,7 +478,7 @@ def days_to_keep(days: Iterable[date], today: date, also: Collection[date] = ())
 Series = Sequence[tuple[date, float]]
 
 
-def _last_at(series: Series, day: date) -> float | None:
+def last_at(series: Series, day: date) -> float | None:
     """The value on `day`, or the last one before it."""
     index = bisect_right(series, day, key=lambda known: known[0])
     return series[index - 1][1] if index else None
@@ -526,7 +500,7 @@ class KnownValues:
         if self.published and self.published[0][0] <= day:
             last_day = self.published[-1][0]
             if self.is_quoted or day <= last_day:
-                return _last_at(self.published, day)
+                return last_at(self.published, day)
         return self._on_straight_lines(day)
 
     @cached_property
@@ -545,184 +519,6 @@ class KnownValues:
             return known[-1][1]
         (before, low), (after, high) = known[index - 1], known[index]
         return low + (high - low) * (day - before).days / (after - before).days
-
-
-@dataclass(frozen=True)
-class PositionHistory:
-    """One Position over time: one Asset in one Envelope, still open or not."""
-
-    movements: Sequence[Movement]  # in order of entry, as for `allocate`
-    prices: KnownValues
-    rates: KnownValues | None  # None for an EUR asset
-    # Keys of its linked Lots: paid for by a recorded Reinvested dividend.
-    linked_lots: Collection[Hashable] = ()
-
-
-@dataclass(frozen=True)
-class HistoryPoint:
-    """At the end of `day`."""
-
-    day: date
-    value_eur: float
-    contributions_eur: float  # Net contributions since the first purchase
-    bought_eur: float  # the same without taking the Sales off: all that was ever bought
-    income_eur: float = 0.0  # all the Income received so far
-    reinvested_eur: float = 0.0  # the part of it that paid for Lots: already in the value
-
-    @property
-    def gain_eur(self) -> float:
-        """The Total gain."""
-        kept_as_cash = self.income_eur - self.reinvested_eur
-        return self.value_eur - self.contributions_eur + kept_as_cash
-
-
-def value_history(
-    positions: Sequence[PositionHistory], days: Sequence[date], income: Series = ()
-) -> list[HistoryPoint]:
-    """Value, Net contributions and purchases of several Positions together, on each of `days`.
-    `income`: all that was received so far, at each payment date (`running_total`)."""
-    values = [0.0] * len(days)
-    contributions = [0.0] * len(days)
-    bought = [0.0] * len(days)
-    reinvested = [0.0] * len(days)
-    for position in positions:
-        quantities = open_quantities(position.movements)
-        paid_in = net_contributions(position.movements, position.linked_lots)
-        lots = [
-            (movement.key in position.linked_lots, (movement.trade_date, movement.content.cost_eur))
-            for movement in position.movements
-            if isinstance(movement.content, Lot)
-        ]
-        linked_costs = running_total(cost for is_linked, cost in lots if is_linked)
-        costs = running_total(cost for is_linked, cost in lots if not is_linked)
-        for index, day in enumerate(days):
-            contributions[index] += _last_at(paid_in, day) or 0.0
-            bought[index] += _last_at(costs, day) or 0.0
-            reinvested[index] += _last_at(linked_costs, day) or 0.0
-            quantity = _last_at(quantities, day)
-            if quantity:
-                price = position.prices.on(day) or 0.0
-                rate = position.rates.on(day) if position.rates else None
-                values[index] += quantity * price / (rate or 1.0)
-    return [
-        HistoryPoint(
-            day=day,
-            value_eur=values[index],
-            contributions_eur=contributions[index],
-            bought_eur=bought[index],
-            income_eur=_last_at(income, day) or 0.0,
-            reinvested_eur=reinvested[index],
-        )
-        for index, day in enumerate(days)
-    ]
-
-
-def running_total(amounts: Iterable[tuple[date, float]]) -> list[tuple[date, float]]:
-    """The sum of `amounts` so far, at the end of each day that has one, oldest first."""
-    by_date: dict[date, float] = {}
-    total = 0.0
-    for day, amount in sorted(amounts):
-        total += amount
-        by_date[day] = total
-    return list(by_date.items())
-
-
-def net_contributions(
-    history: Sequence[Movement], linked_lots: Collection[Hashable] = ()
-) -> list[tuple[date, float]]:
-    """Net contributions of a Position in EUR, at the end of each day on which they changed:
-    fees counted, each purchase and Sale at its own FX rate. The Lots whose key is in
-    `linked_lots` add nothing."""
-    realized = allocate(history).realized
-    by_date: dict[date, float] = {}
-    total = 0.0
-    for movement in _in_fifo_order(history):
-        content = movement.content
-        if isinstance(content, Lot):
-            total += 0.0 if movement.key in linked_lots else content.cost_eur
-        else:
-            # Not from the Sale itself: only the quantity that was held counts as sold.
-            total -= realized[movement.key].proceeds_eur
-        by_date[movement.trade_date] = total
-    return list(by_date.items())
-
-
-def period_starts(today: date, first: date) -> dict[str, date]:
-    """The day whose closing value each Period starts from, by code; at the earliest the day
-    before `first`, the first purchase: nothing was held yet, so that the purchase and its
-    fees are part of the Period. YTD starts from the last close of the previous year."""
-    before_all = first - timedelta(days=1)
-    starts = {code: max(start, before_all) for code, start in _calendar_starts(today).items()}
-    return starts | {"all": before_all}
-
-
-def _calendar_starts(today: date) -> dict[str, date]:
-    """Where each Period but "all" starts, whenever the first purchase was."""
-    return {
-        "1w": today - timedelta(days=7),
-        "1m": months_before(today, 1),
-        "3m": months_before(today, 3),
-        "ytd": date(today.year - 1, 12, 31),
-        "1y": months_before(today, 12),
-        "5y": months_before(today, 60),
-    }
-
-
-def income_before_periods(income: Series, today: date) -> dict[str, float]:
-    """The Income already received when each Period starts, by code. Interest can come before
-    the first purchase: "since purchase" counts it, being the Total gain, and so does any
-    other Period in which it was paid. Hence the days of the calendar here."""
-    before = {code: _last_at(income, day) or 0.0 for code, day in _calendar_starts(today).items()}
-    return before | {"all": 0.0}
-
-
-@dataclass(frozen=True)
-class PeriodGain:
-    """From the start of a Period to `day`."""
-
-    day: date
-    gain_eur: float
-    # The value at the start, plus everything bought since: a Sale takes nothing off.
-    invested_eur: float
-
-    @property
-    def performance(self) -> float | None:
-        """The Period performance; since the first purchase, the Total performance. None when
-        nothing was held nor bought."""
-        if self.invested_eur < SMALLEST_CAPITAL_EUR:
-            return None
-        return self.gain_eur / self.invested_eur
-
-
-def period_gains(
-    points: Sequence[HistoryPoint], start: date, income_before: float = 0.0
-) -> list[PeriodGain]:
-    """The Period gain at each of `points` from `start` on, the last one being that of the
-    whole Period. `points` must include `start` (unless nothing was bought yet) and every
-    day with a purchase or a Sale.
-
-    Purchases and Sales count from the end of their day, like the value. Only the very first
-    purchase opens its Period, and counts in full from the start.
-
-    `income_before`: see `income_before_periods`; for a Period that starts before `points`.
-    """
-    inside = [point for point in points if point.day >= start]
-    if not inside:
-        return []
-    opening = inside[0]
-    if opening.day > start:  # nothing was held yet
-        opening = HistoryPoint(opening.day, 0.0, 0.0, 0.0, income_before)
-
-    gains = []
-    for point in inside:
-        gains.append(
-            PeriodGain(
-                day=point.day,
-                gain_eur=point.gain_eur - opening.gain_eur,
-                invested_eur=opening.value_eur + point.bought_eur - opening.bought_eur,
-            )
-        )
-    return gains
 
 
 # ---- estimated costs ------------------------------------------------------------

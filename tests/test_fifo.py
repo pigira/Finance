@@ -195,25 +195,6 @@ def test_realized_pl_of_several_sales_adds_up_with_its_fx_part() -> None:
     assert realized.fx_effect_pct == pytest.approx(-0.0016776, abs=1e-7)
 
 
-def test_total_performance_is_measured_on_everything_ever_bought() -> None:
-    market = calc.Market(last_price=95.0, price_scale=1.0, fx_rate_now=1.0)
-    history = [
-        Movement("lot", date(2023, 9, 12), EUR_LOT),
-        Movement("sale", date(2024, 1, 10), Sale(4, 90.00, 1.00, 1.0)),
-    ]
-    allocation = calc.allocate(history)
-    open_part = calc.compute_portfolio(
-        [calc.compute_asset([calc.compute_lot(allocation.open_lots["lot"], market)])]
-    )
-    realized = calc.compute_realized(list(allocation.realized.values()))
-    total = calc.compute_total_performance(open_part, realized)
-    # 6 x 95 + (4 x 90 - 1) - 802, on the 802 the ten shares cost with their fees.
-    assert total.pl_eur == approx(127.00)
-    assert total.pl_pct == approx(0.158354)
-
-
-def test_nothing_bought_or_sold_does_not_divide_by_zero() -> None:
+def test_nothing_sold_does_not_divide_by_zero() -> None:
     realized = calc.compute_realized([])
-    total = calc.compute_total_performance(calc.compute_portfolio([]), realized)
     assert (realized.pl_eur, realized.pl_pct, realized.fx_effect_pct) == (0, 0, 0)
-    assert (total.pl_eur, total.pl_pct) == (0, 0)

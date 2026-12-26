@@ -46,11 +46,6 @@ def sales(asset: Asset, fallback_rate: float = 1.0) -> list[tuple[Transaction, c
     return [(row, realized[row.id]) for row in asset.transactions if row.id in realized]
 
 
-def cost_eur(lot: Transaction) -> float:
-    """What a Lot cost as entered, sold or not, at the FX rate of its purchase."""
-    return _movement(lot).content.cost_eur
-
-
 def _replay_envelopes(asset: Asset, fallback_rate: float) -> list[calc.Allocation]:
     """One allocation per Envelope: FIFO never crosses them."""
     by_envelope: dict[int, list[Transaction]] = {}

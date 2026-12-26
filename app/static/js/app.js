@@ -356,7 +356,7 @@
 
   /* ---- Alpine store and components ---- */
 
-  const PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]; // see calc.period_starts
+  const PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]; // see app/gains.py
   const savedPeriod = readPreference("period");
   const CHART_VIEWS = ["value", "performance", "contributions"];
   const savedChartView = readPreference("chart-view");
@@ -533,10 +533,8 @@
           if (ui.detailedSelection !== this.$root.dataset.selection) ui.detailedSelection = null;
           if (!this.$refs.data) return; // the history is still loading
           data = JSON.parse(this.$refs.data.textContent);
-          // Same sum as HistoryPoint.gain_eur in calc.py.
-          data.points = data.points.map(([day, value, contributions, income, reinvested]) => ({
-            time: Date.parse(day), value, contributions, income,
-            gain: value - contributions + income - reinvested,
+          data.points = data.points.map(([day, value, contributions, income, gain]) => ({
+            time: Date.parse(day), value, contributions, income, gain,
           }));
           onThemeChanged = () => this.draw();
           document.addEventListener("pecule:theme-changed", onThemeChanged);

@@ -1,4 +1,4 @@
-"""Period gain and Period performance: the maths, then those of a selection."""
+"""Period gain and Period performance of a selection (the maths: test_gains.py)."""
 
 import json
 import re
@@ -10,8 +10,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app import calc
-from app.calc import HistoryPoint
 from app.config import Settings
 from app.formatting import format_money, format_percent
 from app.models import Envelope
@@ -27,68 +25,13 @@ from tests.conftest import (
     MSFT_LOT_A,
     MSFT_SALE,
     add_lot,
+    assert_the_total_gain_adds_up,
     sell,
 )
 
 NOON = datetime(2026, 11, 16, 11, 0)
 TODAY = NOON.date()
 PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]
-
-
-def test_a_purchase_counts_in_full_whenever_it_was_made() -> None:
-    """The example of GitHub issue #11, on what was put in: buying more is not a gain."""
-    points = [
-        HistoryPoint(date(2026, 1, 1), 10_000, 10_000, 10_000),
-        HistoryPoint(date(2026, 12, 1), 20_000, 20_000, 20_000),
-        HistoryPoint(date(2026, 12, 31), 21_000, 20_000, 20_000),
-    ]
-    period = calc.period_gains(points, date(2026, 1, 1))[-1]
-    assert period.gain_eur == pytest.approx(1000)
-    assert period.performance == pytest.approx(0.05)
-
-
-def test_the_first_purchase_opens_the_period_with_its_fees() -> None:
-    # Bought on 10 March for 1 000 € + 10 € of fees; 2 000 € more half-way through.
-    points = [
-        HistoryPoint(date(2026, 3, 10), 1_000, 1_010, 1_010),
-        HistoryPoint(date(2026, 3, 20), 3_050, 3_010, 3_010),
-        HistoryPoint(date(2026, 3, 30), 3_110, 3_010, 3_010),
-    ]
-    bought, _, last = calc.period_gains(points, date(2025, 12, 31))
-    assert (bought.gain_eur, bought.invested_eur) == (-10, 1_010)
-    assert (last.gain_eur, last.invested_eur) == (100, 3_010)
-
-
-def test_a_sale_does_not_lower_what_the_gain_is_compared_with() -> None:
-    # 100 € become 500 €, sold on the second day: +400 %, however long ago that was.
-    points = [
-        HistoryPoint(date(2026, 1, 1), 100, 100, 100),
-        HistoryPoint(date(2026, 1, 2), 0, -400, 100),
-        HistoryPoint(date(2026, 12, 31), 0, -400, 100),
-    ]
-    _, sold, last = calc.period_gains(points, date(2026, 1, 1))
-    assert (last.gain_eur, last.invested_eur) == (400, 100)
-    assert sold.performance == last.performance == 4
-
-
-def test_ytd_on_the_first_of_january_is_the_gain_of_that_day() -> None:
-    today = date(2026, 1, 1)
-    start = calc.period_starts(today, date(2024, 5, 2))["ytd"]
-    assert start == date(2025, 12, 31)
-    # 500 € bought the same day are no gain.
-    points = [HistoryPoint(start, 1_000, 900, 900), HistoryPoint(today, 1_520, 1_400, 1_400)]
-    last = calc.period_gains(points, start)[-1]
-    assert last.gain_eur == pytest.approx(20)
-    assert last.performance == pytest.approx(20 / 1_500)
-
-
-def test_no_percentage_when_nothing_was_held_nor_bought() -> None:
-    points = [
-        HistoryPoint(date(2026, 1, 1), 0, -200, 500),  # sold in full before the Period
-        HistoryPoint(date(2026, 1, 31), 0, -200, 500),
-    ]
-    last = calc.period_gains(points, date(2026, 1, 1))[-1]
-    assert (last.gain_eur, last.performance) == (0, None)
 
 
 # ---- the gains of a selection --------------------------------------------------------------
@@ -124,18 +67,12 @@ def everything_everywhere(session: Session, settings: Settings, pea: Envelope) -
     sell(session, closed, {**FULL_ETF_SALE, "trade_date": "02/02/2026"})
 
 
-def test_since_purchase_the_gain_and_its_percentage_are_the_total_ones(
+def test_the_total_gain_and_its_percentage_add_up_the_realized_and_unrealized_ones(
     everything_everywhere: None, view, pea: Envelope
 ) -> None:
     for envelope_id in (None, 1, pea.id):
         for asset_id in (None, 1, 2, 3, 4):
-            result = view(envelope_id=envelope_id, asset_id=asset_id)
-            assert result.progress.gains["all"].gain_eur == pytest.approx(
-                result.total_performance.pl_eur
-            )
-            assert result.progress.gains["all"].performance == pytest.approx(
-                result.total_performance.pl_pct
-            )
+            assert_the_total_gain_adds_up(view(envelope_id=envelope_id, asset_id=asset_id))
 
 
 def test_the_gains_of_the_envelopes_add_up_to_those_of_everything(

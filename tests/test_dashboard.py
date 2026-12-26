@@ -73,15 +73,15 @@ def test_realized_pl_and_total_performance_of_the_portfolio(
     assert view.realized.pl_eur == pytest.approx(988.62 + 58.20, abs=0.01)
     assert view.realized.fx_effect_eur == pytest.approx(-9.79, abs=0.01)
     # Unrealized 178.90 + 88.80. Everything bought: 3 670.64 + 1 974.56 + 802.00.
-    assert view.total_performance.pl_eur == pytest.approx(1314.52, abs=0.01)
-    assert view.total_performance.pl_pct == pytest.approx(1314.52 / 6447.20, abs=1e-5)
+    assert view.total_gain.gain_eur == pytest.approx(1314.52, abs=0.01)
+    assert view.total_gain.performance == pytest.approx(1314.52 / 6447.20, abs=1e-5)
 
 
 def test_the_origin_filter_leaves_total_performance_alone(
     partly_sold: None, session: Session, settings: Settings
 ) -> None:
     filtered = build_portfolio(session, settings, origin="espp")
-    assert filtered.total_performance == build_portfolio(session, settings).total_performance
+    assert filtered.total_gain == build_portfolio(session, settings).total_gain
 
 
 def test_realized_pl_of_each_envelope(
