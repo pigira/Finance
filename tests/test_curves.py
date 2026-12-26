@@ -1,4 +1,4 @@
-"""Value and Net contributions over time: the maths, then the curve of a selection."""
+"""Prices between the known ones, then the curve of a selection."""
 
 import json
 from datetime import date, datetime, timedelta
@@ -9,9 +9,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app import calc
-from app.calc import KnownValues, Lot, Movement, PositionHistory, Sale
+from app.calc import KnownValues
 from app.config import Settings
+from app.gains import HistoryPoint
 from app.models import Envelope
 from app.providers.base import FxQuote, PriceSeries, ProviderError
 from app.providers.mock import MockFxProvider, MockProvider
@@ -38,19 +38,7 @@ def day(number: int) -> date:
     return date(2026, 1, number)
 
 
-def buy(key: int, on: date, quantity: float, price: float, fees=0.0, rate=1.0) -> Movement:
-    return Movement(key, on, Lot(quantity, price, fees, rate))
-
-
-def sale(key: int, on: date, quantity: float, price: float, fees=0.0, rate=1.0) -> Movement:
-    return Movement(key, on, Sale(quantity, price, fees, rate))
-
-
-def figures(points: list[calc.HistoryPoint]) -> list[tuple[int, float, float]]:
-    return [(p.day.day, round(p.value_eur, 2), round(p.contributions_eur, 2)) for p in points]
-
-
-# ---- calc: prices between the known ones ----------------------------------------------
+# ---- prices between the known ones ----------------------------------------------
 
 
 def test_a_quote_holds_until_the_next_one() -> None:
@@ -77,63 +65,6 @@ def test_nothing_known_at_all() -> None:
     assert KnownValues([]).on(day(1)) is None
 
 
-# ---- calc: value and Net contributions ---------------------------------------------------
-
-
-def test_a_purchase_and_a_sale_change_both_lines_on_their_day() -> None:
-    movements = [
-        buy(1, day(2), 10, 100, fees=5),
-        buy(2, day(6), 5, 110, fees=5),
-        sale(3, day(8), 12, 120, fees=10),
-    ]
-    prices = KnownValues([(day(2), 100.0), (day(5), 110.0), (day(8), 120.0), (day(9), 125.0)])
-    points = calc.value_history(
-        [PositionHistory(movements, prices, None)], [day(n) for n in (1, 2, 5, 6, 8, 9)]
-    )
-    assert figures(points) == [
-        (1, 0, 0),  # nothing bought yet
-        (2, 1000, 1005),
-        (5, 1100, 1005),
-        (6, 1650, 1560),
-        (8, 360, 130),  # 1 560 - (12 x 120 - 10)
-        (9, 375, 130),
-    ]
-    assert points[-1].gain_eur == pytest.approx(245)
-
-
-def test_a_position_sold_in_full_leaves_its_gain_in_the_contributions() -> None:
-    movements = [buy(1, day(2), 10, 100), sale(2, day(5), 10, 130)]
-    prices = KnownValues([(day(2), 100.0), (day(5), 130.0)])
-    points = calc.value_history(
-        [PositionHistory(movements, prices, None)], [day(4), day(5), day(9)]
-    )
-    assert figures(points) == [(4, 1000, 1000), (5, 0, -300), (9, 0, -300)]
-
-
-def test_a_foreign_position_uses_the_rate_of_each_day() -> None:
-    movements = [buy(1, day(2), 10, 100, rate=1.25), sale(2, day(8), 5, 100, rate=1.0)]
-    prices = KnownValues([(day(2), 100.0)])
-    rates = KnownValues([(day(2), 1.25), (day(5), 1.6), (day(8), 1.0)])
-    points = calc.value_history(
-        [PositionHistory(movements, prices, rates)], [day(2), day(5), day(8)]
-    )
-    assert figures(points) == [(2, 800, 800), (5, 625, 800), (8, 500, 300)]
-
-
-def test_an_excess_sale_only_counts_what_was_held() -> None:
-    movements = [buy(1, day(2), 10, 100), sale(2, day(5), 20, 100)]
-    assert calc.net_contributions(movements) == [(day(2), 1000), (day(5), 0)]
-
-
-def test_periods_start_just_before_the_first_purchase_at_the_earliest() -> None:
-    starts = calc.period_starts(TODAY, date(2026, 3, 2))
-    assert starts["1w"] == date(2026, 11, 9)
-    assert starts["1m"] == date(2026, 10, 16)
-    assert starts["3m"] == date(2026, 8, 16)
-    assert starts["ytd"] == starts["1y"] == starts["5y"] == starts["all"] == date(2026, 3, 1)
-    assert calc.period_starts(TODAY, date(2020, 3, 2))["ytd"] == date(2025, 12, 31)
-
-
 # ---- the curve of a selection --------------------------------------------------------------
 
 
@@ -158,7 +89,7 @@ def assert_ends_like_the_key_figures(view) -> None:
     assert last.gain_eur == pytest.approx(view.total_performance.pl_eur)
 
 
-def value_on(curve: CurveView, on: date) -> calc.HistoryPoint:
+def value_on(curve: CurveView, on: date) -> HistoryPoint:
     return next(point for point in curve.points if point.day == on)
 
 

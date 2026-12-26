@@ -299,8 +299,8 @@ stop updating: Yahoo has no official API and changes without notice.
 
 ## Calculation rules
 
-All maths is in `app/calc.py` (pure functions, no I/O), except the expected dividends, in
-`app/dividends.py`. Per purchase, with
+All maths is in `app/calc.py` (pure functions, no I/O), except the gains over
+time, in `app/gains.py`, and the expected dividends, in `app/dividends.py`. Per purchase, with
 `r_buy` the FX rate at purchase and `r_now` the current one (both 1 for EUR):
 
 ```
@@ -367,6 +367,7 @@ app/
   config.py          settings (.env)
   db.py, models.py   SQLAlchemy engine and tables
   calc.py            portfolio maths (pure)
+  gains.py           Total gain, Period gains and points of the chart (pure)
   dividends.py       expected and pending dividends (pure)
   splits.py          past closes around a share split (pure)
   isin.py            ISIN check digit
