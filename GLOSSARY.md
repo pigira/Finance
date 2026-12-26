@@ -4,12 +4,14 @@ A single-user portfolio tracker: what you own, what it cost, what it is worth to
 
 ## Language
 
+"Called X in the interface" gives the French word. The English interface uses the term itself, unless the entry says otherwise.
+
 **Asset**:
 A security as listed on one exchange, identified by its ISIN and exchange together. The same ISIN on two exchanges is two Assets.
 _Avoid_: Security, instrument, ticker
 
 **Envelope**:
-A named tax wrapper of one Envelope type, opened at one broker, that holds Lots, Sales and Income. Called "Compte" in the interface.
+A named tax wrapper of one Envelope type, opened at one broker, that holds Lots, Sales and Income. Called "Compte" in the interface, "Account" in English.
 _Avoid_: Account, contract, wrapper, broker
 
 **Envelope type**:
@@ -17,7 +19,7 @@ The legal kind of an Envelope (PEA, PEA-PME, CTO, Assurance-vie, PER, …). It s
 _Avoid_: Account type, regime
 
 **Lot**:
-One acquisition of an Asset inside one Envelope, with an original quantity and a remaining quantity. Called "Achat" in the interface, whatever its Origin; "purchase" below means the same. A sale is never a Lot.
+One acquisition of an Asset inside one Envelope, with an original quantity and a remaining quantity. Called "Achat" in the interface, "Purchase" in English, whatever its Origin; "purchase" below means the same. A sale is never a Lot.
 _Avoid_: Transaction, buy order, line
 
 **Origin**:
@@ -99,6 +101,10 @@ _Avoid_: Return, yield
 **Private mode**:
 A way of showing the portfolio that hides its size from anyone looking at the screen: every amount held, gained, paid or charged, and every quantity. Percentages, dates, FX rates and prices per share stay visible. It protects from a glance, not from someone using the computer. Called "Mode privé" in the interface.
 _Avoid_: Confidential mode, hidden mode, incognito
+
+**Interface language**:
+The language the app speaks to its user: French or English (British). It covers every text of the app and the way numbers, amounts and dates are written. It never changes what the user typed or imported, the CSV files, or the legal names of the Envelope types. Called "Langue" in the interface, "Language" in English.
+_Avoid_: Locale, translation
 
 ## Income
 
