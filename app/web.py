@@ -171,9 +171,10 @@ def render(
     # Safari forgets after 7 days a cookie set by a script, but not one set by a server.
     if private:
         response.set_cookie(PRIVATE_COOKIE, "1", max_age=COOKIE_SECONDS, samesite="lax")
-    # The choice, not the language of this answer, which may be that of an older form.
+    # The choice, not the language of this answer, which may be that of an older form. Only with
+    # a full page: a refresh takes seconds, and would undo a choice made meanwhile.
     chosen = request.cookies.get(LANGUAGE_COOKIE)
-    if chosen in i18n.LANGUAGES:
+    if chosen in i18n.LANGUAGES and "HX-Request" not in request.headers:
         response.set_cookie(LANGUAGE_COOKIE, chosen, max_age=COOKIE_SECONDS, samesite="lax")
     return response
 

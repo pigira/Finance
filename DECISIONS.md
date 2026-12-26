@@ -264,7 +264,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 
 | # | Decision | Why |
 |---|---|---|
-| 169 | The language is set once per request, in a context variable read by `t()` and the formats. No cookie or an unknown value means French, whatever the browser asks for. The answer renews the cookie with the value it holds. | GitHub issue #50. Passing the language down every call would touch all the services. |
+| 169 | The language is set once per request, in a context variable read by `t()` and the formats. No cookie or an unknown value means French, whatever the browser asks for. A full page renews the cookie with the value it holds, a fragment does not. | GitHub issue #50. Passing the language down every call would touch all the services. A refresh takes seconds: its answer would undo a language chosen meanwhile. |
 | 170 | A request from a page asks for its fragments in the language of that page (header `Pecule-Language`), and a form says in a hidden field which language it was shown in. | The choice may change in another tab. `1,234` must not be read as 1.234 by one and 1234 by the other. |
 | 171 | A refused form is shown again in the language it was shown in; the cookie keeps the newer choice. | The typed values are written back as typed: they only make sense in that language. |
 | 172 | A failure of a price or a rate is kept as its text and values, and translated when shown. | It outlives the request that saw it. |

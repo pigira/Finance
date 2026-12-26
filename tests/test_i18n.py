@@ -130,6 +130,15 @@ def test_the_cookie_is_read_and_renewed_by_the_server(client: TestClient, etf_lo
     assert "Max-Age=31536000" in page.headers["set-cookie"]
 
 
+def test_a_fragment_does_not_renew_the_cookie(client: TestClient, etf_lot: int) -> None:
+    """A refresh takes seconds: its answer would undo a language chosen meanwhile."""
+    speak_english(client)
+    headers = {"HX-Request": "true", "HX-Current-URL": "http://127.0.0.1:8000/"}
+    answer = client.post("/refresh", headers=headers)
+    assert "€80" in answer.text  # still in the language of the request
+    assert LANGUAGE_COOKIE not in answer.headers.get("set-cookie", "")
+
+
 def test_the_edit_form_is_prefilled_as_english_reads_it(client: TestClient, session) -> None:
     lot = client.post("/lots", data={**EUR_ETF_LOT, "quantity": "1234,5"})
     assert lot.status_code == 200
