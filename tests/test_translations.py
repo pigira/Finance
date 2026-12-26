@@ -1,12 +1,9 @@
 """The catalogue against the texts of the app: the Python code, the templates, the script.
-
-A missing translation is listed as a warning and does not fail: the English catalogue is
-filled with the English interface.
-"""
+A page can never be half translated: a missing translation fails."""
 
 import ast
 import re
-import warnings
+import string
 from pathlib import Path
 
 from jinja2 import Environment, nodes
@@ -69,12 +66,64 @@ def test_the_texts_are_found_in_the_three_places():
     assert "Gain de la période" in script_texts()
 
 
-def test_texts_without_a_translation_are_listed():
-    missing = sorted((python_texts() | template_texts() | script_texts()) - ENGLISH.keys())
-    if missing:
-        listed = "\n".join(f"  {text!r}" for text in missing)
-        warnings.warn(f"{len(missing)} texts have no English translation:\n{listed}", stacklevel=1)
+def test_every_text_has_a_translation():
+    assert sorted((python_texts() | template_texts() | script_texts()) - ENGLISH.keys()) == []
 
 
 def test_no_translation_is_left_without_its_text():
     assert ENGLISH.keys() <= python_texts() | template_texts() | script_texts()
+
+
+def placeholders(text: str) -> set[str]:
+    return {name for _, name, _, _ in string.Formatter().parse(text) if name is not None}
+
+
+def test_a_translation_keeps_the_placeholders_and_the_tags():
+    for french, english in ENGLISH.items():
+        assert placeholders(french) == placeholders(english), french
+        for tags in (r"</?\w+>", r"<code>.*?</code>"):
+            assert sorted(re.findall(tags, french)) == sorted(re.findall(tags, english)), french
+        assert '"' not in english, french  # it would close the attribute it is written in
+
+
+# ---- texts written without t() ---------------------------------------------------
+
+ACCENT = re.compile("[à-öø-ÿœÀ-ÖØ-ßŒ«»]")
+
+
+def test_no_french_is_written_outside_the_catalogue_in_the_templates():
+    found = set()
+    for path in (APP / "templates").rglob("*.html"):
+        tree = Environment().parse(path.read_text(encoding="utf-8"))
+        texts = template_texts()
+        found |= {data.data.strip() for data in tree.find_all(nodes.TemplateData)
+                  if ACCENT.search(re.sub(r"pecule\." + SCRIPT_CALL, "", data.data))}  # fmt: skip
+        found |= {const.value for const in tree.find_all(nodes.Const)
+                  if isinstance(const.value, str) and ACCENT.search(const.value)
+                  and const.value not in texts}  # fmt: skip
+    assert [text for text in found if "Français" not in text] == []
+
+
+def test_no_french_is_written_outside_the_catalogue_in_the_code():
+    # The name of the app, what a new database holds (the user's from then on), the demo data.
+    allowed = {"Pécule", "Compte par défaut", "Fonds de pension employeur (démo)"}
+    found = set()
+    for path in APP.rglob("*.py"):
+        if path.name == "translations.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        comments = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+        found |= {node.value for node in ast.walk(tree)
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                  and id(node) not in comments and ACCENT.search(node.value)}  # fmt: skip
+    assert found - python_texts() - allowed == set()
+
+
+def test_no_french_is_written_outside_the_catalogue_in_the_script():
+    for path in (APP / "static" / "js").glob("*.js"):
+        source = path.read_text(encoding="utf-8")
+        source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+        source = re.sub(r"(?m)(^|\s)//.*$", "", source)
+        quoted = re.findall(r'"(?:[^"\\\n]|\\.)*"', source)
+        french = {ast.literal_eval(text) for text in quoted if ACCENT.search(text)}
+        assert french - script_texts() == set(), path.name

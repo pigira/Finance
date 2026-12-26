@@ -16,11 +16,13 @@ from app.services import envelopes
 from app.services.errors import FormError
 from app.timeutil import local_today
 from app.web import (
+    LANGUAGE_FIELD,
     get_fx_provider,
     get_price_provider,
     get_settings,
     page_context,
     read_form,
+    remember_language,
     render,
 )
 
@@ -54,6 +56,15 @@ def edit_envelope_page(
 
 
 # ---- actions -----------------------------------------------------------------
+
+
+@router.post("/settings/language")
+def choose_language(data: dict[str, str] = Depends(read_form)) -> RedirectResponse:
+    """The Interface language, applied at once. An unknown one changes nothing."""
+    # The fragment gives the focus back near the buttons.
+    response = RedirectResponse("/settings#display", status_code=303)
+    remember_language(response, data.get(LANGUAGE_FIELD))
+    return response
 
 
 @router.post("/settings/envelopes", response_class=HTMLResponse)

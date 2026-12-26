@@ -63,7 +63,8 @@ what it cost, what it is worth today and what selling has already earned, in EUR
 - **Prices** come from Yahoo Finance, **FX rates** from the ECB (Frankfurter API).
   Both are cached in SQLite, so the page always renders, even offline.
 
-The interface is in French. Code, comments and documentation are in English.
+The interface is in French or in English, chosen in Paramètres ("Settings"). Code, comments and
+documentation are in English; this page quotes the French interface.
 
 Stack: Python 3.11+, FastAPI, SQLAlchemy 2, SQLite, Pydantic v2, Jinja2 + HTMX +
 Alpine.js + Chart.js. No Node, no build step, no login.
@@ -162,13 +163,14 @@ There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default
 
 ## Interface language
 
-The app speaks French. It is ready for English, but the catalogue of translations is still
-empty and Paramètres has no choice of language yet.
+The app speaks French, or British English. Choose in Paramètres, under "Affichage" ("Display"):
+"Langue / Language". The choice applies at once to every page, form error, chart and tooltip.
+What you typed or imported, the addresses, the legal names of the Envelope types (PEA, CTO…) and
+the CSV files stay the same in both languages.
 
 The choice is kept in the `pecule_language` cookie (`fr` or `en`), read by the server before it
-writes a page. No cookie, or another value, means French, whatever the browser asks for. With
-`en`, numbers are already written and read the English way (month names, like the other words,
-wait for the translations):
+writes a page. No cookie, or another value, means French, whatever the browser asks for. Numbers
+are written and read as the language does:
 
 | | French | English |
 |---|---|---|
@@ -184,8 +186,8 @@ thousands (`1,234.56`); `1,5` is refused. A form is read in the language it was 
 
 To add a text, write it in French inside `t("…")` (`tn` for a plural, `N_` for one translated
 later, `pecule.t` in a script or an Alpine expression), with whole sentences and `{placeholders}`.
-The translation goes in `app/translations.py`; `tests/test_translations.py` lists the missing
-ones. When one French text has two meanings, a `##` suffix, never shown, tells them apart:
+The translation goes in `app/translations.py`; `tests/test_translations.py` fails when one
+is missing. When one French text has two meanings, a `##` suffix, never shown, tells them apart:
 `"Actions##titres"` (see `docs/adr/0004-home-made-translation-catalogue.md`).
 
 ## How prices and FX rates are refreshed

@@ -92,7 +92,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
               <span class="asset-envelope">{% if position.envelopes | length > 1 %}{{ t("{count} comptes", count=position.envelopes | length) }}{% else %}{{ position.envelopes[0].name }}{% endif %}</span>
               {% endif %}
               {% if position.is_stale %}
-              <span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only"> {{ t(": {details}", details=position.warnings | join(" ; ")) }}</span></span>
+              <span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only">{{ t(" : {details}", details=position.warnings | join(t(" ; "))) }}</span></span>
               {% endif %}
             </span>
             {% endif %}
@@ -115,7 +115,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
       <td colspan="5">
         {# A summary: everything else about the Asset is on its own page. #}
         {{ position_summary(position, row_key, own_envelope=selection.envelope is not none) }}
-        <p class="asset-link"><a class="btn btn-quiet" href="{{ asset_url(asset) }}">{{ t("Ouvrir la fiche") }}<span class="sr-only"> {{ t(": {details}", details=position.label) }}</span></a></p>
+        <p class="asset-link"><a class="btn btn-quiet" href="{{ asset_url(asset) }}">{{ t("Ouvrir la fiche") }}<span class="sr-only">{{ t(" : {details}", details=position.label) }}</span></a></p>
       </td>
     </tr>
   </tbody>

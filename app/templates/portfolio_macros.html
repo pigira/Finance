@@ -38,7 +38,7 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 {%- endmacro %}
 
 {% macro annual_cost_figure(costs) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(costs) }}">{{ costs.annual_cost_eur | money }}<span class="sr-only"> {{ t(": {details}", details=annual_cost_tip(costs)) }}</span></span>
+<span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(costs) }}">{{ costs.annual_cost_eur | money }}<span class="sr-only">{{ t(" : {details}", details=annual_cost_tip(costs)) }}</span></span>
 {%- endmacro %}
 
 {% macro exit_cost_text(costs) -%}
@@ -56,7 +56,7 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
 {%- endmacro %}
 
 {% macro exit_cost_figure(costs, without_tax, own_envelope) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only"> {{ t(": {details}", details=exit_cost_tip(costs, without_tax, own_envelope)) }}</span></span>
+<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only">{{ t(" : {details}", details=exit_cost_tip(costs, without_tax, own_envelope)) }}</span></span>
 {%- endmacro %}
 
 {% macro discount_tip(result, currency) -%}

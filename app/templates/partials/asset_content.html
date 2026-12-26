@@ -74,7 +74,7 @@
     </ol>
   </nav>
   {% if position and position.is_stale %}
-  <p class="tip-area"><span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only"> {{ t(": {details}", details=position.warnings | join(" ; ")) }}</span></span></p>
+  <p class="tip-area"><span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only">{{ t(" : {details}", details=position.warnings | join(t(" ; "))) }}</span></span></p>
   {% endif %}
 </header>
 

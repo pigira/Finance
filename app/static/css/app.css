@@ -557,6 +557,9 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
   border-top: 1px solid var(--border);
 }
 .settings-list dt { color: var(--text-2); }
+/* Shown again after a choice (/settings#display), clear of the top bar. */
+#display { scroll-margin-top: 100px; }
+.setting-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
 .dd-note { color: var(--muted); }
 .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 16px; }
 

@@ -18,8 +18,7 @@ from tests.conftest import EUR_ETF_LOT, MANUAL_FUND_LOT
 
 
 @pytest.fixture
-def english(monkeypatch):
-    monkeypatch.setitem(i18n.ENGLISH, "août", "August")
+def english():
     with i18n.speaking("en"):
         yield
 
@@ -58,7 +57,8 @@ def test_a_text_is_french_unless_english_is_spoken_and_has_it(monkeypatch) -> No
 @pytest.mark.parametrize(
     ("language", "count", "expected"),
     [("fr", 0, "0 revenu"), ("fr", 1, "1 revenu"), ("fr", 2, "2 revenus"),
-     ("en", 0, "0 revenus"), ("en", 1, "1 revenu"), ("en", 2, "2 revenus")],
+     ("en", 0, "0 income entries"), ("en", 1, "1 income entry"),
+     ("en", 2, "2 income entries")],
 )  # fmt: skip
 def test_the_plural_follows_the_language(language, count, expected) -> None:
     with i18n.speaking(language):
@@ -87,7 +87,7 @@ def test_english_reads_the_point_as_the_decimal_separator(english, typed, expect
 
 @pytest.mark.parametrize("typed", ["1,5", "1,23", "12,3456", "1.234,5", ",5", "1,234,5", "0,500"])
 def test_english_refuses_a_comma_that_is_not_between_thousands(english, typed) -> None:
-    with pytest.raises(ValueError, match="séparateur décimal est le point"):
+    with pytest.raises(ValueError, match="decimal separator is the point"):
         parse_decimal(typed)
 
 
@@ -174,7 +174,7 @@ def test_a_refused_form_comes_back_as_it_was_shown(client: TestClient) -> None:
     answer = client.post("/lots", data=data)
     assert answer.status_code == 422
     assert '<html lang="en"' in answer.text
-    assert "séparateur décimal est le point" in unescape(answer.text)
+    assert "decimal separator is the point" in unescape(answer.text)
     assert field(answer.text, "quantity") == "1,5"  # as typed
     assert f"{LANGUAGE_COOKIE}=fr" in answer.headers["set-cookie"]  # the choice stays
 
@@ -196,14 +196,16 @@ def test_a_manual_price_typed_in_english(client: TestClient, session: Session) -
     client.post("/assets/1/price", data={"price": "1,234.5"})
     assert session.scalars(select(PriceHistory)).one().price == 1234.5
     refused = client.post("/assets/1/price", data={"price": "1,5"}, headers={"HX-Current-URL": "/"})
-    assert "séparateur décimal est le point" in unescape(refused.text)
+    assert "decimal separator is the point" in unescape(refused.text)
 
 
 def test_private_mode_hides_the_english_amounts(client: TestClient, demo_portfolio: None) -> None:
     speak_english(client)
     amount = r"(?:[€$£]|CHF\s)\d"
-    per_share = r'data-label="(?:Prix unitaire|PRU)">.*?</td>|<dt[^>]*>PRU</dt>.*?</dd>'
-    per_share += r"|Dernier cours</dt>.*?</dd>"
+    per_share = (
+        r'data-label="(?:Unit price|Average cost)">.*?</td>|<dt[^>]*>Average cost</dt>.*?</dd>'
+    )
+    per_share += r"|Latest price</dt>.*?</dd>"
 
     def seen(url: str) -> str:
         markup = re.sub(r"<script.*?</script>", "", unescape(client.get(url).text), flags=re.S)

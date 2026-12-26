@@ -40,7 +40,7 @@
       <span class="plan-bar" style="--share: {{ bar.share | round(4) }}" aria-hidden="true">
         {%- for part in bar.parts %}<span class="plan-part{% if part.is_estimated %} is-estimated{% endif %}" style="--color: var(--series-{{ part.color_slot }}); flex-grow: {{ part.share | round(4) }}"></span>{% endfor -%}
       </span>
-      {% if month.rows %}<span class="sr-only">{{ bar_detail(bar, " ; ") }}</span>{% endif %}
+      {% if month.rows %}<span class="sr-only">{{ bar_detail(bar, t(" ; ")) }}</span>{% endif %}
     </span>
   </li>
   {% endfor %}
@@ -96,7 +96,7 @@
   {% if view.refresh_is_due %}
   <p class="history-status" role="status" hx-post="/dividends" hx-trigger="load" hx-swap="none">{{ t("Mise à jour des dividendes…") }}</p>
   {% elif view.failures %}
-  <p class="history-status" role="status">{{ t("Dividendes non mis à jour pour {names} : ce sont les derniers chiffres connus.", names=view.failures | join(" ; ")) }}
+  <p class="history-status" role="status">{{ t("Dividendes non mis à jour pour {names} : ce sont les derniers chiffres connus.", names=view.failures | join(t(" ; "))) }}
     <button type="button" class="link-btn" hx-post="/dividends?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button>
   </p>
   {% endif %}

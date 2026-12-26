@@ -173,10 +173,15 @@ def render(
         response.set_cookie(PRIVATE_COOKIE, "1", max_age=COOKIE_SECONDS, samesite="lax")
     # The choice, not the language of this answer, which may be that of an older form. Only with
     # a full page: a refresh takes seconds, and would undo a choice made meanwhile.
-    chosen = request.cookies.get(LANGUAGE_COOKIE)
-    if chosen in i18n.LANGUAGES and "HX-Request" not in request.headers:
-        response.set_cookie(LANGUAGE_COOKIE, chosen, max_age=COOKIE_SECONDS, samesite="lax")
+    if "HX-Request" not in request.headers:
+        remember_language(response, request.cookies.get(LANGUAGE_COOKIE))
     return response
+
+
+def remember_language(response: Response, code: str | None) -> None:
+    """For the next pages, and for a year. An unknown language is ignored."""
+    if code in i18n.LANGUAGES:
+        response.set_cookie(LANGUAGE_COOKIE, code, max_age=COOKIE_SECONDS, samesite="lax")
 
 
 def page_context(

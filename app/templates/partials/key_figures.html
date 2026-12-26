@@ -50,7 +50,7 @@
       <p class="kpi-value">{{ pl(realized.pl_eur, realized.pl_pct) }}</p>
       <p class="kpi-sub">
         {% set tip = t("Calculée en FIFO, ce n'est pas la plus-value imposable") -%}
-        <span class="has-tip" tabindex="0" data-tip="{{ tip }}">{{ t("méthode FIFO") }}<span class="sr-only"> {{ t(": {details}", details=tip) }}</span></span>
+        <span class="has-tip" tabindex="0" data-tip="{{ tip }}">{{ t("méthode FIFO") }}<span class="sr-only">{{ t(" : {details}", details=tip) }}</span></span>
         {% if view.income %}· {{ t("hors revenus") }}{% endif %}
         {% if view.has_foreign_sale %}{{ realized_fx_note(realized) }}{% endif %}
       </p>
@@ -72,9 +72,9 @@
     {% endif %}
     <article class="card kpi">
       <h2 class="kpi-label">{{ t("Coûts estimés") }}</h2>
-      <p class="kpi-value"><span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(view.costs) }}">{{ t("{amount} / an", amount=view.costs.annual_cost_eur | money) }}<span class="sr-only"> {{ t(": {details}", details=annual_cost_tip(view.costs)) }}</span></span></p>
+      <p class="kpi-value"><span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(view.costs) }}">{{ t("{amount} / an", amount=view.costs.annual_cost_eur | money) }}<span class="sr-only">{{ t(" : {details}", details=annual_cost_tip(view.costs)) }}</span></span></p>
       <p class="kpi-sub">
-        <span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(view.costs, view.envelopes_without_exit_tax) }}">{{ t("sortie {amount}", amount=exit_cost_text(view.costs)) }}<span class="sr-only"> {{ t(": {details}", details=exit_cost_tip(view.costs, view.envelopes_without_exit_tax)) }}</span></span>
+        <span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(view.costs, view.envelopes_without_exit_tax) }}">{{ t("sortie {amount}", amount=exit_cost_text(view.costs)) }}<span class="sr-only">{{ t(" : {details}", details=exit_cost_tip(view.costs, view.envelopes_without_exit_tax)) }}</span></span>
         · {{ t("non déduits de la plus-value") }}
       </p>
     </article>

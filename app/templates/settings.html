@@ -5,6 +5,21 @@
 
 {% block content %}
 <div class="settings">
+  <section class="card" id="display" aria-labelledby="display-title">
+    <header class="card-header">
+      <h2 id="display-title" class="card-title">{{ t("Affichage") }}</h2>
+    </header>
+    <form class="setting-row" method="post" action="/settings/language">
+      {# In both languages, whichever is chosen: it is how one finds the way back. #}
+      <span id="language-label"><span lang="fr">Langue</span> / <span lang="en">Language</span></span>
+      <div class="segmented" role="group" aria-labelledby="language-label">
+        {% for code, label in [("fr", "Français"), ("en", "English")] %}
+        <button type="submit" name="language" value="{{ code }}" lang="{{ code }}" aria-pressed="{{ (language() == code) | tojson }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+    </form>
+  </section>
+
   <section class="card" aria-labelledby="sources-title">
     <header class="card-header">
       <h2 id="sources-title" class="card-title">{{ t("Sources de données") }}</h2>
