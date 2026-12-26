@@ -253,6 +253,17 @@ class FxRate(Base):
         return self.source.endswith(BACKFILL_SUFFIX)
 
 
+class ShareSplitEvent(Base):
+    """What the provider published about one split of an Asset, bonus shares included. What it
+    changes to the past closes is derived (app/splits.py). Rewritten at each reading."""
+
+    __tablename__ = "share_splits"
+
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), primary_key=True)
+    ex_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    ratio: Mapped[float] = mapped_column(Float)  # shares after for one before
+
+
 class DividendEvent(Base):
     """What the provider published about one dividend, nothing else: projections, quantities
     and statuses are derived (app/dividends.py). Rewritten at each refresh."""

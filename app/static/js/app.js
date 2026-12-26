@@ -642,7 +642,7 @@
             const isBelowZero = points.some((point) => point.parts.some((part) => part[view] < 0));
             this.detailNote =
               view === "performance"
-                ? "Chaque courbe a son propre capital moyen : les pourcentages ne s'additionnent pas."
+                ? "Chaque courbe est rapportée à ses propres achats : les pourcentages ne s'additionnent pas."
                 : isBelowZero
                   ? "Sous zéro : des ventes ont rapporté plus que les achats n'ont coûté. Le total est " +
                     "ce qui est au-dessus de zéro, moins ce qui est en dessous."

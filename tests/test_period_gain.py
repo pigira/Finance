@@ -35,68 +35,60 @@ TODAY = NOON.date()
 PERIODS = ["1w", "1m", "3m", "ytd", "1y", "5y", "all"]
 
 
-def test_the_example_of_the_specification() -> None:
-    """GitHub issue #11: buying more is not a gain, and counts for the time it was there."""
+def test_a_purchase_counts_in_full_whenever_it_was_made() -> None:
+    """The example of GitHub issue #11, on what was put in: buying more is not a gain."""
     points = [
-        HistoryPoint(date(2026, 1, 1), 10_000, 10_000),
-        HistoryPoint(date(2026, 12, 1), 20_000, 20_000),
-        HistoryPoint(date(2026, 12, 31), 21_000, 20_000),
+        HistoryPoint(date(2026, 1, 1), 10_000, 10_000, 10_000),
+        HistoryPoint(date(2026, 12, 1), 20_000, 20_000, 20_000),
+        HistoryPoint(date(2026, 12, 31), 21_000, 20_000, 20_000),
     ]
     period = calc.period_gains(points, date(2026, 1, 1))[-1]
     assert period.gain_eur == pytest.approx(1000)
-    assert period.performance == pytest.approx(0.092, abs=0.0005)
+    assert period.performance == pytest.approx(0.05)
 
 
 def test_the_first_purchase_opens_the_period_with_its_fees() -> None:
     # Bought on 10 March for 1 000 € + 10 € of fees; 2 000 € more half-way through.
     points = [
-        HistoryPoint(date(2026, 3, 10), 1_000, 1_010),
-        HistoryPoint(date(2026, 3, 20), 3_050, 3_010),
-        HistoryPoint(date(2026, 3, 30), 3_110, 3_010),
+        HistoryPoint(date(2026, 3, 10), 1_000, 1_010, 1_010),
+        HistoryPoint(date(2026, 3, 20), 3_050, 3_010, 3_010),
+        HistoryPoint(date(2026, 3, 30), 3_110, 3_010, 3_010),
     ]
     bought, _, last = calc.period_gains(points, date(2025, 12, 31))
-    assert (bought.gain_eur, bought.average_capital_eur) == (-10, 1_010)
-    assert (last.gain_eur, last.average_capital_eur) == (100, 2_010)
+    assert (bought.gain_eur, bought.invested_eur) == (-10, 1_010)
+    assert (last.gain_eur, last.invested_eur) == (100, 3_010)
 
 
-def test_a_sale_takes_capital_out_for_the_rest_of_the_period() -> None:
+def test_a_sale_does_not_lower_what_the_gain_is_compared_with() -> None:
+    # 100 € become 500 €, sold on the second day: +400 %, however long ago that was.
     points = [
-        HistoryPoint(date(2026, 1, 1), 1_000, 800),
-        HistoryPoint(date(2026, 1, 6), 500, 300),
-        HistoryPoint(date(2026, 1, 11), 600, 300),
+        HistoryPoint(date(2026, 1, 1), 100, 100, 100),
+        HistoryPoint(date(2026, 1, 2), 0, -400, 100),
+        HistoryPoint(date(2026, 12, 31), 0, -400, 100),
     ]
-    last = calc.period_gains(points, date(2026, 1, 1))[-1]
-    assert (last.gain_eur, last.average_capital_eur) == (100, 750)
+    _, sold, last = calc.period_gains(points, date(2026, 1, 1))
+    assert (last.gain_eur, last.invested_eur) == (400, 100)
+    assert sold.performance == last.performance == 4
 
 
 def test_ytd_on_the_first_of_january_is_the_gain_of_that_day() -> None:
     today = date(2026, 1, 1)
     start = calc.period_starts(today, date(2024, 5, 2))["ytd"]
     assert start == date(2025, 12, 31)
-    # 500 € bought the same day are no gain, and had no time to count.
-    points = [HistoryPoint(start, 1_000, 900), HistoryPoint(today, 1_520, 1_400)]
+    # 500 € bought the same day are no gain.
+    points = [HistoryPoint(start, 1_000, 900, 900), HistoryPoint(today, 1_520, 1_400, 1_400)]
     last = calc.period_gains(points, start)[-1]
     assert last.gain_eur == pytest.approx(20)
-    assert last.performance == pytest.approx(0.02)
+    assert last.performance == pytest.approx(20 / 1_500)
 
 
-@pytest.mark.parametrize(
-    "points",
-    [
-        # Sold in full before the Period.
-        [HistoryPoint(date(2026, 1, 1), 0, -200), HistoryPoint(date(2026, 1, 31), 0, -200)],
-        # Almost all the value sold at a high price on the first days.
-        [
-            HistoryPoint(date(2026, 1, 1), 100, 100),
-            HistoryPoint(date(2026, 1, 2), 0, -400),
-            HistoryPoint(date(2026, 1, 31), 0, -400),
-        ],
-    ],
-)
-def test_no_percentage_without_a_positive_average_capital(points: list[HistoryPoint]) -> None:
+def test_no_percentage_when_nothing_was_held_nor_bought() -> None:
+    points = [
+        HistoryPoint(date(2026, 1, 1), 0, -200, 500),  # sold in full before the Period
+        HistoryPoint(date(2026, 1, 31), 0, -200, 500),
+    ]
     last = calc.period_gains(points, date(2026, 1, 1))[-1]
-    assert last.performance is None
-    assert last.gain_eur == points[-1].gain_eur - points[0].gain_eur
+    assert (last.gain_eur, last.performance) == (0, None)
 
 
 # ---- the gains of a selection --------------------------------------------------------------
@@ -132,7 +124,7 @@ def everything_everywhere(session: Session, settings: Settings, pea: Envelope) -
     sell(session, closed, {**FULL_ETF_SALE, "trade_date": "02/02/2026"})
 
 
-def test_since_purchase_the_period_gain_is_the_total_gain(
+def test_since_purchase_the_gain_and_its_percentage_are_the_total_ones(
     everything_everywhere: None, view, pea: Envelope
 ) -> None:
     for envelope_id in (None, 1, pea.id):
@@ -140,6 +132,9 @@ def test_since_purchase_the_period_gain_is_the_total_gain(
             result = view(envelope_id=envelope_id, asset_id=asset_id)
             assert result.progress.gains["all"].gain_eur == pytest.approx(
                 result.total_performance.pl_eur
+            )
+            assert result.progress.gains["all"].performance == pytest.approx(
+                result.total_performance.pl_pct
             )
 
 
@@ -195,8 +190,8 @@ def test_selling_one_asset_to_buy_another_is_no_gain_beyond_the_fees(
     add_lot(session, settings, {**other, **swap, "fees": "2"})
     after = view().progress.gains["ytd"]
     assert after.gain_eur == pytest.approx(-5)
-    # The swap neither adds nor removes capital, but for its fees.
-    assert after.average_capital_eur == pytest.approx(1000, abs=5)
+    # What the sale paid for counts as bought, as in "Performance totale".
+    assert after.invested_eur == pytest.approx(1000 + 502)
 
 
 def test_a_foreign_purchase_counts_at_its_own_rate(
@@ -207,7 +202,7 @@ def test_a_foreign_purchase_counts_at_its_own_rate(
     # (10 x 400 + 1) / 1.09: the only capital, since a first purchase opens the Period.
     for code in PERIODS:
         gain = result.progress.gains[code]
-        assert gain.average_capital_eur == pytest.approx(4001 / 1.09)
+        assert gain.invested_eur == pytest.approx(4001 / 1.09)
         assert gain.gain_eur == pytest.approx(result.totals.value_eur - 4001 / 1.09)
 
 
@@ -229,7 +224,7 @@ def test_ytd_on_the_first_of_january_starts_the_day_before(
     close = prices.get_history("IWDA.AS", end_of_2025, end_of_2025).points[0].close
     gain = result.progress.gains["ytd"]
     assert gain.gain_eur == pytest.approx(result.totals.value_eur - 10 * close)
-    assert gain.average_capital_eur == pytest.approx(10 * close)
+    assert gain.invested_eur == pytest.approx(10 * close)
 
 
 def test_a_gain_is_estimated_when_its_starting_value_is(

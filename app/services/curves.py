@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 from app import calc
 from app.calc import EUR
 from app.config import Settings
-from app.models import Asset, FxRate, Income, PriceHistory, Transaction
+from app.models import Asset, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
+from app.providers.base import ShareSplit
 from app.services import backfill, history, pricing
+from app.splits import Close, Trade, match_quantities
 from app.timeutil import local_today
 
 PERIOD_LABELS = {
@@ -340,6 +342,7 @@ class Histories:
             return None
         keys = {("price", asset.id) for asset in assets}
         keys |= {("fx", asset.currency) for asset in assets}
+        keys |= {("split", asset.id) for asset in assets}
         return _Selected(
             assets,
             positions,
@@ -363,8 +366,9 @@ class Histories:
 def _failed(assets: Iterable[Asset]) -> list[str]:
     # With the ticker: the same security may be there under two listings.
     names = {("price", asset.id): f"{asset.name}, {asset.ticker}" for asset in assets}
+    names |= {("split", asset.id): names["price", asset.id] for asset in assets}
     names |= {("fx", asset.currency): f"taux EUR/{asset.currency}" for asset in assets}
-    return [name for key, name in names.items() if key in backfill.failures]
+    return list(dict.fromkeys(name for key, name in names.items() if key in backfill.failures))
 
 
 def _by_envelope(
@@ -391,20 +395,58 @@ def _estimated_until(quoted: Sequence[date], first: date, last: date) -> list[da
 def _stored_prices(
     session: Session, assets: Iterable[Asset]
 ) -> dict[int, list[tuple[date, float, bool]]]:
-    """(day, price in the asset currency, whether it was typed) by Asset, oldest first."""
-    scales = {asset.id: asset.price_scale for asset in assets}
+    """(day, price in the asset currency, whether it was typed) by Asset, oldest first. Around
+    a split, the prices are in the unit of the quantities (app/splits.py)."""
+    by_id = {asset.id: asset for asset in assets}
     statement = (
         select(
-            PriceHistory.asset_id, PriceHistory.price_date, PriceHistory.price, PriceHistory.source
+            PriceHistory.asset_id,
+            PriceHistory.price_date,
+            PriceHistory.price,
+            PriceHistory.source,
+            PriceHistory.fetched_at,
         )
-        .where(PriceHistory.asset_id.in_(scales))
+        .where(PriceHistory.asset_id.in_(by_id))
         .order_by(PriceHistory.price_date)
     )
     stored: dict[int, list[tuple[date, float, bool]]] = {}
-    for asset_id, day, price, source in session.execute(statement):
-        row = (day, price * scales[asset_id], source == "manual")
-        stored.setdefault(asset_id, []).append(row)
+    closes: dict[int, list[Close]] = {}
+    for asset_id, day, price, source, fetched_at in session.execute(statement):
+        is_typed = source == "manual"
+        price *= by_id[asset_id].price_scale
+        stored.setdefault(asset_id, []).append((day, price, is_typed))
+        # A typed price is that of its day, whenever it was typed.
+        read_on = day if is_typed else fetched_at.date()
+        closes.setdefault(asset_id, []).append(Close(day, price, read_on))
+
+    for asset_id, splits in _stored_splits(session).items():
+        if asset_id in stored:
+            prices = match_quantities(closes[asset_id], splits, market_prices(by_id[asset_id]))
+            stored[asset_id] = [
+                (day, price, is_typed)
+                for (day, _, is_typed), price in zip(stored[asset_id], prices, strict=True)
+            ]
     return stored
+
+
+def _stored_splits(session: Session) -> dict[int, list[ShareSplit]]:
+    splits: dict[int, list[ShareSplit]] = {}
+    for row in session.scalars(select(ShareSplitEvent).order_by(ShareSplitEvent.ex_date)):
+        splits.setdefault(row.asset_id, []).append(ShareSplit(row.ex_date, row.ratio))
+    return splits
+
+
+def market_prices(asset: Asset) -> list[Trade]:
+    """What the purchases and Sales say of the price of their day. Without its Market price, an
+    ESPP or DRIP purchase was often paid below it."""
+    return [
+        Trade(
+            row.trade_date,
+            row.market_price or row.unit_price,
+            may_be_discounted=row.origin in ("espp", "drip") and not row.market_price,
+        )
+        for row in asset.transactions
+    ]
 
 
 def _stored_rates(session: Session, assets: Iterable[Asset]) -> dict[str, list[tuple[date, float]]]:

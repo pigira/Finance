@@ -565,6 +565,7 @@ class HistoryPoint:
     day: date
     value_eur: float
     contributions_eur: float  # Net contributions since the first purchase
+    bought_eur: float  # the same without taking the Sales off: all that was ever bought
     income_eur: float = 0.0  # all the Income received so far
     reinvested_eur: float = 0.0  # the part of it that paid for Lots: already in the value
 
@@ -578,21 +579,25 @@ class HistoryPoint:
 def value_history(
     positions: Sequence[PositionHistory], days: Sequence[date], income: Series = ()
 ) -> list[HistoryPoint]:
-    """Value and Net contributions of several Positions together, on each of `days`.
+    """Value, Net contributions and purchases of several Positions together, on each of `days`.
     `income`: all that was received so far, at each payment date (`running_total`)."""
     values = [0.0] * len(days)
     contributions = [0.0] * len(days)
+    bought = [0.0] * len(days)
     reinvested = [0.0] * len(days)
     for position in positions:
         quantities = open_quantities(position.movements)
         paid_in = net_contributions(position.movements, position.linked_lots)
-        linked_costs = running_total(
-            (movement.trade_date, movement.content.cost_eur)
+        lots = [
+            (movement.key in position.linked_lots, (movement.trade_date, movement.content.cost_eur))
             for movement in position.movements
-            if isinstance(movement.content, Lot) and movement.key in position.linked_lots
-        )
+            if isinstance(movement.content, Lot)
+        ]
+        linked_costs = running_total(cost for is_linked, cost in lots if is_linked)
+        costs = running_total(cost for is_linked, cost in lots if not is_linked)
         for index, day in enumerate(days):
             contributions[index] += _last_at(paid_in, day) or 0.0
+            bought[index] += _last_at(costs, day) or 0.0
             reinvested[index] += _last_at(linked_costs, day) or 0.0
             quantity = _last_at(quantities, day)
             if quantity:
@@ -604,6 +609,7 @@ def value_history(
             day=day,
             value_eur=values[index],
             contributions_eur=contributions[index],
+            bought_eur=bought[index],
             income_eur=_last_at(income, day) or 0.0,
             reinvested_eur=reinvested[index],
         )
@@ -676,15 +682,16 @@ class PeriodGain:
 
     day: date
     gain_eur: float
-    average_capital_eur: float
+    # The value at the start, plus everything bought since: a Sale takes nothing off.
+    invested_eur: float
 
     @property
     def performance(self) -> float | None:
-        """The Period performance (Modified Dietz). None without capital to compare the gain
-        with: nothing was held, or more was taken out than put in."""
-        if self.average_capital_eur < SMALLEST_CAPITAL_EUR:
+        """The Period performance; since the first purchase, the Total performance. None when
+        nothing was held nor bought."""
+        if self.invested_eur < SMALLEST_CAPITAL_EUR:
             return None
-        return self.gain_eur / self.average_capital_eur
+        return self.gain_eur / self.invested_eur
 
 
 def period_gains(
@@ -704,24 +711,17 @@ def period_gains(
         return []
     opening = inside[0]
     if opening.day > start:  # nothing was held yet
-        opening = HistoryPoint(opening.day, 0.0, 0.0, income_before)
+        opening = HistoryPoint(opening.day, 0.0, 0.0, 0.0, income_before)
 
     gains = []
-    capital_days = 0.0  # added since the opening, times the days it stayed
-    previous = inside[0]
     for point in inside:
-        added = previous.contributions_eur - opening.contributions_eur
-        capital_days += added * (point.day - previous.day).days
-        elapsed = (point.day - opening.day).days
-        average_added = capital_days / elapsed if elapsed else added
         gains.append(
             PeriodGain(
                 day=point.day,
                 gain_eur=point.gain_eur - opening.gain_eur,
-                average_capital_eur=opening.value_eur + average_added,
+                invested_eur=opening.value_eur + point.bought_eur - opening.bought_eur,
             )
         )
-        previous = point
     return gains
 
 

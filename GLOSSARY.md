@@ -93,7 +93,7 @@ What the holdings gained over a Period: the change in their value, minus what wa
 _Avoid_: Value change, growth
 
 **Period performance**:
-The Period gain as a percentage of the average capital held over the Period, each purchase or sale weighted by how long it counted.
+The Period gain as a percentage of what was invested in it: the value at its start, plus everything bought since, fees counted. Sales take nothing off, and a purchase counts in full whatever its date. Since purchase, it is the Total performance.
 _Avoid_: Return, yield
 
 **Private mode**:
@@ -109,6 +109,10 @@ _Avoid_: Cash movement, coupon, payout
 **Reinvested dividend**:
 A dividend received as shares instead of cash. It is Income, and it also creates a DRIP Lot, or is attached to one already entered.
 _Avoid_: Scrip, capitalized dividend
+
+**Share split**:
+More shares for the same value, a split or an allotment of bonus shares: from one day on, each share becomes `ratio` shares. It is no gain. The fraction of a share paid in cash is a Compensation.
+_Avoid_: Division, free shares
 
 **Compensation**:
 Money paid by the broker to make up for something, beside the dividend itself. It is Income, but never settles an Expected dividend. Called "Indemnité" in the interface.
