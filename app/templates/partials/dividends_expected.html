@@ -144,11 +144,11 @@
     </header>
     {% if view.months %}
     {{ plan_chart(view.plan_chart) }}
-    {# In the store: this part is replaced by the refresh, the choice stays. #}
-    <button type="button" class="btn btn-quiet more-button plan-detail-button" id="plan-detail-button" aria-controls="plan-detail"
-            @click="$store.ui.toggle('plan-detail')"
-            :aria-expanded="$store.ui.isOpen('plan-detail')" aria-expanded="false"><span x-text="$store.ui.isOpen('plan-detail') ? 'Masquer le détail' : 'Afficher le détail'">Afficher le détail</span>{{ icon("chevron") }}</button>
-    <div id="plan-detail" :hidden="!$store.ui.isOpen('plan-detail')" hidden>
+    {# Native: it opens without Alpine too. The choice is kept in the store, because the refresh
+       replaces this part. #}
+    <details class="plan-detail" id="plan-detail" :open="$store.ui.isOpen('plan-detail')"
+             @toggle="$store.ui.opened['plan-detail'] = $el.open">
+    <summary class="btn btn-quiet" id="plan-detail-button"><span class="when-closed">Afficher le détail</span><span class="when-open">Masquer le détail</span>{{ icon("chevron") }}</summary>
     <table class="positions sales expected">
       {{ columns() }}
       {% for month in view.months %}
@@ -162,7 +162,7 @@
       {% for row in month.rows %}{{ dividend_row(row) }}{% endfor %}
       {% endfor %}
     </table>
-    </div>
+    </details>
     {% else %}
     <p class="filter-empty">Aucun dividende attendu sur les 12 prochains mois.</p>
     {% endif %}

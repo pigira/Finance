@@ -1128,7 +1128,11 @@ input[type="file"] { max-width: 100%; }
 .plan-month.has-tip:hover::after, .plan-month.has-tip:focus-visible::after { white-space: pre-line; }
 .plan-month.has-tip:nth-child(-n + 6)::after { left: 0; right: auto; }
 .plan-legend .swatch { display: inline-block; margin-right: 8px; vertical-align: -1px; }
-.plan-detail-button { margin: 16px 0 8px; }
+.plan-detail summary { width: fit-content; margin: 16px 0 8px; list-style: none; }
+.plan-detail summary::-webkit-details-marker { display: none; }
+.plan-detail summary .icon { width: 15px; height: 15px; transform: rotate(90deg); transition: transform 0.15s; }
+.plan-detail[open] summary .icon { transform: rotate(-90deg); }
+.plan-detail[open] .when-closed, .plan-detail:not([open]) .when-open { display: none; }
 @media (max-width: 1240px) {
   .plan-chart { flex-direction: column; gap: 0; font-size: 0.8125rem; }
   .plan-month { display: grid; flex: none; grid-template-columns: 116px minmax(0, 1fr); align-items: center; min-height: 28px; }

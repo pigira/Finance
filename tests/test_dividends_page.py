@@ -3,8 +3,9 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import unescape
+from itertools import chain, repeat
 
 import pytest
 from fastapi import FastAPI
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import timeutil
 from app.config import Settings
 from app.dividends import plan_months
 from app.formatting import HIDDEN, NBSP
@@ -19,7 +21,7 @@ from app.models import Asset, DividendEvent, FxRate
 from app.providers.base import FxQuote, ProviderError
 from app.providers.demo import DemoFxProvider
 from app.schemas import EnvelopeForm
-from app.services import envelopes, expected
+from app.services import dividends_page, envelopes, expected
 from app.timeutil import utc_now
 from app.web import PRIVATE_COOKIE
 from tests.test_dividends import Provider
@@ -219,18 +221,40 @@ def legend(page: str) -> dict[str, int]:
 
 def test_the_detail_of_the_plan_is_shown_on_demand(client: TestClient, imported: None) -> None:
     plan = section(get(client), "plan")
-    button = re.search(r"<button.*?</button>", plan, re.DOTALL)[0]
-    assert "Afficher le détail" in text_of(button)
-    assert 'aria-expanded="false"' in button
-    assert 'aria-controls="plan-detail"' in button
-    # Alpine only runs inside an x-data: without it, the button of a fresh page does nothing.
+    # Native, so that it opens without Alpine, which comes from a CDN.
+    opening = re.search(r'<details [^>]*id="plan-detail"[^>]*>', plan)[0]
+    assert not re.search(r"\s(open|hidden)[\s>]", opening)
+    detail = plan[plan.index(opening) :]
+    assert "Afficher le détail" in text_of(re.search(r"<summary.*?</summary>", detail, re.S)[0])
+    assert len(cells(detail)) == 10
+    assert plan.index('class="plan-chart"') < plan.index(opening)
+    # The choice is in the store of the page, which outlives the refresh of this part. Alpine
+    # only runs inside an x-data.
+    assert "$store.ui.isOpen('plan-detail')" in opening
     assert " x-data>" in plan[: plan.index(">") + 1]
-    # Closed, and in the store of the page, which outlives the refresh of this part.
-    detail = re.search(r'<div [^>]*id="plan-detail"[^>]*>', plan)[0]
-    assert detail.endswith(" hidden>")
-    assert "$store.ui.isOpen('plan-detail')" in detail
-    assert plan.index('class="plan-chart"') < plan.index(button) < plan.index('id="plan-detail"')
-    assert len(cells(plan[plan.index('id="plan-detail"') :])) == 10
+
+
+def test_the_chart_and_the_plan_are_of_the_same_day(
+    session: Session, settings: Settings, monkeypatch
+) -> None:
+    sanofi = session.scalar(select(Asset).where(Asset.ticker == "SAN.PA"))
+    session.add(
+        DividendEvent(
+            asset_id=sanofi.id,
+            ex_date=date(2026, 6, 30),
+            amount_per_share=1.0,
+            currency="EUR",
+            fetched_at=utc_now(),
+        )
+    )
+    session.commit()
+    # Midnight passes in Amsterdam after the first reading of the clock.
+    readings = chain([datetime(2026, 6, 29, 21, 59)], repeat(datetime(2026, 6, 29, 22, 1)))
+    for module in (timeutil, dividends_page):
+        monkeypatch.setattr(module, "utc_now", lambda: next(readings), raising=False)
+    view = dividends_page.build(session, settings)
+    assert date(2026, 6, 30) in [row.dividend.ex_date for row in view.expected.plan]
+    assert [row for month in view.months for row in month.rows] == view.expected.plan
 
 
 def test_what_is_pending_stays_visible_before_the_plan(client: TestClient, imported: None) -> None:

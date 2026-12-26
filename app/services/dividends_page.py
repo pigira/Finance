@@ -14,7 +14,7 @@ from app.models import Envelope, Income
 from app.services import expected, history
 from app.services.income import all_income
 from app.services.portfolio import MAX_NAMED_SLICES, OTHER_SLICE_COLOR, distinct_label
-from app.timeutil import local_today
+from app.timeutil import local_today, utc_now
 
 
 @dataclass(frozen=True)
@@ -157,6 +157,7 @@ def build(
     now: datetime | None = None,
 ) -> DividendsView:
     """The filters reduce the history and its chart, nothing else. Unknown ones are ignored."""
+    now = now or utc_now()  # read once: midnight must not pass between two parts of the page
     view = expected.build(session, settings, now)
     income = all_income(session)
     today = local_today(settings.display_timezone, now)
