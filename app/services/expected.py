@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import dividends
 from app.calc import EUR, months_before
 from app.config import Settings
-from app.i18n import t
+from app.i18n import name_key, t
 from app.models import REINVESTED, Asset, DividendEvent, Envelope, Income
 from app.providers.base import FxProvider, PriceProvider, ProviderError, PublishedDividend
 from app.services import history, pricing
@@ -162,8 +162,8 @@ def _row(
     return Row(asset, envelope, dividend, amount_eur)
 
 
-def _order(row: Row) -> tuple[date, str, str]:
-    return row.dividend.ex_date, row.envelope.name, row.asset.name
+def _order(row: Row) -> tuple:
+    return row.dividend.ex_date, name_key(row.envelope.name), name_key(row.asset.name)
 
 
 def _followed_assets(session: Session, today: date) -> list[Asset]:
@@ -197,11 +197,12 @@ def failures(session: Session, settings: Settings, now: datetime | None = None) 
     today = local_today(settings.display_timezone, now)
     assets = _followed_assets(session, today)
     fetched = _fetched_at(session)
-    names = sorted(
+    failed = [
         asset.name
         for asset in assets
         if (attempt := _last_attempt(asset, fetched.get(asset.id))) and attempt.failed
-    )
+    ]
+    names = sorted(failed, key=name_key)
     asset_ids = [asset.id for asset in assets]
     old = [code for code in _old_currencies(session, asset_ids, today) if code in _failed_rates]
     return names + [t("taux de change {currency}", currency=code) for code in sorted(old)]

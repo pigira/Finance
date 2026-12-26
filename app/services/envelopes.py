@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import calc
-from app.i18n import t
+from app.i18n import name_key, t
 from app.models import Envelope, Transaction
 from app.schemas import EnvelopeForm
 from app.services.errors import FormError
@@ -53,7 +53,7 @@ ENVELOPE_TYPE_LABELS = {
 
 def all_envelopes(session: Session) -> list[Envelope]:
     """Every envelope, by name (Paramètres and the purchase form list them all)."""
-    return list(session.scalars(select(Envelope).order_by(Envelope.name)))
+    return sorted(session.scalars(select(Envelope)), key=lambda envelope: name_key(envelope.name))
 
 
 def last_used_envelope(session: Session) -> Envelope | None:

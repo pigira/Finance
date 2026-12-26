@@ -12,6 +12,7 @@ from app.config import Settings
 from app.formatting import HIDDEN
 from app.main import create_app
 from app.services import backfill
+from app.translations import ENGLISH
 from app.web import LANGUAGE_COOKIE, PRIVATE_COOKIE
 from tests.conftest import (
     BASE_URL,
@@ -94,10 +95,13 @@ FRENCH = re.compile(
     r"[à-öø-ÿœÀ-ÖØ-ßŒ«»]"
     r"|\b(?:le|la|les|des|du|de|un|une|et|ou|au|aux|dans|sur|sans|avec|par|pour|vos|votre|est"
     r"|ce|cet|cette|ces|pas|achats?|ventes?|comptes?|actifs?|revenus?|frais|taux|cours|devise"
-    r"|valeur|gain de|ligne|brut|retenue|tous|toutes|jj|aaaa|ex\.|investi|vendu|sortie|manuel"
-    r"|supprimer|modifier|annuler|enregistrer|importer|exporter)\b|\w \?\s| [:;]\s",
+    r"|valeur|gain de|ligne|brut|retenue|tous|toutes|jj|aaaa|investi|vendu|sortie|manuel"
+    r"|supprimer|modifier|annuler|enregistrer|importer|exporter)\b|\w \?\s| [:;]\s|\bex\.",
     re.IGNORECASE,
 )
+
+
+UNTRANSLATED = {french for french, english in ENGLISH.items() if french != english}
 
 
 def french_left(markup: str) -> list[str]:
@@ -110,7 +114,7 @@ def french_left(markup: str) -> list[str]:
     seen = re.sub(r"</?(?:span|strong|a|time)\b[^>]*>", "", seen)
     texts = [unescape(text) for text in spoken + re.split(r"<[^>]*>", seen)]
     texts = [re.sub(NOT_TRANSLATED, "X", " ".join(text.split())) for text in texts]
-    return [text for text in texts if FRENCH.search(text + " ")]
+    return [text for text in texts if text in UNTRANSLATED or FRENCH.search(text + " ")]
 
 
 @pytest.fixture
@@ -290,3 +294,13 @@ def test_private_mode_hides_the_same_figures_in_both_languages(
     choose(client, "en")
     assert hidden() == french
     assert all(french)
+
+
+def test_names_are_sorted_as_a_reader_expects(client: TestClient) -> None:
+    """Whatever the capitals and the accents, in both languages."""
+    for name in ("Zed", "Éclair", "alpha", "Beta"):
+        client.post("/settings/envelopes", data={"name": name, "envelope_type": "cto"})
+    for language in ("fr", "en"):
+        choose(client, language)
+        names = re.findall(r"<strong>([^<]*)</strong>", client.get("/settings").text)
+        assert names == ["alpha", "Beta", "Compte par défaut", "Éclair", "Zed"]

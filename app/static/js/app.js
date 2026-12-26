@@ -103,9 +103,12 @@
   window.addEventListener("pageshow", function () {
     const saved = /(?:^|; )pecule_language=(fr|en)(?:;|$)/.exec(document.cookie);
     if ((saved ? saved[1] : "fr") === language) return;
-    if (!document.querySelector("#portfolio-content, #dividends-content, #display")) return;
+    const isSettings = document.getElementById("display") !== null;
+    if (!isSettings && !document.querySelector("#portfolio-content, #dividends-content")) return;
     root.style.visibility = "hidden";
-    location.reload();
+    // Paramètres may be the answer to a refused deletion: reloading would send it again.
+    if (isSettings) location.replace("/settings");
+    else location.reload();
   });
 
   /* ---- Date helpers (dd/mm/yyyy in both languages) ---- */

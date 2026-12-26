@@ -15,7 +15,7 @@ from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
-from app.i18n import N_, t
+from app.i18n import N_, name_key, t
 from app.models import ORIGINS, Asset, Envelope, FxRate, Income, PriceHistory, Transaction
 from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
@@ -98,7 +98,7 @@ class PositionView:
     def envelopes(self) -> list[Envelope]:
         """The Envelopes its lots are in, by name (one for a Position)."""
         unique = {lot.transaction.envelope.id: lot.transaction.envelope for lot in self.lots}
-        return sorted(unique.values(), key=lambda envelope: envelope.name)
+        return sorted(unique.values(), key=lambda envelope: name_key(envelope.name))
 
 
 @dataclass
@@ -211,7 +211,8 @@ class PortfolioView:
     @property
     def envelopes_without_exit_tax(self) -> list[str]:
         return sorted(
-            {n for position in self.positions for n in position.envelopes_without_exit_tax}
+            {n for position in self.positions for n in position.envelopes_without_exit_tax},
+            key=name_key,
         )
 
     @property
@@ -307,7 +308,7 @@ def build_asset_page(
                 position_by_envelope.get(envelope),
                 view.histories.progress(envelope_id=envelope.id, asset_id=asset.id),
             )
-            for envelope in held + sorted(closed, key=lambda e: e.name)
+            for envelope in held + sorted(closed, key=lambda e: name_key(e.name))
         ],
     )
 
@@ -487,7 +488,7 @@ def _build_position(
         asset=asset,
         label=label,
         lots=lots,
-        open_quantities=sorted(quantities.items(), key=lambda item: item[0].name),
+        open_quantities=sorted(quantities.items(), key=lambda item: name_key(item[0].name)),
         result=calc.compute_asset([lot.result for lot in lots]),
         last_price=calc.scaled_price(market),
         price_updated_at=price_row.fetched_at if price_row else None,
@@ -641,7 +642,9 @@ def _build_envelope_bar(
     held = [(group.envelope, group.totals.value_eur) for group in groups]
     emptied = {sale.transaction.envelope for sale in sales} | {row.envelope for row in income}
     emptied -= {envelope for envelope, _ in held}
-    entries = held + [(envelope, 0.0) for envelope in sorted(emptied, key=lambda e: e.name)]
+    entries = held + [
+        (envelope, 0.0) for envelope in sorted(emptied, key=lambda e: name_key(e.name))
+    ]
     return [
         EnvelopeValue(envelope, value, histories.progress(envelope_id=envelope.id, asset_id=None))
         for envelope, value in entries

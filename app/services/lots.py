@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.i18n import t
+from app.i18n import name_key, t
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
 from app.services import backfill, expected, history, income, pricing
@@ -19,7 +19,9 @@ def find_asset(session: Session, isin: str, exchange: str) -> Asset | None:
 
 def all_assets(session: Session) -> list[Asset]:
     """Every known asset, including those without any lot left (for autocomplete)."""
-    return list(session.scalars(select(Asset).order_by(Asset.name)))
+    return sorted(
+        session.scalars(select(Asset)), key=lambda asset: (name_key(asset.name), asset.id)
+    )
 
 
 def create_lot(session: Session, form: LotForm, settings: Settings) -> Transaction:

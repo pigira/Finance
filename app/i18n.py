@@ -5,6 +5,7 @@ language is that of the request being answered (`web.LanguageMiddleware`); outsi
 (command line, background task) it is French.
 """
 
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -75,6 +76,13 @@ def N_(text: str) -> str:
     """Marks a text kept in a table and translated where it is shown, so that the list of the
     texts to translate has it."""
     return text
+
+
+def name_key(name: str) -> tuple[str, str]:
+    """Sorts names as a reader expects, capitals and accents aside: "alpha", "Beta", "Éclair".
+    French and English agree on it."""
+    letters = unicodedata.normalize("NFKD", name.casefold().replace("œ", "oe"))
+    return "".join(c for c in letters if not unicodedata.combining(c)), name
 
 
 class Message:

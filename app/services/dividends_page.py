@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import calc, dividends
 from app.config import Settings
-from app.i18n import t
+from app.i18n import name_key, t
 from app.models import Envelope, Income
 from app.services import expected, history
 from app.services.income import all_income
@@ -192,8 +192,12 @@ def _build_history(
     asset_id: int | None,
     year: int | None,
 ) -> HistoryView:
-    envelopes = sorted({row.envelope for row in income}, key=lambda envelope: envelope.name)
-    assets = sorted({row.asset for row in income if row.asset}, key=lambda asset: asset.name)
+    envelopes = sorted(
+        {row.envelope for row in income}, key=lambda envelope: name_key(envelope.name)
+    )
+    assets = sorted(
+        {row.asset for row in income if row.asset}, key=lambda asset: name_key(asset.name)
+    )
     years = sorted({row.pay_date.year for row in income}, reverse=True)
     if envelope_id not in {envelope.id for envelope in envelopes}:
         envelope_id = None
@@ -233,7 +237,7 @@ def _ranked_envelopes(income: list[Income], plan: list[expected.Row]) -> list[En
     return [
         envelope
         for amounts in (received, planned)
-        for envelope in sorted(amounts, key=lambda e: (-amounts[e], e.name))
+        for envelope in sorted(amounts, key=lambda e: (-amounts[e], name_key(e.name)))
     ]
 
 

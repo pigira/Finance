@@ -105,8 +105,9 @@ def test_no_french_is_written_outside_the_catalogue_in_the_templates():
 
 
 def test_no_french_is_written_outside_the_catalogue_in_the_code():
-    # The name of the app, what a new database holds (the user's from then on), the demo data.
-    allowed = {"Pécule", "Compte par défaut", "Fonds de pension employeur (démo)"}
+    # The name of the app, a letter that sorts as two, what a new database holds (the
+    # user's from then on), the demo data.
+    allowed = {"Pécule", "œ", "Compte par défaut", "Fonds de pension employeur (démo)"}
     found = set()
     for path in APP.rglob("*.py"):
         if path.name == "translations.py":
@@ -124,6 +125,11 @@ def test_no_french_is_written_outside_the_catalogue_in_the_script():
         source = path.read_text(encoding="utf-8")
         source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
         source = re.sub(r"(?m)(^|\s)//.*$", "", source)
-        quoted = re.findall(r'"(?:[^"\\\n]|\\.)*"', source)
-        french = {ast.literal_eval(text) for text in quoted if ACCENT.search(text)}
+        quoted = [
+            found.group()
+            for found in re.finditer(
+                r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`""", source
+            )
+        ]
+        french = {text[1:-1].replace("\\'", "'") for text in quoted if ACCENT.search(text)}
         assert french - script_texts() == set(), path.name
