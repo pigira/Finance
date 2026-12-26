@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon, describedby, field_error %}
-{% set page_title = "Modifier un compte" if envelope else "Ajouter un compte" %}
+{% from "macros.html" import icon, describedby, field_error, language_field %}
+{% set page_title = t("Modifier un compte") if envelope else t("Ajouter un compte") %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block heading %}{{ page_title }}{% endblock %}
 
@@ -18,27 +18,28 @@
 {% block content %}
 <form class="lot-form" method="post" action="{{ '/settings/envelopes/%d' | format(envelope.id) if envelope else '/settings/envelopes' }}" novalidate
       {% if not envelope %}x-data='envelopeForm({{ tax_defaults | tojson }})'{% endif %}>
+  {{ language_field() }}
 
   {% if errors %}
-  <p class="flash flash-error" role="alert">{{ icon("alert") }}Le compte n'a pas été enregistré : corrigez les champs signalés ci-dessous.</p>
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ t("Le compte n'a pas été enregistré : corrigez les champs signalés ci-dessous.") }}</p>
   {% endif %}
 
   <section class="card form-section" aria-labelledby="envelope-section-title">
     <header class="card-header">
-      <h2 id="envelope-section-title" class="card-title">Compte</h2>
-      <p class="card-note">Une enveloppe fiscale (PEA, CTO, assurance-vie…) ouverte chez un courtier.</p>
+      <h2 id="envelope-section-title" class="card-title">{{ t("Compte") }}</h2>
+      <p class="card-note">{{ t("Une enveloppe fiscale (PEA, CTO, assurance-vie…) ouverte chez un courtier.") }}</p>
     </header>
 
     <div class="form-grid">
       <div class="field field-wide">
-        <label for="name">Nom</label>
+        <label for="name">{{ t("Nom") }}</label>
         <input id="name" name="name" type="text" maxlength="100" autocomplete="off"
-               placeholder="ex. PEA Boursorama" value="{{ values.get('name', '') }}" {{ describedby(errors, "name") }}>
+               placeholder="{{ t("ex. PEA Boursorama") }}" value="{{ values.get('name', '') }}" {{ describedby(errors, "name") }}>
         {{ field_error(errors, "name") }}
       </div>
 
       <div class="field">
-        <label for="envelope_type">Type</label>
+        <label for="envelope_type">{{ t("Type") }}</label>
         {# On a new envelope, picking a type fills in its default exit tax. #}
         <select id="envelope_type" name="envelope_type" {{ describedby(errors, "envelope_type") }}
                 {% if not envelope %}@change="applyDefaults($el.value)"{% endif %}>
@@ -50,63 +51,63 @@
       </div>
 
       <div class="field">
-        <label for="broker">Courtier <span class="label-note">facultatif</span></label>
+        <label for="broker">{{ t("Courtier") }} <span class="label-note">{{ t("facultatif") }}</span></label>
         <input id="broker" name="broker" type="text" maxlength="100" autocomplete="off"
                value="{{ values.get('broker', '') }}" {{ describedby(errors, "broker") }}>
         {{ field_error(errors, "broker") }}
       </div>
 
       <div class="field">
-        <label for="opening_date">Date d'ouverture <span class="label-note">facultatif</span></label>
+        <label for="opening_date">{{ t("Date d'ouverture") }} <span class="label-note">{{ t("facultatif") }}</span></label>
         <input id="opening_date" name="opening_date" type="text" inputmode="numeric" maxlength="10"
-               autocomplete="off" placeholder="jj/mm/aaaa" value="{{ values.get('opening_date', '') }}"
+               autocomplete="off" placeholder="{{ t("jj/mm/aaaa") }}" value="{{ values.get('opening_date', '') }}"
                {{ describedby(errors, "opening_date", hint=true) }}>
         {{ field_error(errors, "opening_date") }}
-        <p class="hint" id="opening_date-hint">Si vous la laissez vide, la date de votre plus ancien achat dans ce compte en tient lieu.</p>
+        <p class="hint" id="opening_date-hint">{{ t("Si vous la laissez vide, la date de votre plus ancien achat dans ce compte en tient lieu.") }}</p>
       </div>
     </div>
   </section>
 
   <section class="card form-section" aria-labelledby="fees-section-title">
     <header class="card-header">
-      <h2 id="fees-section-title" class="card-title">Frais</h2>
-      <p class="card-note">Laissez vide un frais que ce compte ne facture pas.</p>
+      <h2 id="fees-section-title" class="card-title">{{ t("Frais") }}</h2>
+      <p class="card-note">{{ t("Laissez vide un frais que ce compte ne facture pas.") }}</p>
     </header>
     <div class="form-grid">
-      {{ cost_field("management_fee_pct", "Frais de gestion", "% par an", "Assurance-vie, PER, gestion pilotée : sur l'encours en unités de compte.") }}
-      {{ cost_field("custody_fee_pct", "Droits de garde", "% par an") }}
-      {{ cost_field("custody_fee_per_position_eur", "Droits de garde par ligne", "€ par an") }}
-      {{ cost_field("account_fee_eur", "Frais de tenue de compte", "€ par an") }}
-      {{ cost_field("order_fee_pct", "Frais de courtage", "% de l'ordre") }}
-      {{ cost_field("order_fee_min_eur", "Minimum par ordre", "€") }}
-      {{ cost_field("entry_fee_pct", "Frais sur versement", "%") }}
+      {{ cost_field("management_fee_pct", t("Frais de gestion"), t("% par an"), t("Assurance-vie, PER, gestion pilotée : sur l'encours en unités de compte.")) }}
+      {{ cost_field("custody_fee_pct", t("Droits de garde"), t("% par an")) }}
+      {{ cost_field("custody_fee_per_position_eur", t("Droits de garde par ligne"), t("€ par an")) }}
+      {{ cost_field("account_fee_eur", t("Frais de tenue de compte"), t("€ par an")) }}
+      {{ cost_field("order_fee_pct", t("Frais de courtage"), t("% de l'ordre")) }}
+      {{ cost_field("order_fee_min_eur", t("Minimum par ordre"), "€") }}
+      {{ cost_field("entry_fee_pct", t("Frais sur versement"), "%") }}
     </div>
   </section>
 
   <section class="card form-section" aria-labelledby="tax-section-title">
     <header class="card-header">
-      <h2 id="tax-section-title" class="card-title">Fiscalité à la sortie</h2>
-      <p class="card-note">Impôt et prélèvements sociaux sur les gains des positions ouvertes, si vous vidiez le compte aujourd'hui. Les abattements et les plus-values déjà réalisées ne sont pas pris en compte.
-        Les valeurs proposées pour chaque type sont des valeurs indicatives au {{ defaults_as_of | date_fr }} : vérifiez-les.
-        PER : pas de valeur par défaut, les versements déduits sont imposés au barème de l'impôt sur le revenu, propre à chacun.</p>
+      <h2 id="tax-section-title" class="card-title">{{ t("Fiscalité à la sortie") }}</h2>
+      <p class="card-note">{{ t("Impôt et prélèvements sociaux sur les gains des positions ouvertes, si vous vidiez le compte aujourd'hui. Les abattements et les plus-values déjà réalisées ne sont pas pris en compte.") }}
+        {{ t("Les valeurs proposées pour chaque type sont des valeurs indicatives au {date} : vérifiez-les.", date=defaults_as_of | date_fr) }}
+        {{ t("PER : pas de valeur par défaut, les versements déduits sont imposés au barème de l'impôt sur le revenu, propre à chacun.") }}</p>
     </header>
     {{ field_error(errors, "form") }}
     {% if envelope %}
     <p class="settings-actions">
-      <button type="submit" class="btn" formaction="/settings/envelopes/{{ envelope.id }}/defaults">{{ icon("refresh") }}Réappliquer les valeurs par défaut</button>
-      <span class="hint">Remplit la fiscalité avec celle du type choisi ci-dessus. Rien n'est enregistré avant « Enregistrer ».</span>
+      <button type="submit" class="btn" formaction="/settings/envelopes/{{ envelope.id }}/defaults">{{ icon("refresh") }}{{ t("Réappliquer les valeurs par défaut") }}</button>
+      <span class="hint">{{ t("Remplit la fiscalité avec celle du type choisi ci-dessus. Rien n'est enregistré avant « Enregistrer ».") }}</span>
     </p>
     {% endif %}
     <div class="form-grid">
-      {{ cost_field("exit_tax_rate_before_pct", "Taux sur les gains", "%") }}
-      {{ cost_field("exit_tax_threshold_years", "Seuil", "années", "PEA : 5 ans, assurance-vie : 8 ans. Vide pour un taux unique.") }}
-      {{ cost_field("exit_tax_rate_after_pct", "Taux après le seuil", "%") }}
+      {{ cost_field("exit_tax_rate_before_pct", t("Taux sur les gains"), "%") }}
+      {{ cost_field("exit_tax_threshold_years", t("Seuil"), t("années"), t("PEA : 5 ans, assurance-vie : 8 ans. Vide pour un taux unique.")) }}
+      {{ cost_field("exit_tax_rate_after_pct", t("Taux après le seuil"), "%") }}
     </div>
   </section>
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ "Enregistrer les modifications" if envelope else "Enregistrer le compte" }}</button>
-    <a class="btn" href="/settings">Annuler</a>
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if envelope else t("Enregistrer le compte") }}</button>
+    <a class="btn" href="/settings">{{ t("Annuler") }}</a>
   </div>
 </form>
 {% endblock %}

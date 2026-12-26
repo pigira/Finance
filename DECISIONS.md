@@ -259,3 +259,15 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 166 | This chart is HTML and CSS, not Chart.js. On a narrow page its bars lie down. | The amount of each month is written on it, for a screen reader too, at any width. The server hides the amounts in Private mode, and nothing is needed from the CDN. |
 | 167 | An estimated amount is hatched, and "estimé" in the tooltip. It is about the amount, not the date (#157). | A colour already means an Envelope, and colour alone is not enough. |
 | 168 | Both charts rank the Envelopes together: by Income received, then those that only expect a dividend, by amount expected. | An Envelope has one colour on the page, even before its first Income. |
+
+## Interface language
+
+| # | Decision | Why |
+|---|---|---|
+| 169 | The language is set once per request, in a context variable read by `t()` and the formats. No cookie or an unknown value means French, whatever the browser asks for. The answer renews the cookie with the value it holds. | GitHub issue #50. Passing the language down every call would touch all the services. |
+| 170 | A request from a page asks for its fragments in the language of that page (header `Pecule-Language`), and a form says in a hidden field which language it was shown in. | The choice may change in another tab. `1,234` must not be read as 1.234 by one and 1234 by the other. |
+| 171 | A refused form is shown again in the language it was shown in; the cookie keeps the newer choice. | The typed values are written back as typed: they only make sense in that language. |
+| 172 | A failure of a price or a rate is kept as its text and values, and translated when shown. | It outlives the request that saw it. |
+| 173 | A sentence is one entry of the catalogue, with placeholders. A count of zero can have its own sentence ("aucun achat"). The legal names of the Envelope types are not translated. | Words glued together do not translate, and French and English do not agree on the plural of zero. |
+| 174 | The formats and the reading of typed numbers of the script are in `static/js/format.js`, tested with Node against the server. Without Node the test is skipped; the app never needs it. | The live calculations of the forms must agree with the server, and there is no build step. |
+| 175 | The English catalogue starts empty: a missing translation shows the French text, and the test only lists it. | GitHub issues #50 and #51: this one changes nothing on screen. |

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.calc import EUR
 from app.config import Settings
+from app.i18n import Message
 from app.models import Asset, FxRate, PriceHistory, Transaction
 from app.providers.base import FxProvider, PriceProvider, ProviderError, Quote
 from app.services import history
@@ -40,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class FetchFailure:
-    message: str
+    message: str | Message  # a Message is translated when shown, not when recorded
     attempted_at: datetime
 
 
@@ -253,12 +254,16 @@ def _refresh_prices(
 
 def _store_quote(
     session: Session, asset: Asset, quote: Quote, source: str, now: datetime, today: date
-) -> str | None:
+) -> Message | None:
     """Save a quote as today's price. Returns an error message when it cannot be used."""
     if quote.currency and quote.currency != asset.currency:
         # Wrong listing or wrong currency on the asset: storing this price
         # would silently produce a wrong valuation.
-        return f"la cotation est en {quote.currency}, l'actif est enregistré en {asset.currency}"
+        return Message(
+            "la cotation est en {quoted}, l'actif est enregistré en {currency}",
+            quoted=quote.currency,
+            currency=asset.currency,
+        )
     if quote.currency:
         # The provider knows the quoted unit (pence vs pounds) better than a
         # manually typed listing does: trust it.
@@ -320,9 +325,9 @@ def _refresh_fx(
 
     results = fetch_all(lambda currency: fetch_rate_with_lookback(provider, currency, today), due)
     for currency, result in zip(due, results, strict=True):
-        error: str | None = None
+        error: str | Message | None = None
         if result is None:
-            error = "aucun taux publié récemment"
+            error = Message("aucun taux publié récemment")
         elif isinstance(result, ProviderError):
             error = str(result)
         else:

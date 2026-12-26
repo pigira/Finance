@@ -6,18 +6,18 @@
 {# "3 lignes sans montant, non comptées": the totals leave them out. #}
 {% macro not_counted(rows, before=" · ") -%}
 {% set count = rows | selectattr("amount_eur", "none") | list | length %}
-{%- if count %}{{ before }}{{ count }} ligne{{ "s" if count > 1 }} sans montant, non comptée{{ "s" if count > 1 }}{% endif %}
+{%- if count %}{{ before }}{{ tn(count, "{count} ligne sans montant, non comptée", "{count} lignes sans montant, non comptées") }}{% endif %}
 {%- endmacro %}
 
 {% macro unknown(why) -%}
 <span aria-hidden="true">—</span> <span class="sr-only">{{ why }}</span>
 {%- endmacro %}
 
-{% set statuses = {"confirme": "Date confirmée", "estime": "Date estimée", "attendu": "Attendu", "attendu_non_recu": "Non reçu"} %}
+{% set statuses = {"confirme": N_("Date confirmée"), "estime": N_("Date estimée"), "attendu": N_("Attendu"), "attendu_non_recu": N_("Non reçu")} %}
 
 {# The detail of a bar: "48,00 € estimé · Demo PEA", then what it leaves out. #}
 {% macro bar_detail(bar, separator) -%}
-{% for part in bar.parts %}{{ part.amount_eur | money }}{{ " estimé" if part.is_estimated }} · {{ part.label }}{{ separator if not loop.last }}{% endfor %}
+{% for part in bar.parts %}{% if part.is_estimated %}{{ t("{amount} estimé · {label}", amount=part.amount_eur | money, label=part.label) }}{% else %}{{ part.amount_eur | money }} · {{ part.label }}{% endif %}{{ separator if not loop.last }}{% endfor %}
 {{- not_counted(bar.month.rows, before=separator if bar.parts else "") }}
 {%- endmacro %}
 
@@ -33,9 +33,9 @@
       <span class="plan-amount">
         {%- if month.has_total %}{{ month.total_eur | money }}
         {%- set unknown_count = month.rows | selectattr("amount_eur", "none") | list | length %}
-        {%- if unknown_count %} <span class="cell-note">+ {{ unknown_count }} sans montant</span>{% endif %}
-        {%- elif month.rows %}{{ unknown("aucun montant connu") }}
-        {%- else %}Rien{% endif -%}
+        {%- if unknown_count %} <span class="cell-note">{{ t("+ {count} sans montant", count=unknown_count) }}</span>{% endif %}
+        {%- elif month.rows %}{{ unknown(t("aucun montant connu")) }}
+        {%- else %}{{ t("Rien") }}{% endif -%}
       </span>
       <span class="plan-bar" style="--share: {{ bar.share | round(4) }}" aria-hidden="true">
         {%- for part in bar.parts %}<span class="plan-part{% if part.is_estimated %} is-estimated{% endif %}" style="--color: var(--series-{{ part.color_slot }}); flex-grow: {{ part.share | round(4) }}"></span>{% endfor -%}
@@ -49,21 +49,21 @@
   {% for label, slot in chart.legend %}
   <li><span class="swatch" style="background: var(--series-{{ slot }})"></span>{{ label }}</li>
   {% endfor %}
-  {% if chart.has_estimates %}<li><span class="swatch plan-part is-estimated"></span>Hachuré : montant estimé</li>{% endif %}
+  {% if chart.has_estimates %}<li><span class="swatch plan-part is-estimated"></span>{{ t("Hachuré : montant estimé") }}</li>{% endif %}
 </ul>
 {%- endmacro %}
 
 {% macro columns() -%}
 <thead>
   <tr>
-    <th scope="col" class="col-date">Détachement</th>
-    <th scope="col" class="col-asset">Titre</th>
-    <th scope="col" class="col-envelope">Compte</th>
-    <th scope="col">Paiement</th>
-    <th scope="col">Par action</th>
-    <th scope="col">Quantité</th>
-    <th scope="col">Brut</th>
-    <th scope="col">Statut</th>
+    <th scope="col" class="col-date">{{ t("Détachement") }}</th>
+    <th scope="col" class="col-asset">{{ t("Titre") }}</th>
+    <th scope="col" class="col-envelope">{{ t("Compte") }}</th>
+    <th scope="col">{{ t("Paiement") }}</th>
+    <th scope="col">{{ t("Par action") }}</th>
+    <th scope="col">{{ t("Quantité") }}</th>
+    <th scope="col">{{ t("Brut") }}</th>
+    <th scope="col">{{ t("Statut") }}</th>
   </tr>
 </thead>
 {%- endmacro %}
@@ -72,21 +72,21 @@
 {% set dividend = row.dividend %}
 <tbody class="position">
   <tr class="position-row">
-    <td data-label="Détachement" class="col-date">{{ dividend.ex_date | date_fr }}</td>
-    <td class="col-asset"><a class="asset-name" href="{{ asset_url(row.asset) }}" title="Ouvrir la fiche">{{ row.asset.name }}</a></td>
-    <td data-label="Compte" class="col-envelope">{{ row.envelope.name }}</td>
-    <td data-label="Paiement">{% if dividend.pay_date %}{{ dividend.pay_date | date_fr }}{% else %}{{ unknown("non connu") }}{% endif %}</td>
-    <td data-label="Par action">
-      {%- if dividend.amount_per_share is none %}{{ unknown("montant non publié") }}
+    <td data-label="{{ t("Détachement") }}" class="col-date">{{ dividend.ex_date | date_fr }}</td>
+    <td class="col-asset"><a class="asset-name" href="{{ asset_url(row.asset) }}" title="{{ t("Ouvrir la fiche") }}">{{ row.asset.name }}</a></td>
+    <td data-label="{{ t("Compte") }}" class="col-envelope">{{ row.envelope.name }}</td>
+    <td data-label="{{ t("Paiement") }}">{% if dividend.pay_date %}{{ dividend.pay_date | date_fr }}{% else %}{{ unknown(t("non connu")) }}{% endif %}</td>
+    <td data-label="{{ t("Par action") }}">
+      {%- if dividend.amount_per_share is none %}{{ unknown(t("montant non publié")) }}
       {%- else %}{{ dividend.amount_per_share | price(dividend.currency) }}
-      {%- if dividend.amount_is_estimated %}<span class="cell-note">estimé</span>{% endif %}{% endif -%}
+      {%- if dividend.amount_is_estimated %}<span class="cell-note">{{ t("estimé") }}</span>{% endif %}{% endif -%}
     </td>
-    <td data-label="Quantité">{{ dividend.quantity | qty }}</td>
-    <td data-label="Brut">
+    <td data-label="{{ t("Quantité") }}">{{ dividend.quantity | qty }}</td>
+    <td data-label="{{ t("Brut") }}">
       {%- if row.amount_eur is not none %}{{ row.amount_eur | money }}
-      {%- else %}{{ unknown("montant non publié" if dividend.amount_per_share is none else "taux de change inconnu") }}{% endif -%}
+      {%- else %}{{ unknown(t("montant non publié") if dividend.amount_per_share is none else t("taux de change inconnu")) }}{% endif -%}
     </td>
-    <td data-label="Statut"><span class="badge{% if dividend.status == 'attendu_non_recu' %} badge-warn{% endif %}">{{ statuses[dividend.status] }}</span></td>
+    <td data-label="{{ t("Statut") }}"><span class="badge{% if dividend.status == 'attendu_non_recu' %} badge-warn{% endif %}">{{ t(statuses[dividend.status]) }}</span></td>
   </tr>
 </tbody>
 {%- endmacro %}
@@ -94,53 +94,53 @@
 <div class="portfolio" id="dividends-expected" hx-get="/dividendes" hx-trigger="dividends-loaded from:body"
      hx-select="#dividends-expected" hx-target="#dividends-expected" hx-swap="outerHTML">
   {% if view.refresh_is_due %}
-  <p class="history-status" role="status" hx-post="/dividends" hx-trigger="load" hx-swap="none">Mise à jour des dividendes…</p>
+  <p class="history-status" role="status" hx-post="/dividends" hx-trigger="load" hx-swap="none">{{ t("Mise à jour des dividendes…") }}</p>
   {% elif view.failures %}
-  <p class="history-status" role="status">Dividendes non mis à jour pour {{ view.failures | join(" ; ") }} : ce sont les derniers chiffres connus.
-    <button type="button" class="link-btn" hx-post="/dividends?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
+  <p class="history-status" role="status">{{ t("Dividendes non mis à jour pour {names} : ce sont les derniers chiffres connus.", names=view.failures | join(" ; ")) }}
+    <button type="button" class="link-btn" hx-post="/dividends?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button>
   </p>
   {% endif %}
-  <section class="kpis kpis-dividends" aria-label="Indicateurs clés">
+  <section class="kpis kpis-dividends" aria-label="{{ t("Indicateurs clés") }}">
     <article class="card kpi">
-      <h2 class="kpi-label">Reçu en {{ view.today.year }}</h2>
+      <h2 class="kpi-label">{{ t("Reçu en {year}", year=view.today.year) }}</h2>
       <p class="kpi-value">{{ view.received_this_year_eur | money }}</p>
-      <p class="kpi-sub">net, depuis le 1er janvier</p>
+      <p class="kpi-sub">{{ t("net, depuis le 1er janvier") }}</p>
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">Reçu au total</h2>
+      <h2 class="kpi-label">{{ t("Reçu au total") }}</h2>
       <p class="kpi-value">{{ view.received_eur | money }}</p>
-      <p class="kpi-sub">net, tous revenus compris</p>
+      <p class="kpi-sub">{{ t("net, tous revenus compris") }}</p>
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">Attendu sur 12 mois</h2>
+      <h2 class="kpi-label">{{ t("Attendu sur 12 mois") }}</h2>
       <p class="kpi-value">{{ view.expected.plan_eur | money }}</p>
-      <p class="kpi-sub">brut, au taux de change du jour{{ not_counted(view.expected.plan) }}</p>
+      <p class="kpi-sub">{{ t("brut, au taux de change du jour") }}{{ not_counted(view.expected.plan) }}</p>
     </article>
     <article class="card kpi">
-      <h2 class="kpi-label">Rendement sur coût</h2>
-      <p class="kpi-value">{% if view.yield_on_cost is none %}{{ unknown("non calculable") }}{% else %}{{ view.yield_on_cost | pct }}{% endif %}</p>
-      <p class="kpi-sub">brut attendu sur 12 mois / coût des positions au planning{{ not_counted(view.expected.plan) }}</p>
+      <h2 class="kpi-label">{{ t("Rendement sur coût") }}</h2>
+      <p class="kpi-value">{% if view.yield_on_cost is none %}{{ unknown(t("non calculable")) }}{% else %}{{ view.yield_on_cost | pct }}{% endif %}</p>
+      <p class="kpi-sub">{{ t("brut attendu sur 12 mois / coût des positions au planning") }}{{ not_counted(view.expected.plan) }}</p>
     </article>
   </section>
 
   {% if view.expected.pending %}
   <section class="card positions-card" aria-labelledby="pending-title">
     <header class="card-header">
-      <h2 id="pending-title" class="card-title">En attente</h2>
-      <p class="card-note">{{ view.expected.pending_eur | money }} bruts, non compris dans l'attendu{{ not_counted(view.expected.pending) }}</p>
+      <h2 id="pending-title" class="card-title">{{ t("En attente") }}</h2>
+      <p class="card-note">{{ t("{amount} bruts, non compris dans l'attendu", amount=view.expected.pending_eur | money) }}{{ not_counted(view.expected.pending) }}</p>
     </header>
     <table class="positions sales expected">
       {{ columns() }}
       {% for row in view.expected.pending %}{{ dividend_row(row) }}{% endfor %}
     </table>
-    <p class="card-note table-note">Dividendes détachés qu'aucun revenu importé ne solde. «&nbsp;Non reçu&nbsp;» : plus de 60 jours après le détachement.</p>
+    <p class="card-note table-note">{{ t("Dividendes détachés qu'aucun revenu importé ne solde. «&nbsp;Non reçu&nbsp;» : plus de 60 jours après le détachement.") }}</p>
   </section>
   {% endif %}
 
   <section class="card positions-card" aria-labelledby="plan-title" x-data>
     <header class="card-header">
-      <h2 id="plan-title" class="card-title">Planning sur 12 mois</h2>
-      <p class="card-note">{% if view.months %}{% if view.months | selectattr("has_total") | list %}{{ view.expected.plan_eur | money }} bruts{% else %}{{ unknown("aucun montant connu") }} bruts{% endif %} au taux de change du jour, par mois de détachement{{ not_counted(view.expected.plan) }}{% else %}montants bruts en euros, par mois de détachement{% endif %}</p>
+      <h2 id="plan-title" class="card-title">{{ t("Planning sur 12 mois") }}</h2>
+      <p class="card-note">{% if view.months %}{% set total %}{% if view.months | selectattr("has_total") | list %}{{ view.expected.plan_eur | money }}{% else %}{{ unknown(t("aucun montant connu")) }}{% endif %}{% endset %}{{ t("{amount} bruts au taux de change du jour, par mois de détachement", amount=total) }}{{ not_counted(view.expected.plan) }}{% else %}{{ t("montants bruts en euros, par mois de détachement") }}{% endif %}</p>
     </header>
     {% if view.months %}
     {{ plan_chart(view.plan_chart) }}
@@ -148,7 +148,7 @@
        replaces this part. #}
     <details class="plan-detail" id="plan-detail" :open="$store.ui.isOpen('plan-detail')"
              @toggle="$store.ui.opened['plan-detail'] = $el.open">
-    <summary class="btn btn-quiet" id="plan-detail-button"><span class="when-closed">Afficher le détail</span><span class="when-open">Masquer le détail</span>{{ icon("chevron") }}</summary>
+    <summary class="btn btn-quiet" id="plan-detail-button"><span class="when-closed">{{ t("Afficher le détail") }}</span><span class="when-open">{{ t("Masquer le détail") }}</span>{{ icon("chevron") }}</summary>
     <table class="positions sales expected">
       {{ columns() }}
       {% for month in view.months %}
@@ -156,7 +156,7 @@
         <tr class="month-row">
           <th colspan="6" scope="colgroup">{{ month.first_day | month_fr }}
             {%- if month.has_total %} <span class="card-note">{{ not_counted(month.rows, before="") }}</span>{% endif %}</th>
-          <td>{% if month.has_total %}{{ month.total_eur | money }}{% else %}{{ unknown("aucun montant connu") }}{% endif %}</td><td class="month-end"></td>
+          <td>{% if month.has_total %}{{ month.total_eur | money }}{% else %}{{ unknown(t("aucun montant connu")) }}{% endif %}</td><td class="month-end"></td>
         </tr>
       </tbody>
       {% for row in month.rows %}{{ dividend_row(row) }}{% endfor %}
@@ -164,7 +164,7 @@
     </table>
     </details>
     {% else %}
-    <p class="filter-empty">Aucun dividende attendu sur les 12 prochains mois.</p>
+    <p class="filter-empty">{{ t("Aucun dividende attendu sur les 12 prochains mois.") }}</p>
     {% endif %}
   </section>
 </div>

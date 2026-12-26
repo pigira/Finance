@@ -64,14 +64,14 @@
 {% macro gain(amount_eur) -%}
 {% set trend = amount_eur | trend %}
 {% if private_mode() -%}
-{% call delta(amount_eur | money, trend) %}<span class="sr-only"> ({{ {"up": "gain", "down": "perte", "flat": "nul"}[trend] }})</span>{% endcall %}
+{% call delta(amount_eur | money, trend) %}<span class="sr-only"> ({{ t({"up": N_("gain"), "down": N_("perte"), "flat": N_("nul")}[trend]) }})</span>{% endcall %}
 {%- else -%}
 {{ delta(amount_eur | money(signed=true), trend) }}
 {%- endif %}
 {%- endmacro %}
 
 {% macro ratio_delta(ratio, arrow=true) -%}
-{% if ratio is none %}<span class="delta delta-flat"><span aria-hidden="true">—</span><span class="sr-only">pourcentage non calculable</span></span>
+{% if ratio is none %}<span class="delta delta-flat"><span aria-hidden="true">—</span><span class="sr-only">{{ t("pourcentage non calculable") }}</span></span>
 {%- else %}{{ delta(ratio | pct(signed=true), ratio | pct_trend, arrow=arrow) }}{% endif %}
 {%- endmacro %}
 
@@ -84,12 +84,12 @@
 
 {# "Gain YTD", "Gain 1 an"... #}
 {% macro gain_label() -%}
-{% call(code) by_period() %}{{ gain_labels[code] }}{% endcall %}
+{% call(code) by_period() %}{{ t(gain_labels[code]) }}{% endcall %}
 {%- endmacro %}
 
 {# The Period gain is not known before the past prices are there (curves.Progress). #}
 {% macro gain_loading() -%}
-<span class="delta-flat"><span aria-hidden="true">…</span><span class="sr-only">chargement de l'historique</span></span>
+<span class="delta-flat"><span aria-hidden="true">…</span><span class="sr-only">{{ t("chargement de l'historique") }}</span></span>
 {%- endmacro %}
 
 {# Period gain of a curves.Progress, in both units. #}
@@ -104,8 +104,9 @@
 {%- else %}{{ gain_loading() }}{% endif %}
 {%- endmacro %}
 
-{% set local_perf_title = "Gain en devise locale, converti au taux de change de l'achat" %}
-{% set fx_effect_title = "Part du gain due à la variation du taux de change depuis l'achat" %}
+{# Macros, not variables: this file is imported once for every language. #}
+{% macro local_perf_title() %}{{ t("Gain en devise locale, converti au taux de change de l'achat") }}{% endmacro %}
+{% macro fx_effect_title() %}{{ t("Part du gain due à la variation du taux de change depuis l'achat") }}{% endmacro %}
 
 {# P/L cell of a Lot, a subtotal by origin or a Sale (`result`: calc.LotResult, AssetResult or SaleResult), with
    its FX split under it for a foreign currency. #}
@@ -113,8 +114,8 @@
 {{ pl(result.pl_eur, result.pl_pct) }}
 {% if is_foreign %}
 <dl class="fx-breakdown">
-  <div><dt title="{{ local_perf_title }}">Perf. devise locale</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
-  <div><dt title="{{ fx_effect_title }}">Effet de change</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
+  <div><dt title="{{ local_perf_title() }}">{{ t("Perf. devise locale") }}</dt><dd>{{ pl(result.pl_local_eur, result.local_perf) }}</dd></div>
+  <div><dt title="{{ fx_effect_title() }}">{{ t("Effet de change") }}</dt><dd>{{ pl(result.fx_effect_eur, result.fx_effect) }}</dd></div>
 </dl>
 {% endif %}
 {%- endmacro %}
@@ -139,17 +140,23 @@
 {%- endmacro %}
 
 {# Fields shared by the purchase form and the Sale form (both built on tradeForm in app.js). #}
-{% macro date_field(errors, label, today_iso) -%}
+{# The language a form is shown in, sent back with it: what was typed is read in it. #}
+{% macro language_field() -%}
+<input type="hidden" name="language" value="{{ language() }}">
+{%- endmacro %}
+
+{# `calendar_label`: the name of the button that opens the calendar. #}
+{% macro date_field(errors, label, calendar_label, today_iso) -%}
 <div class="field">
   <label for="trade_date">{{ label }}</label>
   <div class="input-row date-row">
     {# A text field, not <input type="date">: the latter follows the browser
        language and would show mm/dd/yyyy in an English browser. #}
     <input id="trade_date" name="trade_date" type="text" inputmode="numeric" maxlength="10"
-           autocomplete="off" placeholder="jj/mm/aaaa" x-model="tradeDate"
+           autocomplete="off" placeholder="{{ t("jj/mm/aaaa") }}" x-model="tradeDate"
            @input="tradeDate = maskDate(tradeDate)" {{ describedby(errors, "trade_date") }}>
-    <button type="button" class="btn btn-icon" title="Choisir dans un calendrier"
-            aria-label="Choisir la {{ label | lower }} dans un calendrier" @click="openCalendar()">{{ icon("calendar") }}</button>
+    <button type="button" class="btn btn-icon" title="{{ t("Choisir dans un calendrier") }}"
+            aria-label="{{ calendar_label }}" @click="openCalendar()">{{ icon("calendar") }}</button>
     <input type="date" class="native-date" x-ref="calendar" tabindex="-1" aria-hidden="true"
            max="{{ today_iso }}" @change="tradeDate = isoToFrenchDate($event.target.value)">
   </div>
@@ -159,8 +166,8 @@
 
 {% macro fees_field(errors) -%}
 <div class="field">
-  <label for="fees">Frais <span class="label-note" x-text="'en ' + priceCurrency + ', facultatif'"></span>
-    <span class="label-note" x-show="feesSuggested" x-cloak>· calculés d'après le compte<span x-show="feesMinimumSkipped">, sans le minimum (taux de change manquant)</span></span></label>
+  <label for="fees">{{ t("Frais") }} <span class="label-note" x-text="pecule.t('en {currency}, facultatif', { currency: priceCurrency })"></span>
+    <span class="label-note" x-show="feesSuggested" x-cloak>{{ t("· calculés d'après le compte") }}<span x-show="feesMinimumSkipped">{{ t(", sans le minimum (taux de change manquant)") }}</span></span></label>
   <input id="fees" name="fees" type="text" inputmode="decimal" autocomplete="off"
          placeholder="0" x-model="fees" @input="feesTyped = true; feesSuggested = false"
          {{ describedby(errors, "fees") }}>

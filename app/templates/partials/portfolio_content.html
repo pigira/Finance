@@ -19,29 +19,29 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {% set asset = position.asset %}
 {% set menu_id = "menu-%s" | format(row_key) %}
 <button type="button" class="icon-btn" id="{{ menu_id }}-button" x-ref="menu" popovertarget="{{ menu_id }}"
-        title="Actions" aria-label="Actions : {{ position.label }}">{{ icon("more") }}</button>
-<div class="menu" id="{{ menu_id }}" popover role="group" aria-label="Actions : {{ position.label }}">
-  <a href="{{ asset_url(asset) }}">Ouvrir la fiche</a>
-  <a href="/lots/new?asset_id={{ asset.id }}">Ajouter un achat</a>
+        title="{{ t("Actions") }}" aria-label="{{ t("Actions : {name}", name=position.label) }}">{{ icon("more") }}</button>
+<div class="menu" id="{{ menu_id }}" popover role="group" aria-label="{{ t("Actions : {name}", name=position.label) }}">
+  <a href="{{ asset_url(asset) }}">{{ t("Ouvrir la fiche") }}</a>
+  <a href="/lots/new?asset_id={{ asset.id }}">{{ t("Ajouter un achat") }}</a>
   {% if position.open_quantities | length == 1 %}
-  <a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ position.open_quantities[0][0].id }}">Vendre</a>
+  <a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ position.open_quantities[0][0].id }}">{{ t("Vendre") }}</a>
   {% endif %}
   {% if asset.manual_price %}
   <button type="button" popovertarget="{{ menu_id }}" popovertargetaction="hide"
-          @click="$store.ui.pricedRow = {{ row_key }}; editing = true; $nextTick(() => { $refs.price.focus(); $refs.price.select(); })">Modifier le prix actuel</button>
+          @click="$store.ui.pricedRow = {{ row_key }}; editing = true; $nextTick(() => { $refs.price.focus(); $refs.price.select(); })">{{ t("Modifier le prix actuel") }}</button>
   {% endif %}
   {% if not position.has_several_lots %}
   {% set lot = position.lots[0].transaction %}
   {% if lot.income %}
-  <a href="/lots/{{ lot.id }}/edit">Corriger la quantité</a>
+  <a href="/lots/{{ lot.id }}/edit">{{ t("Corriger la quantité") }}</a>
   {% else %}
-  <a href="/lots/{{ lot.id }}/edit">Modifier l'achat</a>
+  <a href="/lots/{{ lot.id }}/edit">{{ t("Modifier l'achat") }}</a>
   <button type="button" class="menu-danger" popovertarget="{{ menu_id }}" popovertargetaction="hide"
-          {{ delete_attributes(lot, asset) }}>Supprimer l'achat</button>
+          {{ delete_attributes(lot, asset) }}>{{ t("Supprimer l'achat") }}</button>
   {% endif %}
   {% endif %}
   {% if position.open_quantities | length > 1 %}
-  <p id="{{ menu_id }}-sell">Vendre depuis quel compte ?</p>
+  <p id="{{ menu_id }}-sell">{{ t("Vendre depuis quel compte ?") }}</p>
   <ul aria-labelledby="{{ menu_id }}-sell">
     {% for envelope, quantity in position.open_quantities %}
     <li><a href="/sales/new?asset_id={{ asset.id }}&amp;envelope_id={{ envelope.id }}">
@@ -56,11 +56,11 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {% macro positions_head() -%}
   <thead>
     <tr>
-      <th scope="col" class="col-asset"><button type="button" class="sort" data-sort="name">Actif</button></th>
-      <th scope="col" aria-sort="descending"><button type="button" class="sort" data-sort="value">Valeur</button></th>
+      <th scope="col" class="col-asset"><button type="button" class="sort" data-sort="name">{{ t("Actif") }}</button></th>
+      <th scope="col" aria-sort="descending"><button type="button" class="sort" data-sort="value">{{ t("Valeur") }}</button></th>
       <th scope="col"><button type="button" class="sort" data-sort="gain">{{ gain_label() }}</button></th>
-      <th scope="col"><button type="button" class="sort" data-sort="pl">Plus-value latente</button></th>
-      <th scope="col" class="col-menu"><span class="sr-only">Actions</span></th>
+      <th scope="col"><button type="button" class="sort" data-sort="pl">{{ t("Plus-value latente") }}</button></th>
+      <th scope="col" class="col-menu"><span class="sr-only">{{ t("Actions") }}</span></th>
     </tr>
   </thead>
 {%- endmacro %}
@@ -83,30 +83,30 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
                   {{ select_attributes(dashboard_url(selection, asset=none if is_selected else asset)) }}
                   :aria-expanded="open" aria-expanded="{{ is_selected | tojson }}"
                   aria-controls="details-{{ row_key }}"
-                  aria-label="Détails : {{ position.label }}">{{ icon("chevron") }}</button>
+                  aria-label="{{ t("Détails : {name}", name=position.label) }}">{{ icon("chevron") }}</button>
           <div class="asset-text tip-area">
             <span class="asset-name">{{ position.label }}</span>
             {% if not selection.envelope or position.is_stale %}
             <span class="asset-meta">
               {% if not selection.envelope %}
-              <span class="asset-envelope">{% if position.envelopes | length > 1 %}{{ position.envelopes | length }} comptes{% else %}{{ position.envelopes[0].name }}{% endif %}</span>
+              <span class="asset-envelope">{% if position.envelopes | length > 1 %}{{ t("{count} comptes", count=position.envelopes | length) }}{% else %}{{ position.envelopes[0].name }}{% endif %}</span>
               {% endif %}
               {% if position.is_stale %}
-              <span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}périmé<span class="sr-only"> : {{ position.warnings | join(" ; ") }}</span></span>
+              <span class="badge badge-warn has-tip" tabindex="0" data-tip="{{ position.warnings | join(' · ') }}">{{ icon("alert") }}{{ t("périmé") }}<span class="sr-only"> {{ t(": {details}", details=position.warnings | join(" ; ")) }}</span></span>
               {% endif %}
             </span>
             {% endif %}
           </div>
         </div>
       </td>
-      <td data-label="Valeur">{{ result.value_eur | money }}</td>
+      <td data-label="{{ t("Valeur") }}">{{ result.value_eur | money }}</td>
       {# app.js sorts by data-gain-*, and the refreshed history replaces this cell. #}
       <td class="col-gain" id="gain-{{ row_key }}"
           {%- if position.progress and position.progress.is_ready %}{% for code, gain in position.progress.gains.items() %} data-gain-{{ code }}="{{ gain.gain_eur }}"{% endfor %}{% endif %}>
         <span class="cell-label">{{ gain_label() }}</span>
         {% if position.progress %}{{ period_gain(position.progress) }}{% else %}{{ not_by_origin }}{% endif %}
       </td>
-      <td data-label="Plus-value latente" class="col-pl">{{ pl(result.pl_eur, result.pl_pct) }}</td>
+      <td data-label="{{ t("Plus-value latente") }}" class="col-pl">{{ pl(result.pl_eur, result.pl_pct) }}</td>
       <td class="col-menu">{{ row_menu(position, row_key) }}</td>
     </tr>
     {# `hidden`, not x-show: after a swap HTMX resets the style attribute of elements that
@@ -115,7 +115,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
       <td colspan="5">
         {# A summary: everything else about the Asset is on its own page. #}
         {{ position_summary(position, row_key, own_envelope=selection.envelope is not none) }}
-        <p class="asset-link"><a class="btn btn-quiet" href="{{ asset_url(asset) }}">Ouvrir la fiche<span class="sr-only"> : {{ position.label }}</span></a></p>
+        <p class="asset-link"><a class="btn btn-quiet" href="{{ asset_url(asset) }}">{{ t("Ouvrir la fiche") }}<span class="sr-only"> {{ t(": {details}", details=position.label) }}</span></a></p>
       </td>
     </tr>
   </tbody>
@@ -126,13 +126,13 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {% if table.origin %}
     <tbody class="filtered-total">
       <tr class="subtotal-row">
-        <th scope="row" class="col-asset">Total filtré : {{ origin_labels[table.origin] }}</th>
-        <td data-label="Valeur">
+        <th scope="row" class="col-asset">{{ t("Total filtré : {origin}", origin=t(origin_labels[table.origin])) }}</th>
+        <td data-label="{{ t("Valeur") }}">
           {{ table.totals.value_eur | money }}
-          <span class="subtotal-note">investi {{ table.totals.cost_eur | money }}</span>
+          <span class="subtotal-note">{{ t("investi {amount}", amount=table.totals.cost_eur | money) }}</span>
         </td>
         <td class="col-gain"><span class="cell-label">{{ gain_label() }}</span>{{ not_by_origin }}</td>
-        <td data-label="Plus-value latente" class="col-pl">{{ pl(table.totals.pl_eur, table.totals.pl_pct) }}{{ discount_note(table.totals) }}</td>
+        <td data-label="{{ t("Plus-value latente") }}" class="col-pl">{{ pl(table.totals.pl_eur, table.totals.pl_pct) }}{{ discount_note(table.totals) }}</td>
         <td class="col-menu"></td>
       </tr>
     </tbody>
@@ -151,9 +151,9 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
     <circle cx="48" cy="48" r="30" fill="none" stroke="var(--border-strong)" stroke-width="12"/>
     <path d="M48 18a30 30 0 0 1 30 30" fill="none" stroke="var(--series-1)" stroke-width="12"/>
   </svg>
-  <h2>Votre portefeuille est vide</h2>
-  <p>Ajoutez un premier achat pour suivre la valeur, la plus-value latente et la répartition de vos placements.</p>
-  <a class="btn btn-primary" href="/lots/new">{{ icon("plus") }}Ajouter un achat</a>
+  <h2>{{ t("Votre portefeuille est vide") }}</h2>
+  <p>{{ t("Ajoutez un premier achat pour suivre la valeur, la plus-value latente et la répartition de vos placements.") }}</p>
+  <a class="btn btn-primary" href="/lots/new">{{ icon("plus") }}{{ t("Ajouter un achat") }}</a>
 </section>
 {% else %}
 {% set table = view.table %}
@@ -161,10 +161,10 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {# Asks for the same selection again: see the refresh in app.js. #}
 <div id="redraw" hidden hx-trigger="redraw" {{ select_attributes(dashboard_url(selection)) }}></div>
 
-<div class="envelope-bar" id="envelope-bar" role="group" aria-label="Choisir un compte" x-data>
+<div class="envelope-bar" id="envelope-bar" role="group" aria-label="{{ t("Choisir un compte") }}" x-data>
   <button type="button" class="envelope-tab" id="envelope-all" aria-pressed="{{ (selection.envelope is none) | tojson }}"
           {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>
-    <span class="envelope-tab-name">Tous</span>
+    <span class="envelope-tab-name">{{ t("Tous") }}</span>
     <span class="envelope-tab-value">{{ view.portfolio_value_eur | money }}</span>
     <span class="envelope-tab-performance" id="envelope-performance-all">{{ period_performance(view.portfolio_progress) }}</span>
   </button>
@@ -179,10 +179,10 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 </div>
 
 {% if selection.envelope or selection.asset %}
-<nav class="breadcrumb" aria-label="Sélection">
+<nav class="breadcrumb" aria-label="{{ t("Sélection") }}">
   <ol>
     <li><button type="button" class="crumb link-btn" id="crumb-all"
-                {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>Tous</button></li>
+                {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>{{ t("Tous") }}</button></li>
     {% if selection.envelope %}
     <li>
       {% if selection.asset %}
@@ -212,24 +212,24 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 
 <section class="card positions-card" aria-labelledby="positions-title">
   <header class="card-header">
-    <h2 id="positions-title" class="card-title">Positions</h2>
+    <h2 id="positions-title" class="card-title">{{ t("Positions") }}</h2>
     {% if view.positions %}
     <button type="button" class="btn btn-quiet filter-button{% if table.origin %} is-active{% endif %}" id="filter-button"
-            popovertarget="filter-menu">Filtrer{% if table.origin %} : {{ origin_labels[table.origin] }}{% endif %}{{ icon("chevron") }}</button>
-    <div class="menu" id="filter-menu" popover role="group" aria-label="Filtrer par origine">
-      <p>Origine des achats</p>
-      {% for code, label in [("", "Toutes")] + (origin_labels.items() | list) %}
+            popovertarget="filter-menu">{% if table.origin %}{{ t("Filtrer : {origin}", origin=t(origin_labels[table.origin])) }}{% else %}{{ t("Filtrer") }}{% endif %}{{ icon("chevron") }}</button>
+    <div class="menu" id="filter-menu" popover role="group" aria-label="{{ t("Filtrer par origine") }}">
+      <p>{{ t("Origine des achats") }}</p>
+      {% for code, label in [("", N_("Toutes"))] + (origin_labels.items() | list) %}
       <button type="button" id="origin-filter-{{ code or 'all' }}" aria-pressed="{{ 'true' if (table.origin or '') == code else 'false' }}"
               popovertarget="filter-menu" popovertargetaction="hide"
-              {{ select_attributes(dashboard_url(selection, origin=code or none)) }}>{{ label }}</button>
+              {{ select_attributes(dashboard_url(selection, origin=code or none)) }}>{{ t(label) }}</button>
       {% endfor %}
     </div>
     {% endif %}
   </header>
   {% if not view.positions %}
-  <p class="filter-empty">Aucune position ouverte</p>
+  <p class="filter-empty">{{ t("Aucune position ouverte") }}</p>
   {% elif not table.positions %}
-  <p class="filter-empty">Aucun achat d'origine {{ origin_labels[table.origin] }}.</p>
+  <p class="filter-empty">{{ t("Aucun achat d'origine {origin}.", origin=t(origin_labels[table.origin])) }}</p>
   {% else %}
   <table class="positions" id="positions-table" x-data>
     {{ positions_head() }}
@@ -244,7 +244,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {% if view.sales %}
 <section class="card sales-card positions-card" aria-labelledby="sales-title">
   <header class="card-header">
-    <h2 id="sales-title" class="card-title">Ventes</h2>
+    <h2 id="sales-title" class="card-title">{{ t("Ventes") }}</h2>
   </header>
   {{ sales_table(view.sales, names_envelope=not selection.envelope) }}
 </section>
@@ -255,24 +255,24 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
 {% if view.positions %}
 <section class="card allocation" x-data="allocation" aria-labelledby="allocation-title">
   <header class="card-header">
-    <h2 id="allocation-title" class="card-title">Répartition</h2>
-    <div class="segmented" role="group" aria-label="Répartition par">
-      {% for key, label in [("asset", "Par actif"), ("type", "Par type"), ("currency", "Par devise")] %}
+    <h2 id="allocation-title" class="card-title">{{ t("Répartition") }}</h2>
+    <div class="segmented" role="group" aria-label="{{ t("Répartition par") }}">
+      {% for key, label in [("asset", N_("Par actif")), ("type", N_("Par type")), ("currency", N_("Par devise"))] %}
       <button type="button" @click="show('{{ key }}')" :aria-pressed="tab === '{{ key }}'"
-              aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
+              aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ t(label) }}</button>
       {% endfor %}
     </div>
   </header>
   <div class="allocation-body">
     <div class="donut">
       <canvas x-ref="canvas" role="img"
-              aria-label="Répartition de la valeur. Le détail figure dans le tableau voisin."></canvas>
+              aria-label="{{ t("Répartition de la valeur. Le détail figure dans le tableau voisin.") }}"></canvas>
     </div>
     {% for key, slices in view.allocations.items() %}
     <table class="legend" x-show="tab === '{{ key }}'" {% if not loop.first %}x-cloak{% endif %}>
-      <caption class="sr-only">Répartition de la valeur actuelle en euros</caption>
+      <caption class="sr-only">{{ t("Répartition de la valeur actuelle en euros") }}</caption>
       <colgroup><col><col class="legend-share"><col class="legend-value"></colgroup>
-      <thead class="sr-only"><tr><th scope="col">Catégorie</th><th scope="col">Part</th><th scope="col">Valeur</th></tr></thead>
+      <thead class="sr-only"><tr><th scope="col">{{ t("Catégorie") }}</th><th scope="col">{{ t("Part") }}</th><th scope="col">{{ t("Valeur") }}</th></tr></thead>
       <tbody>
         {% for slice in slices %}
         <tr @mouseenter="highlight({{ loop.index0 }})" @mouseleave="highlight(null)">

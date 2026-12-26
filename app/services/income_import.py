@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date
+from app.i18n import t
 from app.models import REINVESTED, Asset, Envelope, Income, Transaction
 from app.providers.base import FxProvider, FxQuote, ProviderError
 from app.services import income_file
@@ -190,17 +191,19 @@ def _match_asset(plan: PlannedRow, candidates: list[Asset], choices: Mapping[str
     elif plan.is_reinvested:
         plan.status = REFUSED
         plan.reason = (
-            "Aucun achat de cet ISIN dans ce compte : saisissez-le d'abord"
+            t("Aucun achat de cet ISIN dans ce compte : saisissez-le d'abord")
             if entry.isin
-            else "ISIN manquant"
+            else t("ISIN manquant")
         )
     elif entry.isin:
         plan.warnings.append(
-            "Aucun achat de cet ISIN dans ce compte : revenu importé sans titre, "
-            "rattaché dès que vous saisirez cet achat"
+            t(
+                "Aucun achat de cet ISIN dans ce compte : revenu importé sans titre, "
+                "rattaché dès que vous saisirez cet achat"
+            )
         )
     elif entry.type != "interet":
-        plan.warnings.append("ISIN manquant : revenu importé sans titre")
+        plan.warnings.append(t("ISIN manquant : revenu importé sans titre"))
 
 
 def _match_lot(plan: PlannedRow, choices: Mapping[str, str], taken: set[int]) -> None:
@@ -208,7 +211,7 @@ def _match_lot(plan: PlannedRow, choices: Mapping[str, str], taken: set[int]) ->
     entry, asset, envelope = plan.entry, plan.asset, plan.envelope
     if not entry.shares or not entry.share_price or min(entry.shares, entry.share_price) <= 0:
         plan.status = REFUSED
-        plan.reason = "Parts réinvesties ou valeur liquidative manquantes"
+        plan.reason = t("Parts réinvesties ou valeur liquidative manquantes")
         return
 
     similar = [
@@ -231,10 +234,10 @@ def _match_lot(plan: PlannedRow, choices: Mapping[str, str], taken: set[int]) ->
             taken.add(plan.lot.id)
     if plan.lot is None and envelope.opening_date and entry.pay_date < envelope.opening_date:
         plan.status = REFUSED
-        plan.reason = "Date antérieure à l'ouverture du compte"
+        plan.reason = t("Date antérieure à l'ouverture du compte")
         return
     if abs(entry.shares * entry.share_price - entry.net) > AMOUNT_WARNING * entry.net:
-        plan.warnings.append("Parts × valeur liquidative s'écarte du net de plus de 1 %")
+        plan.warnings.append(t("Parts × valeur liquidative s'écarte du net de plus de 1 %"))
 
 
 # ---- saving --------------------------------------------------------------------
@@ -289,8 +292,12 @@ def _rates(
         except ProviderError:
             raise FormError(
                 "form",
-                f"Taux de change EUR/{currency} introuvable au {format_date(day)} : "
-                "rien n'a été importé. Réessayez plus tard.",
+                t(
+                    "Taux de change EUR/{currency} introuvable au {date} : rien n'a été importé. "
+                    "Réessayez plus tard.",
+                    currency=currency,
+                    date=format_date(day),
+                ),
             ) from None
     return rates
 

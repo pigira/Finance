@@ -1,11 +1,12 @@
 """Pydantic schemas: validation of what the user types in the forms.
 
 The form posts plain strings. `LotForm` turns them into typed, checked
-values, and reports problems as French messages that the template shows
+values, and reports problems as messages, in the Interface language, that the template shows
 next to the offending field.
 """
 
 import math
+import re
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
@@ -20,6 +21,7 @@ from pydantic import (
 )
 
 from app.calc import EUR
+from app.i18n import is_english, t
 from app.isin import is_valid_isin, normalize_isin
 from app.models import ENVELOPE_TYPES, ORIGINS
 from app.providers.base import is_iso_currency, parse_currency_input
@@ -28,19 +30,35 @@ from app.providers.base import is_iso_currency, parse_currency_input
 PROVIDER_FX_SOURCES = ("ecb", "yahoo", "mock", "demo")
 
 
+# English: a comma only between thousands, "1,234.56".
+_GROUPED = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
+
+
+class CommaRefused(ValueError):
+    """In English, a comma that could be meant as a decimal separator: guessing would save
+    ten or a thousand times what was meant."""
+
+
 def parse_decimal(value: Any) -> Any:
-    """Accept French input such as "1 234,56" (and "1234.56"). Empty means None."""
+    """A typed number, as the Interface language writes it: "1 234,56" or "1,234.56". French
+    also takes "1234.56". Empty means None."""
     if not isinstance(value, str):
         return value
-    cleaned = value.replace(" ", "").replace(" ", "").replace(" ", "").replace(",", ".")
+    cleaned = "".join(value.split())  # also the no-break spaces between thousands
+    if not is_english():
+        cleaned = cleaned.replace(",", ".")
+    elif "," in cleaned:
+        if not _GROUPED.fullmatch(cleaned):
+            raise CommaRefused(t("Nombre invalide : le séparateur décimal est le point (ex. 1.5)"))
+        cleaned = cleaned.replace(",", "")
     if cleaned == "":
         return None
     try:
         number = float(cleaned)
     except ValueError:
-        raise ValueError("Nombre invalide") from None
+        raise ValueError(t("Nombre invalide")) from None
     if not math.isfinite(number):  # "inf", "nan", "1e400"
-        raise ValueError("Nombre invalide")
+        raise ValueError(t("Nombre invalide"))
     return number
 
 
@@ -54,7 +72,7 @@ def parse_date(value: Any) -> Any:
             return datetime.strptime(text, pattern).date()
         except ValueError:
             continue
-    raise ValueError("Date invalide (jj/mm/aaaa)")
+    raise ValueError(t("Date invalide (jj/mm/aaaa)"))
 
 
 def parse_decimal_or_zero(value: Any) -> Any:
@@ -72,19 +90,19 @@ OptionalDate = Annotated[date | None, BeforeValidator(lambda v: parse_date(v) if
 def check_percentage(value: float | None) -> float | None:
     """A rate typed as a percentage (0,5 = 0.5 %): between 0 and 100."""
     if value is not None and not 0 <= value <= 100:
-        raise ValueError("Entre 0 et 100 %")
+        raise ValueError(t("Entre 0 et 100 %"))
     return value
 
 
 def check_positive(value: float) -> float:
     if value <= 0:
-        raise ValueError("Doit être supérieur à 0")
+        raise ValueError(t("Doit être supérieur à 0"))
     return value
 
 
 def check_not_negative(value: float) -> float:
     if value < 0:
-        raise ValueError("Ne peut pas être négatif")
+        raise ValueError(t("Ne peut pas être négatif"))
     return value
 
 
@@ -127,9 +145,9 @@ class LotForm(BaseModel):
     def _check_isin(cls, value: Any) -> str:
         isin = normalize_isin(str(value or ""))
         if len(isin) != 12:
-            raise ValueError("Un ISIN compte 12 caractères")
+            raise ValueError(t("Un ISIN compte 12 caractères"))
         if not is_valid_isin(isin):
-            raise ValueError("ISIN invalide (clé de contrôle incorrecte)")
+            raise ValueError(t("ISIN invalide (clé de contrôle incorrecte)"))
         return isin
 
     @field_validator("name", mode="before")
@@ -137,7 +155,7 @@ class LotForm(BaseModel):
     def _check_name(cls, value: Any) -> str:
         name = str(value or "").strip()
         if not name:
-            raise ValueError("Nom requis")
+            raise ValueError(t("Nom requis"))
         return name[:200]
 
     @field_validator("manual_price", mode="before")
@@ -160,7 +178,7 @@ class LotForm(BaseModel):
     @classmethod
     def _ticker_unless_manual(cls, value: str, info: ValidationInfo) -> str:
         if not value and not info.data.get("manual_price"):
-            raise ValueError("Ticker requis (ou cochez « Pas de cours via API »)")
+            raise ValueError(t("Ticker requis (ou cochez « Pas de cours via API »)"))
         return value
 
     @field_validator("currency")
@@ -168,14 +186,14 @@ class LotForm(BaseModel):
     def _check_currency(cls, value: str) -> str:
         iso_code, _scale = parse_currency_input(value)
         if not is_iso_currency(iso_code):
-            raise ValueError("Devise invalide (code ISO à 3 lettres, ex. EUR)")
+            raise ValueError(t("Devise invalide (code ISO à 3 lettres, ex. EUR)"))
         return value.strip()  # still as typed; normalized once everything is valid
 
     @field_validator("trade_date")
     @classmethod
     def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
         if is_in_future(value, info):
-            raise ValueError("La date d'achat ne peut pas être dans le futur")
+            raise ValueError(t("La date d'achat ne peut pas être dans le futur"))
         return value
 
     @field_validator("quantity", "unit_price")
@@ -193,9 +211,9 @@ class LotForm(BaseModel):
     @classmethod
     def _check_market_price(cls, value: float | None, info: ValidationInfo) -> float | None:
         if value is None and info.data.get("origin") == "espp":
-            raise ValueError("Cours requis pour un achat ESPP")
+            raise ValueError(t("Cours requis pour un achat ESPP"))
         if value is not None and value <= 0:
-            raise ValueError("Doit être supérieur à 0")
+            raise ValueError(t("Doit être supérieur à 0"))
         return value
 
     @field_validator("espp_discount_pct", mode="before")
@@ -208,7 +226,7 @@ class LotForm(BaseModel):
     @classmethod
     def _discount_below_100(cls, value: float | None) -> float | None:
         if value is not None and not 0 <= value < 100:
-            raise ValueError("Entre 0 et 100 % (exclu)")
+            raise ValueError(t("Entre 0 et 100 % (exclu)"))
         return value
 
     @field_validator("fees")
@@ -224,7 +242,7 @@ class LotForm(BaseModel):
             return value  # the currency itself is invalid: already reported
         iso_code, _scale = parse_currency_input(typed_currency)
         if iso_code != EUR and (value is None or value <= 0):
-            raise ValueError(f"Taux de change EUR/{iso_code} requis")
+            raise ValueError(t("Taux de change EUR/{currency} requis", currency=iso_code))
         return value
 
     @field_validator("envelope_id", mode="before")
@@ -232,7 +250,7 @@ class LotForm(BaseModel):
     def _envelope_chosen(cls, value: Any) -> int:
         text = str(value or "").strip()
         if not text.isdigit():
-            raise ValueError("Compte requis")
+            raise ValueError(t("Compte requis"))
         return int(text)
 
     @model_validator(mode="after")
@@ -266,7 +284,7 @@ class SaleForm(BaseModel):
     @classmethod
     def _not_in_future(cls, value: date, info: ValidationInfo) -> date:
         if is_in_future(value, info):
-            raise ValueError("La date de vente ne peut pas être dans le futur")
+            raise ValueError(t("La date de vente ne peut pas être dans le futur"))
         return value
 
     @field_validator("quantity", "unit_price")
@@ -304,7 +322,7 @@ class EnvelopeForm(BaseModel):
     def _check_name(cls, value: Any) -> str:
         name = str(value or "").strip()
         if not name:
-            raise ValueError("Nom requis")
+            raise ValueError(t("Nom requis"))
         return name[:100]
 
     @field_validator("broker", mode="before")
@@ -316,7 +334,7 @@ class EnvelopeForm(BaseModel):
     @classmethod
     def _not_in_future(cls, value: date | None, info: ValidationInfo) -> date | None:
         if value is not None and is_in_future(value, info):
-            raise ValueError("La date d'ouverture ne peut pas être dans le futur")
+            raise ValueError(t("La date d'ouverture ne peut pas être dans le futur"))
         return value
 
     @field_validator(
@@ -335,7 +353,7 @@ class EnvelopeForm(BaseModel):
     @classmethod
     def _amount(cls, value: float | None) -> float | None:
         if value is not None and value < 0:
-            raise ValueError("Ne peut pas être négatif")
+            raise ValueError(t("Ne peut pas être négatif"))
         return value
 
     @field_validator("exit_tax_threshold_years")
@@ -344,7 +362,7 @@ class EnvelopeForm(BaseModel):
         if value is None:
             return None
         if value != int(value) or not 1 <= value <= 30:
-            raise ValueError("Nombre entier d'années, de 1 à 30")
+            raise ValueError(t("Nombre entier d'années, de 1 à 30"))
         return int(value)
 
     @model_validator(mode="after")
@@ -357,21 +375,23 @@ class EnvelopeForm(BaseModel):
         )
         if filled not in ((False, False, False), (True, False, False), (True, True, True)):
             raise ValueError(
-                "Fiscalité incomplète : un seul taux, ou un taux, un seuil et un taux après "
-                "le seuil."
+                t(
+                    "Fiscalité incomplète : un seul taux, ou un taux, un seuil et un taux après "
+                    "le seuil."
+                )
             )
         return self
 
 
-def french_errors(error: ValidationError) -> dict[str, str]:
-    """Flatten a pydantic ValidationError into {field name: French message}."""
+def form_errors(error: ValidationError) -> dict[str, str]:
+    """Flatten a pydantic ValidationError into {field name: message}."""
     messages: dict[str, str] = {}
     for item in error.errors():
         field = str(item["loc"][0]) if item["loc"] else "form"
         if item["type"] == "value_error":
-            # Raised by one of the validators above: already a French sentence.
+            # Raised by one of the validators above: already a sentence.
             message = str(item["msg"]).removeprefix("Value error, ")
         else:
-            message = "Valeur invalide ou manquante"
+            message = t("Valeur invalide ou manquante")
         messages.setdefault(field, message)
     return messages

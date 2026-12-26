@@ -4,6 +4,7 @@ Asset and its Envelope never change."""
 from sqlalchemy.orm import Session
 
 from app.calc import EUR
+from app.i18n import t
 from app.models import Asset, Envelope, Transaction
 from app.schemas import PROVIDER_FX_SOURCES, SaleForm
 from app.services import history
@@ -39,7 +40,9 @@ def delete_sale(session: Session, sale: Transaction) -> None:
 
 def _check_fx_rate(asset: Asset, form: SaleForm) -> None:
     if asset.currency != EUR and (form.fx_rate is None or form.fx_rate <= 0):
-        raise FormError("fx_rate", f"Taux de change EUR/{asset.currency} requis")
+        raise FormError(
+            "fx_rate", t("Taux de change EUR/{currency} requis", currency=asset.currency)
+        )
 
 
 def _apply_fields(sale: Transaction, form: SaleForm) -> None:

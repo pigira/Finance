@@ -287,7 +287,7 @@ def test_quote_in_another_currency_is_rejected(session: Session, settings: Setti
     )
     assert report.prices_failed == 1
     assert price_rows(session) == 0
-    assert "USD" in pricing.price_failures[1].message
+    assert "USD" in str(pricing.price_failures[1].message)
 
 
 def test_quote_unit_corrects_a_wrong_price_scale(session: Session, settings: Settings) -> None:

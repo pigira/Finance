@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import calc
+from app.i18n import t
 from app.models import Envelope, Transaction
 from app.schemas import EnvelopeForm
 from app.services.errors import FormError
@@ -39,7 +40,8 @@ DEFAULT_EXIT_TAX: dict[str, calc.ExitTax | None] = {
     "per": None,
 }
 
-# French labels of models.ENVELOPE_TYPES, in the order the form offers them.
+# Labels of models.ENVELOPE_TYPES, in the order the form offers them. Legal names: they are
+# not translated (GLOSSARY.md, "Interface language").
 ENVELOPE_TYPE_LABELS = {
     "cto": "CTO",
     "pea": "PEA",
@@ -130,7 +132,7 @@ def update_envelope(session: Session, envelope: Envelope, form: EnvelopeForm) ->
         )
     )
     if form.opening_date is not None and oldest is not None and oldest < form.opening_date:
-        raise FormError("opening_date", "Un achat de ce compte est antérieur à cette date")
+        raise FormError("opening_date", t("Un achat de ce compte est antérieur à cette date"))
     _apply_fields(envelope, form)
     session.commit()
     return envelope
@@ -141,15 +143,17 @@ def delete_envelope(session: Session, envelope: Envelope) -> None:
     if envelope.transactions:
         raise FormError(
             "form",
-            f"« {envelope.name} » contient des achats ou des ventes : supprimez-les d'abord, "
-            "ou déplacez les achats vers un autre compte.",
+            t(
+                "« {name} » contient des achats ou des ventes : supprimez-les d'abord, "
+                "ou déplacez les achats vers un autre compte.",
+                name=envelope.name,
+            ),
         )
     if envelope.income:
-        raise FormError(
-            "form", f"« {envelope.name} » contient des revenus : supprimez-les d'abord."
-        )
+        message = t("« {name} » contient des revenus : supprimez-les d'abord.", name=envelope.name)
+        raise FormError("form", message)
     if session.scalar(select(func.count()).select_from(Envelope)) == 1:
-        raise FormError("form", "Il faut au moins un compte pour enregistrer un achat.")
+        raise FormError("form", t("Il faut au moins un compte pour enregistrer un achat."))
     session.delete(envelope)
     session.commit()
 
@@ -157,7 +161,7 @@ def delete_envelope(session: Session, envelope: Envelope) -> None:
 def _check_name_is_free(session: Session, name: str, own_id: int | None = None) -> None:
     other = session.scalar(select(Envelope).where(Envelope.name == name))
     if other is not None and other.id != own_id:
-        raise FormError("name", "Un compte porte déjà ce nom")
+        raise FormError("name", t("Un compte porte déjà ce nom"))
 
 
 def _apply_fields(envelope: Envelope, form: EnvelopeForm) -> None:

@@ -9,6 +9,7 @@ from starlette.datastructures import UploadFile
 
 from app.config import Settings
 from app.db import get_session
+from app.i18n import t
 from app.models import Income
 from app.providers.base import FxProvider, PriceProvider
 from app.services import envelopes, income, income_import, pricing
@@ -60,7 +61,7 @@ def preview(
         if upload is not None:
             data = {"file_name": upload[0], "content": decode(upload[1])}
         elif not data.get("content"):
-            raise FormError("file", "Choisissez un fichier CSV")
+            raise FormError("file", t("Choisissez un fichier CSV"))
         plan = plan_import(session, settings, data["content"], data)
     except FormError as exc:
         return _render_upload(request, session, error=exc.message)
@@ -93,9 +94,9 @@ def confirm_import(
         plan = plan_import(session, settings, text, data)
         return _render_preview(request, session, plan, data, error=exc.message)
     if not is_done:
-        message = "L'aperçu a changé : vérifiez-le, puis importez."
+        message = t("L'aperçu a changé : vérifiez-le, puis importez.")
         if plan.signature == data.get("signature"):
-            message = "Aucune ligne à importer."
+            message = t("Aucune ligne à importer.")
         return _render_preview(request, session, plan, data, error=message)
 
     if any(row.is_reinvested for row in plan.to_import):
@@ -111,7 +112,7 @@ def delete_income(
     """HTMX: delete the row and answer with the page it was asked from."""
     row = session.get(Income, income_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Revenu introuvable")
+        raise HTTPException(status_code=404, detail=t("Revenu introuvable"))
     flash_error = None
     try:
         income.delete_income(session, row)

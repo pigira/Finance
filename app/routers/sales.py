@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number, format_quantity
+from app.i18n import t
 from app.models import Asset, Envelope, Transaction
 from app.providers.base import quoted_currency_code
-from app.schemas import SaleForm, french_errors
+from app.schemas import SaleForm, form_errors
 from app.services import history, sales
 from app.services.errors import FormError
 from app.timeutil import local_today
@@ -129,13 +130,13 @@ def _validate(data: dict[str, str], settings: Settings) -> SaleForm:
 def _messages(error: ValidationError | FormError) -> dict[str, str]:
     if isinstance(error, FormError):
         return {error.field: error.message}
-    return french_errors(error)
+    return form_errors(error)
 
 
 def _get_sale_or_404(session: Session, sale_id: int) -> Transaction:
     sale = session.get(Transaction, sale_id)
     if sale is None or not sale.is_sale:
-        raise HTTPException(status_code=404, detail="Vente introuvable")
+        raise HTTPException(status_code=404, detail=t("Vente introuvable"))
     return sale
 
 
@@ -146,7 +147,7 @@ def _get_position_or_404(
     asset = session.get(Asset, asset_id)
     envelope = session.get(Envelope, envelope_id)
     if asset is None or envelope is None or not history.open_quantities(asset, envelope):
-        raise HTTPException(status_code=404, detail="Position introuvable")
+        raise HTTPException(status_code=404, detail=t("Position introuvable"))
     return asset, envelope
 
 

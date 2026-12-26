@@ -18,7 +18,7 @@ from app.routers import settings as settings_pages  # `settings` is the configur
 from app.security import SameOriginMiddleware
 from app.services import backfill, expected, pricing
 from app.timeutil import freeze_today
-from app.web import STATIC_DIR, build_templates
+from app.web import STATIC_DIR, LanguageMiddleware, build_templates
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.fx_provider = build_fx_provider(settings)
     app.state.templates = build_templates(settings)
 
+    app.add_middleware(LanguageMiddleware)
     app.add_middleware(SameOriginMiddleware)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
 

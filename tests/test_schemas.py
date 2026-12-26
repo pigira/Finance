@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import LotForm, french_errors
+from app.schemas import LotForm, form_errors
 from tests.conftest import EUR_ETF_LOT, GBX_ETF_LOT, MANUAL_FUND_LOT, MSFT_LOT_A
 
 TODAY = {"today": date(2026, 11, 16)}
@@ -14,7 +14,7 @@ TODAY = {"today": date(2026, 11, 16)}
 def errors_of(values: dict[str, str]) -> dict[str, str]:
     with pytest.raises(ValidationError) as caught:
         LotForm.model_validate(values, context=TODAY)
-    return french_errors(caught.value)
+    return form_errors(caught.value)
 
 
 def test_french_decimals_and_dates_are_parsed() -> None:

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
+from app.i18n import N_, t
 from app.models import Asset, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
 from app.providers.base import ShareSplit
 from app.services import backfill, history, pricing
@@ -18,23 +19,23 @@ from app.splits import Close, Trade, match_quantities
 from app.timeutil import local_today
 
 PERIOD_LABELS = {
-    "1w": "1S",
-    "1m": "1M",
-    "3m": "3M",
-    "ytd": "YTD",
-    "1y": "1A",
-    "5y": "5A",
-    "all": "Depuis l'achat",
+    "1w": N_("1S"),
+    "1m": N_("1M"),
+    "3m": N_("3M"),
+    "ytd": N_("YTD"),
+    "1y": N_("1A"),
+    "5y": N_("5A"),
+    "all": N_("Depuis l'achat"),
 }
 # Name of the Period gain, by code of Period.
 GAIN_LABELS = {
-    "1w": "Gain 1 semaine",
-    "1m": "Gain 1 mois",
-    "3m": "Gain 3 mois",
-    "ytd": "Gain YTD",
-    "1y": "Gain 1 an",
-    "5y": "Gain 5 ans",
-    "all": "Gain depuis l'achat",
+    "1w": N_("Gain 1 semaine"),
+    "1m": N_("Gain 1 mois"),
+    "3m": N_("Gain 3 mois"),
+    "ytd": N_("Gain YTD"),
+    "1y": N_("Gain 1 an"),
+    "5y": N_("Gain 5 ans"),
+    "all": N_("Gain depuis l'achat"),
 }
 
 
@@ -189,7 +190,7 @@ class Histories:
         return CurveView(
             points=curve.points,
             periods=[
-                Period(code, PERIOD_LABELS[code], start)
+                Period(code, t(PERIOD_LABELS[code]), start)
                 for code, start in selected.holdings.starts.items()
             ],
             gains=curve.gains,
@@ -302,7 +303,10 @@ def _failed(assets: Iterable[Asset]) -> list[str]:
     # With the ticker: the same security may be there under two listings.
     names = {("price", asset.id): f"{asset.name}, {asset.ticker}" for asset in assets}
     names |= {("split", asset.id): names["price", asset.id] for asset in assets}
-    names |= {("fx", asset.currency): f"taux EUR/{asset.currency}" for asset in assets}
+    names |= {
+        ("fx", asset.currency): t("taux EUR/{currency}", currency=asset.currency)
+        for asset in assets
+    }
     return list(dict.fromkeys(name for key, name in names.items() if key in backfill.failures))
 
 
