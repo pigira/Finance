@@ -5,10 +5,12 @@ An Asset already known keeps its properties: the file only describes the new one
 """
 
 import hashlib
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import accumulate
 from threading import Lock
 
 from sqlalchemy import select
@@ -18,7 +20,7 @@ from app import calc
 from app.calc import EUR
 from app.config import Settings
 from app.i18n import t
-from app.models import Asset, Envelope, Transaction
+from app.models import Asset, Envelope, PriceHistory, Transaction
 from app.providers.base import FxProvider, FxQuote
 from app.services import history, income, lots, pricing, transaction_file
 from app.services.csv_file import FileRow
@@ -48,6 +50,7 @@ class PlannedRow:
     reason: str | None = None  # why it is blocked or refused
     warnings: list[str] = field(default_factory=list)
     stored_copies: int = 0
+    is_copy: bool = False  # it can be ticked, and still is one once refused for being in excess
     is_accepted: bool = False  # a copy that is ticked
 
     @property
@@ -99,10 +102,13 @@ def plan_import(
     file_rows = transaction_file.read(text, local_today(settings.display_timezone))
     envelopes = {envelope.name: envelope for envelope in session.scalars(select(Envelope))}
     assets = {(asset.isin, asset.exchange): asset for asset in session.scalars(select(Asset))}
-    # The currency of each listing: as stored, or that of its first purchase in the file.
+    # The currency of each listing: as stored, or that of its first valid purchase in the file.
     currencies = {listing: asset.currency for listing, asset in assets.items()}
     for entry in (row.entry for row in file_rows):
-        if entry and not entry.is_sale and entry.envelope_name in envelopes:
+        if entry is None or entry.is_sale:
+            continue
+        envelope = envelopes.get(entry.envelope_name)
+        if envelope is not None and not _is_before_opening(entry, envelope):
             currencies.setdefault(entry.listing, entry.form.currency)
     stored = Counter(
         _key_of_stored(row)
@@ -140,6 +146,7 @@ def plan_import(
         elif rank > 0 and (not entry.transaction_id or entry.transaction_id in ids[key]):
             plan.status = DUPLICATE
         ids[key].add(entry.transaction_id)
+        plan.is_copy = plan.status != NEW
         plan.is_accepted = f"{ACCEPT_CHOICE}{row.line}" in choices
         plan.warnings = _warnings(plan, currencies)
     _refuse_oversold(planned)
@@ -166,12 +173,17 @@ def _rounded(day: date, *numbers: float) -> Key:
     return (day, *(round(number, 8) for number in numbers))
 
 
+def _is_before_opening(entry: TransactionEntry, envelope: Envelope) -> bool:
+    """A purchase dated before its Envelope was opened."""
+    opened_on = envelope.opening_date
+    return not entry.is_sale and opened_on is not None and entry.form.trade_date < opened_on
+
+
 def _why_refused(
     entry: TransactionEntry, envelope: Envelope, currencies: dict[Listing, str]
 ) -> str | None:
     form = entry.form
-    opened_on = envelope.opening_date
-    if not entry.is_sale and opened_on is not None and form.trade_date < opened_on:
+    if _is_before_opening(entry, envelope):
         return t("Date antérieure à l'ouverture du compte")
     currency = currencies.get(entry.listing, form.currency)
     if currency != form.currency:
@@ -206,19 +218,50 @@ def _refuse_oversold(planned: list[PlannedRow]) -> None:
             for transaction in (asset.transactions if asset else [])
             if transaction.envelope_id == envelope_id
         ]
-        movements = history.movements(stored)
-        movements += [_movement(row) for row in rows if not row.entry.is_sale]
-        if not calc.allocate(movements + [_movement(row) for row in sales]).oversold:
-            continue
+        lots = [_movement(row) for row in rows if not row.entry.is_sale]
+        room = _Room(history.movements(stored) + lots)
         # One by one, the oldest first: only those in excess are refused.
         for row in sorted(sales, key=lambda row: row.entry.form.trade_date):
             movement = _movement(row)
-            oversold = calc.allocate([*movements, movement]).oversold
-            if oversold:
+            oversold = room.sell(movement)
+            if oversold is not None:
                 row.status = REFUSED
-                row.reason = history.oversold_error(oversold, movement.key).private_message
-            else:
-                movements.append(movement)
+                error = history.oversold_error([oversold], movement.key)
+                row.reason = error.private_message
+
+
+class _Room:
+    """What can still be sold of a Position, whose Sales are added the oldest first. The same
+    answer as calc.allocate, without replaying the whole Position for each of them."""
+
+    def __init__(self, movements: list[calc.Movement]) -> None:
+        self._movements = calc.in_fifo_order(movements)
+        self._days = [movement.trade_date for movement in self._movements]
+        self._held: list[float] = []  # after each movement
+        held = 0.0
+        for movement in self._movements:
+            quantity = movement.content.quantity
+            held += quantity if isinstance(movement.content, calc.Lot) else -quantity
+            if abs(held) <= calc.QUANTITY_TOLERANCE:
+                held = 0.0  # drops float residues
+            self._held.append(held)
+        # The least that is held from each movement on.
+        self._least = list(accumulate(reversed(self._held), min))[::-1]
+        self._sold = 0.0  # by the Sales added so far: none is later than the next one
+
+    def sell(self, sale: calc.Movement) -> calc.Movement | None:
+        """Add this Sale; or, when there is not enough for it, the first Sale left without
+        enough shares: this one, or a stored one that comes after it."""
+        needed = self._sold + sale.content.quantity - calc.QUANTITY_TOLERANCE
+        after = bisect_right(self._days, sale.trade_date)
+        held = self._held[after - 1] if after else 0.0
+        if held < needed:
+            return sale
+        if after < len(self._least) and self._least[after] < needed:
+            later = range(after, len(self._held))
+            return self._movements[next(n for n in later if self._held[n] < needed)]
+        self._sold += sale.content.quantity
+        return None
 
 
 def _movement(row: PlannedRow) -> calc.Movement:
@@ -256,7 +299,7 @@ def run_import(
         # First every rate: looking one up commits it to the cache.
         rates = rates_for_import(session, fx_provider, settings, needed)
         try:
-            _save(session, plan.to_import, rates)
+            _save(session, plan, rates)
             session.commit()
         except Exception:
             session.rollback()
@@ -266,10 +309,12 @@ def run_import(
 
 def _save(
     session: Session,
-    rows: list[PlannedRow],
+    plan: ImportPlan,
     rates: dict[tuple[str, date], FxQuote],
 ) -> None:
+    rows = plan.to_import
     created = _create_assets(session, rows)
+    _store_typed_prices(session, plan, created)
     # In the order of the file, which breaks the ties of a day.
     for row in rows:
         asset = row.asset or created[row.entry.listing]
@@ -311,12 +356,27 @@ def _create_assets(session: Session, rows: list[PlannedRow]) -> dict[Listing, As
         session.add(asset)
         created[listing] = asset
     session.flush()  # the prices need the ids
-    for listing, asset in created.items():
-        if asset.manual_price:
-            for entry in by_listing[listing]:
-                for day, price in entry.typed_prices.items():
-                    pricing.store_price(session, asset.id, day, price, "manual", utc_now())
     return created
+
+
+def _store_typed_prices(session: Session, plan: ImportPlan, created: dict[Listing, Asset]) -> None:
+    """The typed prices of the Assets the import is about. An export writes them on a single row,
+    which may itself be left out: they are read from every valid one. A known Asset only gains
+    the days it lacks."""
+    assets = created | {row.entry.listing: row.asset for row in plan.to_import if row.asset}
+    typed: dict[Listing, dict[date, float]] = defaultdict(dict)
+    for entry in (row.entry for row in plan.rows):
+        if entry is not None and entry.typed_prices:
+            typed[entry.listing].update(entry.typed_prices)
+    for listing, asset in assets.items():
+        if not asset.manual_price or listing not in typed:
+            continue
+        of_asset = select(PriceHistory.price_date).where(PriceHistory.asset_id == asset.id)
+        known_days = set(session.scalars(of_asset))
+        for day, price in typed[listing].items():
+            if day not in known_days:
+                raw_price = price / asset.price_scale
+                pricing.store_price(session, asset.id, day, raw_price, "manual", utc_now())
 
 
 def _first(values):

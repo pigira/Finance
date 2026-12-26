@@ -3,6 +3,8 @@
 All rates are EUR-based: units of foreign currency per 1 EUR.
 """
 
+from bisect import bisect_right
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.orm import Session
@@ -108,6 +110,7 @@ def rates_for_import(
 ) -> dict[tuple[str, date], FxQuote]:
     """The rate of each (currency, day), EUR aside. Raises FormError when one is missing: an
     import saves everything or nothing."""
+    _cache_past_rates(session, provider, settings, needed)
     rates = {}
     for currency, day in sorted(needed):
         if currency == EUR:
@@ -125,3 +128,31 @@ def rates_for_import(
                 ),
             ) from None
     return rates
+
+
+def _cache_past_rates(
+    session: Session, provider: FxProvider, settings: Settings, needed: set[tuple[str, date]]
+) -> None:
+    """Fetch the past rates that are not cached yet with one request per currency: a file may
+    hold hundreds of days. What cannot be found this way is left to `get_rate_for_date`, and so
+    is the rate of today, which a range may not have yet."""
+    today = local_today(settings.display_timezone)
+    missing: dict[str, list[date]] = defaultdict(list)
+    for currency, day in sorted(needed):
+        if currency != EUR and day < today and session.get(FxRate, (currency, day)) is None:
+            missing[currency].append(day)
+    for currency, days in missing.items():
+        if len(days) == 1:
+            continue
+        lookback = timedelta(days=MAX_LOOKBACK_DAYS)
+        try:
+            quotes = provider.get_rates(currency, days[0] - lookback, days[-1])
+        except ProviderError:
+            continue
+        published = [quote.rate_date for quote in quotes]  # oldest first
+        now = utc_now()
+        for day in days:
+            position = bisect_right(published, day)
+            if position and day - published[position - 1] <= lookback:
+                store_rate(session, quotes[position - 1], rate_date=day, fetched_at=now)
+        session.commit()

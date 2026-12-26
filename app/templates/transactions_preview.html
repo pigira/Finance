@@ -78,7 +78,7 @@
 
 {% block actions %}
 {% if new or duplicates or known %}{{ import_button() }}{% endif %}
-{% if blocked or duplicates or known %}{{ update_button(preview_url) }}{% endif %}
+{% if blocked or duplicates or known or refused | selectattr("is_copy") | list %}{{ update_button(preview_url) }}{% endif %}
 {% endblock %}
 
 {% block actions_hint %}
@@ -87,7 +87,7 @@
 
 {% block rows %}
 {{ refused_section(blocked, recalled, id="blocked", title=t("Bloquées ({count})", count=blocked | length), note=t("Leur compte n'existe pas dans {app}.", app=app_name)) }}
-{{ refused_section(refused, recalled) }}
+{{ refused_section(refused, recalled, accept_name=names.ACCEPT_CHOICE) }}
 {{ plan_section("duplicates", t("Doublons dans le fichier"), t("Identiques à une autre ligne du fichier : cochez celles qui sont de vraies opérations."), duplicates) }}
 {{ plan_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
 {{ plan_section("known", t("Déjà présentes"), t("Identiques à une opération enregistrée : laissées de côté, sauf celles que vous cochez."), known) }}

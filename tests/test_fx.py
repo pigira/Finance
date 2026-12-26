@@ -1,6 +1,6 @@
 """FX lookup: weekend/holiday fallback, caching, Frankfurter payloads."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
@@ -12,7 +12,13 @@ from app.providers import FallbackFxProvider
 from app.providers.base import FxProvider, FxQuote, ProviderError
 from app.providers.frankfurter import FrankfurterProvider
 from app.providers.mock import MockFxProvider
-from app.services.fx import MAX_LOOKBACK_DAYS, fetch_rate_with_lookback, get_rate_for_date
+from app.services.fx import (
+    MAX_LOOKBACK_DAYS,
+    fetch_rate_with_lookback,
+    get_rate_for_date,
+    rates_for_import,
+)
+from app.timeutil import local_today
 
 FRIDAY = date(2024, 3, 15)
 SATURDAY = date(2024, 3, 16)
@@ -246,3 +252,61 @@ def test_fallback_failure_is_reported() -> None:
     provider = FallbackFxProvider(primary=BrokenFx(), fallback=BrokenFx())
     with pytest.raises(ProviderError):
         provider.get_rate("USD", FRIDAY)
+
+
+# ---- the rates of an import ---------------------------------------------------------
+
+
+class CountingFx(BusinessDaysOnlyFx):
+    """Knows nothing before 2010 by range, as if a provider had a gap."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ranges: list[tuple[str, date, date]] = []
+
+    def get_rates(self, currency: str, start: date, end: date) -> list[FxQuote]:
+        self.ranges.append((currency, start, end))
+        days = [start + timedelta(days=n) for n in range((end - start).days + 1)]
+        return [
+            FxQuote(currency, day, 1.0 + day.day / 1000, self.name)
+            for day in days
+            if day.weekday() < 5 and day.year >= 2010
+        ]
+
+
+def test_an_import_asks_once_per_currency(session: Session, settings: Settings) -> None:
+    provider = CountingFx()
+    days = [date(2023, 1, 1) + timedelta(days=n) for n in range(400)]
+    needed = {(currency, day) for currency in ("USD", "GBP") for day in days} | {("EUR", days[0])}
+    rates = rates_for_import(session, provider, settings, needed)
+    assert [currency for currency, _, _ in provider.ranges] == ["GBP", "USD"]
+    assert provider.asked == []  # no day on its own
+
+    assert len(rates) == 800
+    assert rates["USD", date(2023, 3, 15)].rate == 1.015
+    # A weekend has the rate of the Friday before it, even on the first day asked for.
+    assert rates["USD", date(2023, 3, 19)].rate == 1.017
+    assert rates["USD", date(2023, 1, 1)].rate == 1.030
+
+    # They are cached.
+    assert rates_for_import(session, BrokenFx(), settings, needed).keys() == rates.keys()
+
+
+def test_a_day_the_range_lacks_is_asked_for_on_its_own(
+    session: Session, settings: Settings
+) -> None:
+    provider = CountingFx()
+    old, recent = date(2009, 6, 3), date(2023, 3, 15)
+    rates = rates_for_import(session, provider, settings, {("USD", old), ("USD", recent)})
+    assert provider.asked == [old]
+    assert rates["USD", old].rate == 1.003
+
+
+def test_the_rate_of_today_is_asked_for_on_its_own(session: Session, settings: Settings) -> None:
+    """A provider has a more recent one than the last of a range."""
+    provider = CountingFx()
+    today = local_today(settings.display_timezone)
+    days = {today, today - timedelta(days=30), today - timedelta(days=60)}
+    rates_for_import(session, provider, settings, {("USD", day) for day in days})
+    assert provider.asked[0] == today
+    assert provider.ranges[0][2] == today - timedelta(days=30)

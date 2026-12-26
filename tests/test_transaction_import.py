@@ -1,5 +1,7 @@
 """Importing purchases and Sales from a CSV file: preview, duplicates, refusals, FX rates."""
 
+import re
+import time
 from datetime import date
 from html import unescape
 
@@ -141,6 +143,16 @@ def test_a_refused_sale_does_not_choose_the_currency(importer: Importer) -> None
     assert importer.refused(page).keys() == {2}
 
 
+def test_a_refused_purchase_does_not_choose_the_currency(
+    importer: Importer, session: Session
+) -> None:
+    session.scalar(select(Envelope)).opening_date = date(2024, 1, 1)
+    session.commit()
+    too_early = row(currency="USD", fx_rate="1.1", trade_date="2023-06-01")
+    refused = importer.refused(importer.preview(HEADER + too_early + BUY))
+    assert refused == {2: "Date antérieure à l'ouverture du compte"}
+
+
 # ---- duplicates -------------------------------------------------------------------
 
 
@@ -243,6 +255,18 @@ def test_only_the_sales_in_excess_are_refused(importer: Importer) -> None:
     assert importer.refused(page) == {3: OVERSOLD, 5: OVERSOLD}  # the one of February goes first
 
 
+def test_a_sale_in_excess_does_not_slow_down_a_large_file(importer: Importer) -> None:
+    """It took 17 s when the whole Position was replayed for each Sale."""
+    days = range(1500)
+    buys = [row(quantity="1", unit_price=f"{day + 1}") for day in days]
+    sale = {"type": "sell", "trade_date": "2024-03-01", "quantity": "1"}
+    sales = [row(**sale, unit_price=f"{day + 1}") for day in days]
+    started = time.perf_counter()
+    page = importer.preview(HEADER + "".join(buys + sales) + row(**sale, unit_price="9999"))
+    assert time.perf_counter() - started < 6
+    assert importer.refused(page) == {3002: OVERSOLD}
+
+
 def test_a_sale_needs_its_purchase_in_the_same_envelope(
     importer: Importer, client: TestClient
 ) -> None:
@@ -255,6 +279,40 @@ def test_a_sale_that_depends_on_an_accepted_copy_is_shown_again(importer: Import
     text = HEADER + BUY + BUY + row(type="sell", trade_date="2024-03-01", quantity="15")
     assert importer.refused(importer.preview(text)) == {4: OVERSOLD}
     assert importer.run(text, **{"accept:3": "1"}) == 3
+
+
+def test_an_accepted_copy_in_excess_is_shown_once_and_keeps_its_tick(
+    importer: Importer, session: Session
+) -> None:
+    """As a browser does: each confirmation sends what the page before it holds."""
+    sale = row(type="sell", trade_date="2024-03-01", quantity="8")
+    importer.run(HEADER + BUY + sale)
+    text = HEADER + BUY + sale + row(**USD)
+
+    def send(page: str, **ticked: str):
+        signature = re.search(r'name="signature" value="(\w+)"', page)[1]
+        data = {"content": text, "signature": signature, **ticked}
+        return importer.client.post(importer.url, data=data, follow_redirects=False)
+
+    answer = send(importer.preview(text), **{"accept:3": "1"})
+    assert answer.status_code == 422
+    page = unescape(answer.text)
+    assert OVERSOLD in importer.refused(page)[3]
+    ticked = re.findall(r'<input type="checkbox" name="(accept:\d+)" value="1" checked>', page)
+    assert ticked == ["accept:3"]
+
+    assert send(page, **dict.fromkeys(ticked, "1")).status_code == 303
+    assert [kind for kind, _, _ in stored(session)] == ["buy", "sell", "buy"]
+
+
+def test_a_refused_copy_can_be_unticked(importer: Importer) -> None:
+    sale = row(type="sell", trade_date="2024-03-01", quantity="8")
+    importer.run(HEADER + BUY + sale)
+    page = importer.preview(HEADER + sale, **{"accept:2": "1"})
+    assert importer.counts(page)["Refusées"] == 1
+    assert "Mettre à jour l'aperçu" in page
+    # A row refused for itself has nothing to tick.
+    assert "accept:" not in importer.preview(HEADER + row(type="sell", quantity="11"))
 
 
 def test_an_import_confirmed_on_another_preview_is_shown_again(
@@ -360,6 +418,33 @@ def test_pence_and_manual_prices(importer: Importer, session: Session) -> None:
     assert (pence.currency, pence.price_scale, pence.manual_price) == ("GBP", 0.01, False)
     # Without a ticker nothing can be asked for: the price is typed by hand.
     assert (fund_asset.ticker, fund_asset.manual_price) == (None, True)
+
+
+def typed_prices(session: Session) -> dict[date, float]:
+    session.expire_all()
+    rows = session.scalars(select(PriceHistory).where(PriceHistory.source == "manual"))
+    return {row.price_date: row.price for row in rows}
+
+
+FUND = {"isin": "ZZ000PECULE5", "ticker": "", "exchange": "", "asset_type": "fund"}
+
+
+def test_the_typed_prices_are_kept_when_their_row_is_left_out(
+    importer: Importer, session: Session
+) -> None:
+    """The export writes them on one row of the Asset, whose Envelope may be missing."""
+    blocked = row(**FUND, envelope="PEA Démo", typed_prices="2024-06-01=13.0 2024-11-16=14.1")
+    assert importer.run(HEADER + blocked + row(**FUND, trade_date="2024-02-01")) == 1
+    assert typed_prices(session) == {date(2024, 6, 1): 13.0, date(2024, 11, 16): 14.1}
+
+
+def test_a_known_asset_only_gains_the_typed_prices_it_lacks(
+    importer: Importer, session: Session
+) -> None:
+    importer.run(HEADER + row(**FUND, typed_prices="2024-06-01=13.0"))
+    again = row(**FUND, trade_date="2024-02-01", typed_prices="2024-06-01=99 2024-11-16=14.1")
+    assert importer.run(HEADER + again) == 1
+    assert typed_prices(session) == {date(2024, 6, 1): 13.0, date(2024, 11, 16): 14.1}
 
 
 def test_an_older_export_is_read(importer: Importer, session: Session, client: TestClient) -> None:
