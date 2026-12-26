@@ -1,0 +1,14 @@
+{% extends "import_upload.html" %}
+{% block title %}{{ t("Importer des comptes") }}{% endblock %}
+{% block heading %}{{ t("Importer des comptes") }}{% endblock %}
+{% block note %}{{ t("Vos comptes, avec leurs frais et leur fiscalité.") }}{% endblock %}
+{% block preview_url %}/import/envelopes/preview{% endblock %}
+{% block template_url %}/import/envelopes/template.csv{% endblock %}
+
+{% block done %}{{ tn(imported, "{count} compte importé.", "{count} comptes importés.") }} <a href="/import/transactions">{{ t("Importer des achats et des ventes") }}</a>{% endblock %}
+
+{% block rules %}
+<li>{{ t("Colonnes obligatoires :") }} <code>name</code>, <code>envelope_type</code>.</li>
+<li>{{ t("<strong>envelope_type</strong> : <code>pea</code>, <code>pea_pme</code>, <code>cto</code>, <code>assurance_vie</code> ou <code>per</code>.") }}</li>
+<li>{{ t("Les colonnes en <strong>_pct</strong> sont des pourcentages, celles en <strong>_eur</strong> des montants en euros. Une case vide est un frais inexistant ou une fiscalité inconnue.") }}</li>
+{% endblock %}

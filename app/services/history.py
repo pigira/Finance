@@ -4,7 +4,7 @@ Everything about Sales is derived from it on every read (see docs/adr/0001): whi
 are still open, and whether a change would leave a Sale without enough shares to sell.
 """
 
-from collections.abc import Iterable
+from collections.abc import Hashable, Iterable
 from dataclasses import replace
 from datetime import date
 
@@ -129,11 +129,16 @@ def _refuse_oversold(entries: _Entries, envelope_ids: set[int], changed: int | N
     if not oversold:
         return
 
+    raise oversold_error(oversold, changed)
+
+
+def oversold_error(oversold: list[calc.Movement], changed: Hashable) -> FormError:
+    """What to say of a change, of the movement `changed`, that leaves these Sales `oversold`."""
     first = min(oversold, key=lambda movement: movement.trade_date)
     if first.key == changed:
-        raise FormError("quantity", t("Quantité supérieure à la position ouverte à cette date"))
+        return FormError("quantity", t("Quantité supérieure à la position ouverte à cette date"))
     day = format_date(first.trade_date)
-    raise FormError(
+    return FormError(
         "form",
         t(
             "Modification refusée : la vente du {date} (quantité {quantity}) "
@@ -180,6 +185,11 @@ def _movement(transaction: Transaction, fallback_rate: float = 1.0) -> calc.Move
 
 
 def _movement_of_form(key: int | None, form: LotForm | SaleForm) -> calc.Movement:
+    return movement_of_form(key, form, calc.Sale if isinstance(form, SaleForm) else calc.Lot)
+
+
+def movement_of_form(
+    key: Hashable, form: LotForm | SaleForm, kind: type[calc.Lot] | type[calc.Sale]
+) -> calc.Movement:
     """What the form would save, as far as the Open quantity goes: rates play no part."""
-    kind = calc.Sale if isinstance(form, SaleForm) else calc.Lot
     return calc.Movement(key, form.trade_date, kind(form.quantity, form.unit_price, form.fees, 1.0))

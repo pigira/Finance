@@ -13,11 +13,13 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   their realized P/L, including those of positions sold in full, which leave the
   rest of the dashboard.
 - **Income** ("Revenus": dividends, reinvested dividends, interest, compensation) is imported from a
-  CSV file ("Importer des revenus", in Paramètres). A preview shows what each row will do before
+  CSV file ("Importer des dividendes", in Paramètres). A preview shows what each row will do before
   anything is written, and importing the same file twice adds nothing. A reinvested dividend
   creates its DRIP purchase, or is attached to the one you already typed. Income is listed on the
   dashboard and on the page of its asset. It counts in the total gain, the total performance and
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
+- **CSV imports** (Paramètres): purchases and sales, Envelopes and income, each with a template to
+  download and the same preview. The three exports rebuild everything in an empty database.
 - **Dividends** ("Dividendes", in the navigation): what was received this year and in total (net),
   what is expected over 12 months (gross) and the yield on cost; those that should
   have been paid and were not ("En attente"); a chart of the dividends expected month by month,
@@ -261,10 +263,54 @@ On Windows, the equivalent is a Task Scheduler task running
 `.venv\Scripts\python.exe -m app.refresh` with the project folder as its
 start directory.
 
-## Importing income
+## Importing from CSV files
 
-The file is a CSV in UTF-8, with semicolons, decimal points, ISO dates and these columns
-(`fixtures/dividendes_demo.csv` is an example):
+Paramètres groups three imports, each with a template to download. Import them in this order:
+
+| Import | Page | Format |
+|---|---|---|
+| Accounts ("Importer des comptes") | `/import/envelopes` | the one of `/export/envelopes.csv` |
+| Purchases and sales ("Importer des achats et des ventes") | `/import/transactions` | the one of `/export/transactions.csv` |
+| Dividends, interest and compensation ("Importer des dividendes") | `/income/import` | the one of `/export/income.csv` |
+
+What they have in common:
+
+- A preview says what each row will do. Nothing is written before you confirm it, then everything
+  it announces is saved, or nothing.
+- The file is in UTF-8. Commas separate the columns, with decimal points and `yyyy-mm-dd` dates;
+  or semicolons do, and decimal commas and `dd/mm/yyyy` dates are read too: in a French Excel,
+  save as "CSV UTF-8". The order of the columns is free.
+- The example rows of a template are recognised by their account, `EXEMPLE - ligne a supprimer`,
+  and never imported. Put the name of your own account there.
+- Importing the same file twice adds nothing.
+- An invalid row is reported with its line number and left out; the others can still be imported.
+
+### Accounts
+
+Only `name` and `envelope_type` are required. Names are unique: a row whose name is already taken
+is left out when it says the same, refused otherwise. The "Compte par défaut" of a new database, if
+you never used or changed it, gives way to the accounts of the file.
+
+### Purchases and sales
+
+- Required: `isin`, `name`, `asset_type`, `currency`, `type` (`buy` or `sell`), `trade_date`,
+  `quantity`, `unit_price`, `envelope`. The technical columns of the export are optional.
+- `envelope` is the name of an existing account; otherwise the row is blocked until you create or
+  import it.
+- A row identical to a purchase or sale already saved, or to another row of the file, is left out
+  unless you tick it. Rows of one file with different `transaction_id` are different orders.
+- A sale above the open quantity at its date is refused. The whole file is judged together with what
+  is already saved, purchases before sales on the same day.
+- An empty `fx_rate` is fetched at the trade date. If one cannot be, nothing is saved.
+- `currency` is `GBX` for an asset quoted in pence, or `GBP` with a `price_scale` of 0.01. The
+  prices of the file are in pounds either way.
+- Without a `ticker`, the price of the asset is typed by hand (`manual_price` is 1). The last price
+  typed is in `typed_price` and `typed_price_date`.
+- An asset already known keeps its name, ticker and other properties.
+
+### Dividends and other income
+
+These columns are required (`fixtures/dividendes_demo.csv` is an example):
 
 ```
 date_paiement;compte;type;titre;isin;devise;brut;retenue;net;parts_reinvesties;valeur_liquidative;source
@@ -276,8 +322,7 @@ date_paiement;compte;type;titre;isin;devise;brut;retenue;net;parts_reinvesties;v
 - `compte` is the name of an account; the preview asks which one an unknown name stands for.
 - `parts_reinvesties` and `valeur_liquidative` are for a reinvested dividend, whose asset must
   already have a purchase in that account.
-- An invalid row is reported and left out; the others can still be imported. Two identical rows
-  in one file are reported as a duplicate, imported only if you tick it.
+- Two identical rows in one file are reported as a duplicate, imported only if you tick it.
 - An income whose asset was never bought in that account is kept without an asset, and attached
   when you enter the first purchase.
 
@@ -302,8 +347,12 @@ To restore, stop the app and copy the backup over `data/portfolio.db`.
 As a second, human-readable safety net, **Paramètres > Exporter CSV** downloads
 every purchase and sale (also available at `/export/transactions.csv`), and **Exporter les
 comptes** every Envelope with its fees and exit tax (`/export/envelopes.csv`). **Exporter les
-revenus** (`/export/income.csv`) writes a file that can be imported again. The CSV holds
-what you typed; prices and rates are a cache and can always be fetched again.
+revenus** (`/export/income.csv`) the income. The CSV holds what you typed; prices and rates are a
+cache and can always be fetched again.
+
+To rebuild everything in an empty database, import the three files: accounts, then purchases and
+sales, then income. What is lost: the ids, the creation dates, and the prices typed by hand before
+the last one. Two income rows that are identical have to be ticked again.
 
 ## Tests and lint
 
@@ -413,10 +462,12 @@ app/
   services/          pricing.py (refresh), backfill.py (past prices), fetching.py, fx.py, portfolio.py, lots.py, sales.py,
                      history.py (replays purchases and sales),
                      curves.py (value over time, its parts, period gains), envelopes.py, export.py,
+                     csv_file.py (reading any CSV file), import_templates.py,
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
+                     transaction_file.py, transaction_import.py, envelope_import.py (same roles),
                      expected.py (published dividends: refresh, what is expected),
                      dividends_page.py (what "Dividendes" shows)
-  routers/           pages.py, lots.py, sales.py, income.py, settings.py (Paramètres, Comptes),
+  routers/           pages.py, lots.py, sales.py, income.py, imports.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh

@@ -1,47 +1,15 @@
-{% extends "base.html" %}
-{% from "macros.html" import icon, language_field %}
-{% block title %}{{ t("Importer des revenus") }}{% endblock %}
-{% block heading %}{{ t("Importer des revenus") }}{% endblock %}
+{% extends "import_upload.html" %}
+{% block title %}{{ t("Importer des dividendes") }}{% endblock %}
+{% block heading %}{{ t("Importer des dividendes") }}{% endblock %}
+{% block note %}{{ t("Dividendes, dividendes réinvestis, intérêts et indemnités versés par vos courtiers.") }}{% endblock %}
+{% block preview_url %}/income/preview{% endblock %}
+{% block template_url %}/income/import/template.csv{% endblock %}
 
-{% block content %}
-<div class="settings">
-  {% if imported is not none %}
-  <p class="notice" role="status">{{ icon("check") }}<span>{{ tn(imported, "{count} revenu importé.", "{count} revenus importés.") }} <a href="/">{{ t("Voir le portefeuille") }}</a></span></p>
-  {% endif %}
-  {% if error %}
-  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ error }}</p>
-  {% endif %}
+{% block done %}{{ tn(imported, "{count} revenu importé.", "{count} revenus importés.") }} <a href="/">{{ t("Voir le portefeuille") }}</a>{% endblock %}
 
-  <section class="card" aria-labelledby="file-title">
-    <header class="card-header">
-      <h2 id="file-title" class="card-title">{{ t("Fichier CSV") }}</h2>
-      <p class="card-note">{{ t("Dividendes, dividendes réinvestis, intérêts et indemnités versés par vos courtiers.") }}</p>
-    </header>
-    <form method="post" action="/income/preview" enctype="multipart/form-data">
-      {{ language_field() }}
-      <div class="field">
-        <label for="file">{{ t("Fichier") }}</label>
-        <input id="file" name="file" type="file" accept=".csv,text/csv" required aria-describedby="file-hint">
-        <p class="hint" id="file-hint">{{ t("Rien n'est enregistré avant votre validation : vous verrez d'abord un aperçu.") }}</p>
-      </div>
-      <p class="settings-actions">
-        <button type="submit" class="btn btn-primary">{{ t("Voir l'aperçu") }}</button>
-        <a class="btn" href="/settings">{{ t("Annuler") }}</a>
-      </p>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="format-title">
-    <header class="card-header">
-      <h2 id="format-title" class="card-title">{{ t("Format attendu") }}</h2>
-    </header>
-    <p>{{ t("Séparateur point-virgule, point décimal, dates aaaa-mm-jj, encodage UTF-8. Colonnes :") }}</p>
-    <p class="income-columns"><code>{{ columns | join(";") }}</code></p>
-    <ul class="income-rules">
-      <li>{{ t("<strong>type</strong> : <code>dividende</code>, <code>dividende_reinvesti</code>, <code>interet</code> ou <code>indemnite</code>.") }}</li>
-      <li>{{ t("<strong>retenue</strong> : négative pour un remboursement. Un <strong>net</strong> négatif est une annulation.") }}</li>
-      <li>{{ t("<strong>parts_reinvesties</strong> et <strong>valeur_liquidative</strong> : pour un dividende réinvesti seulement.") }}</li>
-    </ul>
-  </section>
-</div>
+{% block rules %}
+<li>{{ t("Colonnes obligatoires :") }} <code>{{ columns | join(";") }}</code></li>
+<li>{{ t("<strong>type</strong> : <code>dividende</code>, <code>dividende_reinvesti</code>, <code>interet</code> ou <code>indemnite</code>.") }}</li>
+<li>{{ t("<strong>retenue</strong> : négative pour un remboursement. Un <strong>net</strong> négatif est une annulation.") }}</li>
+<li>{{ t("<strong>parts_reinvesties</strong> et <strong>valeur_liquidative</strong> : pour un dividende réinvesti seulement.") }}</li>
 {% endblock %}

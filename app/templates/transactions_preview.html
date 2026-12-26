@@ -1,0 +1,94 @@
+{% extends "import_preview.html" %}
+{% from "macros.html" import icon %}
+{% from "import_macros.html" import accept_box, count, import_button, refused_section, update_button with context %}
+
+{% set new = plan.of_status("new") %}
+{% set duplicates = plan.of_status("duplicate") %}
+{% set blocked = plan.of_status("blocked") %}
+{% set refused = plan.of_status("refused") %}
+{% set known = plan.of_status("known") %}
+{% set recalled = ["trade_date", "type", "name", "isin", "envelope"] %}
+
+{% macro plan_section(id, title, note, rows) -%}
+{% if rows %}
+<section class="card positions-card" aria-labelledby="{{ id }}-title">
+  <header class="card-header">
+    <h2 id="{{ id }}-title" class="card-title">{{ title }} ({{ rows | length }})</h2>
+    <p class="card-note">{{ note }}</p>
+  </header>
+  <table class="positions sales income">
+    <caption class="sr-only">{{ title }}</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="col-date">{{ t("Date") }}</th>
+        <th scope="col" class="col-asset">{{ t("Actif") }}</th>
+        <th scope="col" class="col-envelope">{{ t("Compte") }}</th>
+        <th scope="col">{{ t("Quantité") }}</th>
+        <th scope="col">{{ t("Prix unitaire") }}</th>
+        <th scope="col">{{ t("Frais") }}</th>
+      </tr>
+    </thead>
+    {% for row in rows %}
+    {% set entry = row.entry %}
+    {% set form = entry.form %}
+    {% set line = row.row.line %}
+    <tbody class="position">
+      <tr class="position-row">
+        <td data-label="{{ t('Date') }}" class="col-date">{{ form.trade_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
+        <td class="col-asset">
+          <span class="asset-name">{{ row.asset.name if row.asset else form.name }}</span>
+          <span class="cell-note">{{ t("Vente") if entry.is_sale else t("Achat") }}{% if form.origin != "standard" %} {{ t(origin_labels[form.origin]) }}{% endif %} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}{% if not row.asset %} · {{ t("nouvel actif") }}{% endif %}</span>
+          {% if row.status in ("duplicate", "known") %}
+          {{ accept_box("accept:", line, row.is_accepted) }}
+          {% endif %}
+          {% for warning in row.warnings %}
+          <span class="income-warning">{{ icon("alert") }}{{ warning }}</span>
+          {% endfor %}
+        </td>
+        <td data-label="{{ t('Compte') }}" class="col-envelope">{{ row.envelope.name }}</td>
+        <td data-label="{{ t('Quantité') }}">{{ form.quantity | qty }}</td>
+        <td data-label="{{ t('Prix unitaire') }}">{{ form.unit_price | price(form.currency) }}
+          {% if entry.needs_rate %}<span class="cell-note">{{ t("Taux EUR/{currency} cherché à cette date", currency=form.currency) }}</span>
+          {% elif form.fx_rate %}<span class="cell-note">1 EUR = {{ form.fx_rate | rate }} {{ form.currency }}</span>{% endif %}
+        </td>
+        <td data-label="{{ t('Frais') }}">{{ form.fees | money(form.currency) }}</td>
+      </tr>
+    </tbody>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{% block counts %}
+{{ count(t("Nouvelles lignes"), new) }}
+{{ count(t("Doublons dans le fichier"), duplicates) }}
+{{ count(t("Bloquées"), blocked) }}
+{{ count(t("Refusées"), refused) }}
+{{ count(t("Déjà présentes"), known) }}
+{% endblock %}
+
+{% block choices %}
+{% if blocked %}
+<p class="notice">{{ icon("alert") }}<span>{{ t("Les lignes bloquées attendent leur compte :") }}
+  <a href="/settings/envelopes/new" target="_blank" rel="noopener">{{ t("créez-le") }}</a> {{ t("ou") }}
+  <a href="/import/envelopes" target="_blank" rel="noopener">{{ t("importez vos comptes") }}</a>{{ t(", puis mettez l'aperçu à jour.") }}</span></p>
+{% endif %}
+{% endblock %}
+
+{% block actions %}
+{% if new or duplicates or known %}{{ import_button() }}{% endif %}
+{% if blocked or duplicates or known %}{{ update_button(preview_url) }}{% endif %}
+{% endblock %}
+
+{% block actions_hint %}
+{% if (blocked or refused) and (new or duplicates or known) %}<span class="hint">{{ t("Les lignes bloquées ou refusées ne seront pas importées.") }}</span>{% endif %}
+{% endblock %}
+
+{% block rows %}
+{{ refused_section(blocked, recalled, id="blocked", title=t("Bloquées ({count})", count=blocked | length), note=t("Leur compte n'existe pas dans {app}.", app=app_name)) }}
+{{ refused_section(refused, recalled) }}
+{{ plan_section("duplicates", t("Doublons dans le fichier"), t("Identiques à une autre ligne du fichier : cochez celles qui sont de vraies opérations."), duplicates) }}
+{{ plan_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
+{{ plan_section("known", t("Déjà présentes"), t("Identiques à une opération enregistrée : laissées de côté, sauf celles que vous cochez."), known) }}
+{% endblock %}

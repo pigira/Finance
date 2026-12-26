@@ -1,0 +1,40 @@
+{# What a file would import. Each import extends it with its counts, its choices and its rows. #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, language_field %}
+{% block title %}{{ t("Aperçu de l'import") }}{% endblock %}
+{% block heading %}{{ t("Aperçu de l'import") }}{% endblock %}
+
+{% block content %}
+{# app.js submits this form again, to `data-preview`, when the Private mode changes: it is the
+   page itself. #}
+<form id="import-preview" class="portfolio" method="post" action="{{ import_url }}" data-preview="{{ preview_url }}"
+      x-data="{ sending: false }"
+      @submit="if (sending) $event.preventDefault(); sending = true" @pageshow.window="sending = false">
+  {{ language_field() }}
+  <input type="hidden" name="content" value="{{ content }}">
+  <input type="hidden" name="file_name" value="{{ file_name }}">
+  <input type="hidden" name="signature" value="{{ plan.signature }}">
+
+  {% if error %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ error }}</p>
+  {% endif %}
+
+  <section class="card" aria-labelledby="summary-title">
+    <header class="card-header">
+      <h2 id="summary-title" class="card-title">{{ file_name or t("Fichier") }}</h2>
+      <p class="card-note">{{ t("Rien n'est encore enregistré.") }}</p>
+    </header>
+    <dl class="facts">
+      {% block counts %}{% endblock %}
+    </dl>
+    {% block choices %}{% endblock %}
+    <p class="settings-actions">
+      {% block actions %}{% endblock %}
+      <a class="btn" href="{{ import_url }}">{{ t("Choisir un autre fichier") }}</a>
+      {% block actions_hint %}{% endblock %}
+    </p>
+  </section>
+
+  {% block rows %}{% endblock %}
+</form>
+{% endblock %}

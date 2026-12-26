@@ -9,7 +9,15 @@ from app.db import get_session
 from app.services import dividends_page
 from app.services.export import envelopes_csv, income_csv, transactions_csv
 from app.timeutil import local_today
-from app.web import asset_content, get_settings, int_or_none, page_context, render, view_of
+from app.web import (
+    asset_content,
+    csv_response,
+    get_settings,
+    int_or_none,
+    page_context,
+    render,
+    view_of,
+)
 
 router = APIRouter()
 
@@ -81,9 +89,5 @@ def export_income(
 
 def _csv_download(name: str, content: str, settings: Settings) -> Response:
     """A CSV file to save, dated with today's date: "transactions-2026-11-21.csv"."""
-    filename = f"{name}-{local_today(settings.display_timezone).isoformat()}.csv"
-    return Response(
-        content=content,
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    today = local_today(settings.display_timezone)
+    return csv_response(f"{name}-{today.isoformat()}.csv", content)

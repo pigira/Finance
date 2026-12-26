@@ -117,7 +117,7 @@ def create_envelope(session: Session, form: EnvelopeForm) -> Envelope:
     """Add an envelope. Names are unique."""
     _check_name_is_free(session, form.name)
     envelope = Envelope()
-    _apply_fields(envelope, form)
+    apply_fields(envelope, form)
     session.add(envelope)
     session.commit()
     return envelope
@@ -133,7 +133,7 @@ def update_envelope(session: Session, envelope: Envelope, form: EnvelopeForm) ->
     )
     if form.opening_date is not None and oldest is not None and oldest < form.opening_date:
         raise FormError("opening_date", t("Un achat de ce compte est antérieur à cette date"))
-    _apply_fields(envelope, form)
+    apply_fields(envelope, form)
     session.commit()
     return envelope
 
@@ -164,7 +164,7 @@ def _check_name_is_free(session: Session, name: str, own_id: int | None = None) 
         raise FormError("name", t("Un compte porte déjà ce nom"))
 
 
-def _apply_fields(envelope: Envelope, form: EnvelopeForm) -> None:
+def apply_fields(envelope: Envelope, form: EnvelopeForm) -> None:
     envelope.name = form.name
     envelope.envelope_type = form.envelope_type
     envelope.broker = form.broker

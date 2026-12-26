@@ -1,0 +1,45 @@
+{# Choosing a file to import. Each import extends it with its title, its rules and, once done,
+   what it says. #}
+{% extends "base.html" %}
+{% from "macros.html" import icon, language_field %}
+
+{% block content %}
+<div class="settings">
+  {% if imported is not none %}
+  <p class="notice" role="status">{{ icon("check") }}<span>{% block done scoped %}{% endblock %}</span></p>
+  {% endif %}
+  {% if error %}
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ error }}</p>
+  {% endif %}
+
+  <section class="card" aria-labelledby="file-title">
+    <header class="card-header">
+      <h2 id="file-title" class="card-title">{{ t("Fichier CSV") }}</h2>
+      <p class="card-note">{% block note %}{% endblock %}</p>
+    </header>
+    <form method="post" action="{% block preview_url %}{% endblock %}" enctype="multipart/form-data">
+      {{ language_field() }}
+      <div class="field">
+        <label for="file">{{ t("Fichier") }}</label>
+        <input id="file" name="file" type="file" accept=".csv,text/csv" required aria-describedby="file-hint">
+        <p class="hint" id="file-hint">{{ t("Rien n'est enregistré avant votre validation : vous verrez d'abord un aperçu.") }}</p>
+      </div>
+      <p class="settings-actions">
+        <button type="submit" class="btn btn-primary">{{ t("Voir l'aperçu") }}</button>
+        <a class="btn" href="{% block template_url %}{% endblock %}" download>{{ icon("download") }}{{ t("Télécharger le modèle") }}</a>
+        <a class="btn btn-quiet" href="/settings">{{ t("Annuler") }}</a>
+      </p>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="format-title">
+    <header class="card-header">
+      <h2 id="format-title" class="card-title">{{ t("Format attendu") }}</h2>
+    </header>
+    <p>{{ t("Encodage UTF-8. Séparateur virgule, avec point décimal et dates aaaa-mm-jj ; ou point-virgule, avec point ou virgule décimale et dates aaaa-mm-jj ou jj/mm/aaaa, comme l'enregistre un Excel français. L'ordre des colonnes est libre. Les lignes d'exemple du modèle ne sont jamais importées.") }}</p>
+    <ul class="income-rules">
+      {% block rules %}{% endblock %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "import_preview.html" %}
+{% from "macros.html" import icon %}
+{% from "import_macros.html" import count, import_button, refused_section with context %}
+
+{% set new = plan.of_status("new") %}
+{% set refused = plan.of_status("refused") %}
+{% set known = plan.of_status("known") %}
+
+{% macro envelope_section(id, title, note, rows) -%}
+{% if rows %}
+<section class="card" aria-labelledby="{{ id }}-title">
+  <header class="card-header">
+    <h2 id="{{ id }}-title" class="card-title">{{ title }} ({{ rows | length }})</h2>
+    <p class="card-note">{{ note }}</p>
+  </header>
+  <ul class="envelope-list">
+    {% for row in rows %}
+    {% set envelope = row.row.entry %}
+    <li class="envelope-item">
+      <div>
+        <strong>{{ envelope.name }}</strong>
+        <span class="badge">{{ envelope_type_labels[envelope.envelope_type] }}</span>
+        <span class="dd-note">{{ t("ligne {line}", line=row.row.line) }}
+          {%- if envelope.broker %} · {{ envelope.broker }}{% endif %}
+          {%- if envelope.opening_date %} · {{ t("ouvert le {date}", date=envelope.opening_date | date_fr) }}{% endif %}</span>
+        {% if row.costs %}
+        <span class="cell-note">{% for name, value in row.costs.items() %}<code>{{ name }}</code> {{ value | plain }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{% block counts %}
+{{ count(t("Nouvelles lignes"), new) }}
+{{ count(t("Refusées"), refused) }}
+{{ count(t("Déjà présentes"), known) }}
+{% endblock %}
+
+{% block choices %}
+{% if plan.is_default_deleted %}
+<p class="notice">{{ icon("alert") }}<span>{{ t("« {name} », vide, sera supprimé : vos comptes le remplacent.", name=plan.replaced.name) }}</span></p>
+{% endif %}
+{% endblock %}
+
+{% block actions %}{% if new %}{{ import_button() }}{% endif %}{% endblock %}
+
+{% block rows %}
+{{ refused_section(refused, ["name", "envelope_type"]) }}
+{{ envelope_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
+{{ envelope_section("known", t("Déjà présentes"), t("Elles ne seront pas importées une seconde fois."), known) }}
+{% endblock %}

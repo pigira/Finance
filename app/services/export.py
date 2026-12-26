@@ -1,5 +1,6 @@
 """CSV exports of the transactions, the envelopes and the Income (a plain-text backup of what the
-owner typed or imported)."""
+owner typed or imported). Each can be imported again (transaction_import.py,
+envelope_import.py, income_import.py)."""
 
 import csv
 import io
@@ -8,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Envelope, Transaction
-from app.services import income, income_file
+from app.services import income, income_file, pricing
+from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
 
 CSV_COLUMNS = [
@@ -33,6 +35,11 @@ CSV_COLUMNS = [
     "origin",
     "market_price",
     "espp_discount_pct",
+    "manual_price",
+    "price_scale",
+    # The last price typed for an Asset without quotes: no provider can give it back.
+    "typed_price",
+    "typed_price_date",
 ]
 
 
@@ -46,8 +53,10 @@ def transactions_csv(session: Session) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(CSV_COLUMNS)
+    prices = pricing.latest_prices(session)
     for transaction in session.scalars(statement):
         asset = transaction.asset
+        typed = prices.get(asset.id) if asset.manual_price else None
         writer.writerow(
             [
                 transaction.id,
@@ -59,18 +68,22 @@ def transactions_csv(session: Session) -> str:
                 asset.currency,
                 transaction.type,
                 transaction.trade_date.isoformat(),
-                _number(transaction.quantity),
-                _number(transaction.unit_price),
-                _number(transaction.fees),
-                _number(transaction.fx_rate),
+                plain_number(transaction.quantity),
+                plain_number(transaction.unit_price),
+                plain_number(transaction.fees),
+                plain_number(transaction.fx_rate),
                 transaction.fx_source or "",
                 transaction.envelope.name,
                 transaction.created_at.isoformat(timespec="seconds"),
-                _number(asset.ongoing_charges_pct),
+                plain_number(asset.ongoing_charges_pct),
                 # How a Lot was acquired: a Sale has none (the column holds its default).
                 "" if transaction.is_sale else transaction.origin,
-                _number(transaction.market_price),
-                _number(asset.espp_discount_pct),
+                plain_number(transaction.market_price),
+                plain_number(asset.espp_discount_pct),
+                int(asset.manual_price),
+                plain_number(asset.price_scale),
+                plain_number(typed.price * asset.price_scale) if typed else "",
+                typed.price_date.isoformat() if typed else "",
             ]
         )
     return buffer.getvalue()
@@ -100,7 +113,7 @@ def envelopes_csv(session: Session) -> str:
                 envelope.envelope_type,
                 envelope.broker or "",
                 envelope.opening_date.isoformat() if envelope.opening_date else "",
-                *(_number(getattr(envelope, name)) for name in COST_FIELDS),
+                *(plain_number(getattr(envelope, name)) for name in COST_FIELDS),
                 envelope.created_at.isoformat(timespec="seconds"),
             ]
         )
@@ -108,10 +121,5 @@ def envelopes_csv(session: Session) -> str:
 
 
 def income_csv(session: Session) -> str:
-    """All the Income in the format of the import, unlike the two others; the oldest first."""
+    """All the Income, the oldest first."""
     return income_file.write(reversed(income.all_income(session)))
-
-
-def _number(value: float | None) -> str:
-    """Every digit of a number (repr() keeps them all), empty when it was left empty."""
-    return "" if value is None else repr(value)

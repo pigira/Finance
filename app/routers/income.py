@@ -5,16 +5,16 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
-from starlette.datastructures import UploadFile
 
 from app.config import Settings
 from app.db import get_session
 from app.i18n import t
 from app.models import Income
 from app.providers.base import FxProvider, PriceProvider
+from app.routers.imports import why_not_done
 from app.services import envelopes, income, income_import, pricing
 from app.services.errors import FormError
-from app.services.income_file import COLUMNS, MAX_FILE_BYTES, decode
+from app.services.income_file import COLUMNS
 from app.services.income_import import ImportPlan, plan_import, run_import
 from app.web import (
     get_fx_provider,
@@ -23,21 +23,14 @@ from app.web import (
     int_or_none,
     is_private,
     page_context,
+    posted_file,
     read_form,
+    read_upload,
     render,
     render_current_content,
 )
 
 router = APIRouter()
-
-
-async def read_upload(request: Request) -> tuple[str, bytes] | None:
-    """The CSV file, when the form holds one: its name and its content."""
-    upload = (await request.form()).get("file")
-    if not isinstance(upload, UploadFile) or not upload.filename:
-        return None
-    # One byte more than allowed is enough to refuse it.
-    return upload.filename, await upload.read(MAX_FILE_BYTES + 1)
 
 
 @router.get("/income/import", response_class=HTMLResponse)
@@ -58,10 +51,7 @@ def preview(
     """What the file would import. Sent again by the preview itself, whose form holds the
     content of the file and the choices made so far. Writes nothing."""
     try:
-        if upload is not None:
-            data = {"file_name": upload[0], "content": decode(upload[1])}
-        elif not data.get("content"):
-            raise FormError("file", t("Choisissez un fichier CSV"))
+        data = posted_file(upload, data)
         plan = plan_import(session, settings, data["content"], data)
     except FormError as exc:
         return _render_upload(request, session, error=exc.message)
@@ -94,10 +84,8 @@ def confirm_import(
         plan = plan_import(session, settings, text, data)
         return _render_preview(request, session, plan, data, error=exc.message)
     if not is_done:
-        message = t("L'aperçu a changé : vérifiez-le, puis importez.")
-        if plan.signature == data.get("signature"):
-            message = t("Aucune ligne à importer.")
-        return _render_preview(request, session, plan, data, error=message)
+        error = why_not_done(plan, data.get("signature", ""))
+        return _render_preview(request, session, plan, data, error=error)
 
     if any(row.is_reinvested for row in plan.to_import):
         # A new Lot may open again a Position whose price was no longer refreshed.
@@ -148,6 +136,8 @@ def _render_preview(
         request,
         session,
         "settings",
+        import_url="/income/import",
+        preview_url="/income/preview",
         plan=plan,
         content=data["content"],
         file_name=data.get("file_name", ""),

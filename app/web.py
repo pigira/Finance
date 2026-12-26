@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from sqlalchemy.orm import Session
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, UploadFile
 from starlette.requests import cookie_parser
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -27,8 +27,10 @@ from app.providers.base import (
     is_iso_currency,
     parse_currency_input,
 )
+from app.services.csv_file import MAX_FILE_BYTES, decode
 from app.services.curves import GAIN_LABELS
 from app.services.envelopes import ENVELOPE_TYPE_LABELS
+from app.services.errors import FormError
 from app.services.income import TYPE_LABELS as INCOME_TYPE_LABELS
 from app.services.portfolio import (
     ORIGIN_LABELS,
@@ -395,3 +397,35 @@ async def read_form(request: Request) -> dict[str, str]:
     data = {key: value for key, value in form.items() if isinstance(value, str)}
     i18n.switch(data.get(LANGUAGE_FIELD, ""))
     return data
+
+
+# ---- CSV files -----------------------------------------------------------------
+
+
+async def read_upload(request: Request) -> tuple[str, bytes] | None:
+    """The CSV file, when the form holds one: its name and its content."""
+    upload = (await request.form()).get("file")
+    if not isinstance(upload, UploadFile) or not upload.filename:
+        return None
+    # One byte more than allowed is enough to refuse it.
+    return upload.filename, await upload.read(MAX_FILE_BYTES + 1)
+
+
+def posted_file(upload: tuple[str, bytes] | None, data: dict[str, str]) -> dict[str, str]:
+    """The form a preview works on: the file just uploaded, or `data` when the preview itself
+    was sent again, with the content of the file and the choices made so far. Raises FormError
+    without a usable file."""
+    if upload is not None:
+        return {"file_name": upload[0], "content": decode(upload[1])}
+    if not data.get("content"):
+        raise FormError("file", i18n.t("Choisissez un fichier CSV"))
+    return data
+
+
+def csv_response(file_name: str, content: str) -> Response:
+    """A CSV file to save."""
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+    )

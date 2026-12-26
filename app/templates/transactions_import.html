@@ -1,0 +1,19 @@
+{% extends "import_upload.html" %}
+{% block title %}{{ t("Importer des achats et des ventes") }}{% endblock %}
+{% block heading %}{{ t("Importer des achats et des ventes") }}{% endblock %}
+{% block note %}{{ t("Leurs comptes doivent déjà exister dans {app}.", app=app_name) }} <a href="/import/envelopes">{{ t("Importer des comptes") }}</a>{% endblock %}
+{% block preview_url %}/import/transactions/preview{% endblock %}
+{% block template_url %}/import/transactions/template.csv{% endblock %}
+
+{% block done %}{{ tn(imported, "{count} opération importée.", "{count} opérations importées.") }} <a href="/">{{ t("Voir le portefeuille") }}</a>{% endblock %}
+
+{% block rules %}
+<li>{{ t("Colonnes obligatoires :") }} <code>isin</code>, <code>name</code>, <code>asset_type</code>, <code>currency</code>, <code>type</code>, <code>trade_date</code>, <code>quantity</code>, <code>unit_price</code>, <code>envelope</code>.</li>
+<li>{{ t("<strong>type</strong> : <code>buy</code> pour un achat, <code>sell</code> pour une vente. <strong>asset_type</strong> : <code>etf</code>, <code>stock</code> ou <code>fund</code>.") }}</li>
+<li>{{ t("<strong>envelope</strong> : le nom exact d'un de vos comptes.") }}</li>
+<li>{{ t("<strong>ticker</strong> : celui de Yahoo Finance. Sans ticker, le cours se saisit à la main (<strong>manual_price</strong> vaut alors 1).") }}</li>
+<li>{{ t("<strong>unit_price</strong> et <strong>fees</strong> : dans la devise de l'actif. Pour un titre coté en pence, indiquez la devise <code>GBX</code> et des prix en livres.") }}</li>
+<li>{{ t("<strong>fx_rate</strong> : ce que vaut 1 euro dans la devise. Laissé vide, il est cherché à la date de l'opération.") }}</li>
+<li>{{ t("<strong>origin</strong> : <code>standard</code>, <code>espp</code>, <code>rsu</code> ou <code>drip</code>. <strong>market_price</strong> est requis pour un achat ESPP.") }}</li>
+<li>{{ t("Un actif déjà connu garde son nom, son ticker et ses frais : le fichier ne décrit que les nouveaux.") }}</li>
+{% endblock %}

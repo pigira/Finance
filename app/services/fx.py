@@ -7,9 +7,13 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.calc import EUR
 from app.config import Settings
+from app.formatting import format_date
+from app.i18n import t
 from app.models import BACKFILL_SUFFIX, FxRate
 from app.providers.base import FxProvider, FxQuote, ProviderError
+from app.services.errors import FormError
 from app.timeutil import local_today, to_local, utc_now
 
 # Longest closure we need to bridge: Easter (Good Friday to Easter Monday) is
@@ -97,3 +101,27 @@ def get_rate_for_date(
     store_rate(session, quote, rate_date=on_date, fetched_at=now)
     session.commit()
     return quote
+
+
+def rates_for_import(
+    session: Session, provider: FxProvider, settings: Settings, needed: set[tuple[str, date]]
+) -> dict[tuple[str, date], FxQuote]:
+    """The rate of each (currency, day), EUR aside. Raises FormError when one is missing: an
+    import saves everything or nothing."""
+    rates = {}
+    for currency, day in sorted(needed):
+        if currency == EUR:
+            continue
+        try:
+            rates[currency, day] = get_rate_for_date(session, provider, settings, currency, day)
+        except ProviderError:
+            raise FormError(
+                "form",
+                t(
+                    "Taux de change EUR/{currency} introuvable au {date} : rien n'a été importé. "
+                    "Réessayez plus tard.",
+                    currency=currency,
+                    date=format_date(day),
+                ),
+            ) from None
+    return rates

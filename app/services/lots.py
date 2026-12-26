@@ -44,19 +44,7 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
         session.add(asset)
     else:
         if asset.currency != form.currency:
-            if asset.exchange:
-                message = t(
-                    "Cet ISIN existe déjà sur {exchange} en {currency}. "
-                    "Indiquez une autre place de cotation pour créer un actif distinct.",
-                    exchange=asset.exchange,
-                    currency=asset.currency,
-                )
-            else:
-                message = t(
-                    "Cet ISIN existe déjà sans place de cotation en {currency}. "
-                    "Indiquez une autre place de cotation pour créer un actif distinct.",
-                    currency=asset.currency,
-                )
+            message = other_currency_message(asset.exchange, asset.currency)
             raise FormError("currency", message)
         history.check_add(session, asset, envelope, form)
         _apply_asset_fields(session, asset, form, settings, is_new_lot=True)
@@ -67,6 +55,22 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
     income.attach_to_asset(session, asset, envelope)
     session.commit()
     return transaction
+
+
+def other_currency_message(exchange: str, currency: str) -> str:
+    """Why a purchase in another currency than the one of its listing is refused."""
+    if exchange:
+        return t(
+            "Cet ISIN existe déjà sur {exchange} en {currency}. "
+            "Indiquez une autre place de cotation pour créer un actif distinct.",
+            exchange=exchange,
+            currency=currency,
+        )
+    return t(
+        "Cet ISIN existe déjà sans place de cotation en {currency}. "
+        "Indiquez une autre place de cotation pour créer un actif distinct.",
+        currency=currency,
+    )
 
 
 def update_lot(
