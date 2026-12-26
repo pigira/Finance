@@ -150,3 +150,63 @@ _Avoid_: Deferred tax, tax liability
 **Exit cost**:
 What selling a Position today would cost: the estimated order fee plus its share of the Envelope's Latent exit tax, in proportion to its gain among the Positions with a gain.
 _Avoid_: Exit fees, liquidation cost
+
+## Tax
+
+Figures that help fill in a tax return. They are estimates, never subtracted from a gain, and never tax advice.
+
+**Tax report**:
+What a tax return needs for one Tax country and one calendar year: the amounts to declare, their detail, the estimated tax, and whatever is missing to be complete. Called "Rapport fiscal" in the interface.
+_Avoid_: Tax return, declaration
+
+**Tax country**:
+The country whose rules a Tax report applies: France or the Netherlands. It is chosen for each report, together with its year.
+_Avoid_: Tax regime, nationality
+
+**Taxable gain**:
+The gain or loss on a Sale as the Tax country counts it: in France, at the weighted average acquisition price. It is not the Realized P/L, which follows FIFO.
+_Avoid_: Realized gain, capital gain
+
+**Notional return**:
+The return the Netherlands assumes on the wealth held on 1 January, whatever it actually earned. Called "Rendement fictif" in the interface.
+_Avoid_: Deemed return, theoretical gain
+
+**Actual return**:
+What that wealth really earned over the calendar year, as the Dutch rules count it: income plus changes in value, whether realized or not. Called "Rendement réel" in the interface. Not the Period gain, which counts fees.
+_Avoid_: Real return, performance
+
+## Real estate
+
+Kept apart from the portfolio: none of these figures counts in a gain, a performance or the Net contributions.
+
+**Property**:
+A home or other building owned in full or in part. It is not an Asset, and no Envelope holds it. Called "Bien" in the interface.
+_Avoid_: Real estate asset, house
+
+**Ownership share**:
+The part of a Property, and of its Loans, that belongs to the owner of the app, in percent. Called "Quote-part" in the interface.
+_Avoid_: Stake, split
+
+**Acquisition costs**:
+What buying a Property cost beside its price: estate agent, financial adviser, notary, transfer tax, valuation, guarantee. Called "Frais d'achat" in the interface.
+_Avoid_: Fees, closing costs
+
+**Works**:
+Money spent on a Property after its purchase to improve or repair it. Called "Travaux" in the interface.
+_Avoid_: Investment, renovation
+
+**Total cost**:
+The price of a Property plus its Acquisition costs and its Works, Loan interest excluded. It says nothing about what the Property is worth today.
+_Avoid_: Property value, invested
+
+**Loan**:
+Money borrowed for one Property, with its own Repayment type, rate and term. A Property may have several. Called "Prêt" in the interface.
+_Avoid_: Mortgage, credit
+
+**Repayment type**:
+How a Loan is paid back: constant instalments (the interest falls while the capital repaid rises), constant capital (the instalment falls), or interest only (the capital is repaid at the end).
+_Avoid_: Loan type
+
+**Outstanding capital**:
+What remains to be repaid on a Loan at a given date. Called "Capital restant dû" in the interface.
+_Avoid_: Debt, balance
