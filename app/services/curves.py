@@ -14,7 +14,7 @@ from app.config import Settings
 from app.models import Asset, FxRate, Income, PriceHistory, ShareSplitEvent, Transaction
 from app.providers.base import ShareSplit
 from app.services import backfill, history, pricing
-from app.splits import Close, match_quantities
+from app.splits import Close, Trade, match_quantities
 from app.timeutil import local_today
 
 PERIOD_LABELS = {
@@ -421,7 +421,7 @@ def _stored_prices(
 
     for asset_id, splits in _stored_splits(session).items():
         if asset_id in stored:
-            prices = match_quantities(closes[asset_id], splits, _market_prices(by_id[asset_id]))
+            prices = match_quantities(closes[asset_id], splits, market_prices(by_id[asset_id]))
             stored[asset_id] = [
                 (day, price, is_typed)
                 for (day, _, is_typed), price in zip(stored[asset_id], prices, strict=True)
@@ -436,13 +436,16 @@ def _stored_splits(session: Session) -> dict[int, list[ShareSplit]]:
     return splits
 
 
-def _market_prices(asset: Asset) -> list[tuple[date, float]]:
-    """What the purchases and Sales say of the price of their day. An ESPP purchase without its
-    Market price says nothing: its discount looks like bonus shares."""
+def market_prices(asset: Asset) -> list[Trade]:
+    """What the purchases and Sales say of the price of their day. Without its Market price, an
+    ESPP or DRIP purchase was often paid below it."""
     return [
-        (row.trade_date, row.market_price or row.unit_price)
+        Trade(
+            row.trade_date,
+            row.market_price or row.unit_price,
+            may_be_discounted=row.origin in ("espp", "drip") and not row.market_price,
+        )
         for row in asset.transactions
-        if row.market_price or row.origin != "espp"
     ]
 
 

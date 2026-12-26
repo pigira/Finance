@@ -429,6 +429,8 @@ This report describes the first version, before Envelopes, origins and sales.
 
 - Stock splits: until you correct your purchases, or enter the new shares, the current value is wrong.
   Past prices follow what you typed, by comparing your purchase prices with the closes of the day.
+  Purchases corrected for a very small allotment (5 % or less) are not recognized: enter such
+  shares at 0 €.
 - Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days
   older than their first day.
 - The percentage of a period ignores how long the money was there: a large purchase made yesterday

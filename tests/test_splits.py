@@ -11,9 +11,9 @@ from app.config import Settings
 from app.models import ShareSplitEvent, Transaction
 from app.providers.base import PricePoint, PriceSeries, ProviderError, ShareSplit
 from app.providers.mock import MockFxProvider, MockProvider
-from app.services import backfill, lots, pricing
+from app.services import backfill, curves, lots, pricing
 from app.services.portfolio import PortfolioView, build_portfolio
-from app.splits import Close, match_quantities
+from app.splits import Close, Trade, match_quantities
 from tests.conftest import EUR_ETF_LOT, add_lot, lot_form
 
 NOON = datetime(2026, 11, 16, 11, 0)
@@ -105,19 +105,67 @@ def test_each_split_is_judged_on_its_own() -> None:
     first, second = date(2023, 5, 2), date(2025, 5, 2)
     # Quoted 110 then 120. Corrected for the split in four, not for the bonus shares.
     closes = [Close(first, 110 / 4.4, TODAY), Close(second, 120 / 4, TODAY)]
-    trades = [(first, 27.6), (second, 29.9)]
+    trades = [Trade(first, 27.6), Trade(second, 29.9)]
     assert match_quantities(closes, [bonus, split], trades) == pytest.approx([27.5, 30])
 
 
 def test_a_close_read_before_the_split_was_not_divided() -> None:
     day = date(2026, 6, 1)
     closes = [Close(day, 110, day), Close(date(2026, 6, 2), 100, TODAY)]
-    assert match_quantities(closes, [BONUS], [(day, 110)]) == pytest.approx([110, 110])
+    assert match_quantities(closes, [BONUS], [Trade(day, 110)]) == pytest.approx([110, 110])
 
 
 def test_free_shares_say_nothing_about_the_unit() -> None:
     day = date(2026, 6, 1)
-    assert match_quantities([Close(day, 100, TODAY)], [BONUS], [(day, 0)]) == pytest.approx([110])
+    assert match_quantities([Close(day, 100, TODAY)], [BONUS], [Trade(day, 0)]) == pytest.approx(
+        [110]
+    )
+
+
+def test_a_purchase_on_a_day_without_a_close_still_tells() -> None:
+    """Shares vested on a Sunday, corrected since: compared with the close of the Friday."""
+    split = ShareSplit(BONUS.ex_date, 4.0)
+    closes = [Close(date(2025, 8, 29), 25, TODAY)]
+    assert match_quantities(closes, [split], [Trade(date(2025, 8, 31), 25)]) == [25]
+    assert match_quantities(closes, [split], [Trade(date(2025, 8, 31), 100)]) == [100]
+
+
+def test_a_close_from_before_a_split_is_compared_in_the_unit_of_the_purchase() -> None:
+    split = ShareSplit(date(2026, 6, 8), 4.0)
+    closes = [Close(date(2026, 6, 5), 25, TODAY)]
+    # Bought on the day of the split, at the new price: nothing had to be corrected.
+    assert match_quantities(closes, [split], [Trade(split.ex_date, 25)]) == [100]
+
+
+def test_a_discount_is_not_taken_for_bonus_shares() -> None:
+    first, drip = date(2024, 3, 13), date(2025, 3, 13)
+    closes = [Close(first, 100 / 1.1, TODAY), Close(drip, 100 / 1.1, TODAY)]
+    trades = [Trade(first, 100), Trade(drip, 90, may_be_discounted=True)]
+    assert match_quantities(closes, [BONUS], trades) == pytest.approx([100, 100])
+
+
+def test_a_discounted_purchase_tells_a_large_split() -> None:
+    day, split = date(2024, 3, 13), ShareSplit(BONUS.ex_date, 4.0)
+    for typed, quoted_then in ((85, 100), (21.25, 25)):
+        trades = [Trade(day, typed, may_be_discounted=True)]
+        assert match_quantities([Close(day, 25, TODAY)], [split], trades) == [quoted_then]
+
+
+def test_the_price_moves_of_a_day_are_not_a_correction() -> None:
+    day, small = date(2024, 3, 13), ShareSplit(BONUS.ex_date, 1.05)
+    closes = [Close(day, 100 / 1.05, TODAY)]
+    assert match_quantities(closes, [small], [Trade(day, 97)]) == pytest.approx([100])
+
+
+@pytest.mark.parametrize("origin", ["espp", "drip"])
+def test_only_a_price_without_its_market_price_may_be_discounted(
+    session: Session, settings: Settings, origin: str
+) -> None:
+    lot = add_lot(session, settings, {**EUR_ETF_LOT, "origin": origin, "market_price": "90"})
+    row = session.get(Transaction, lot)
+    assert curves.market_prices(row.asset) == [Trade(row.trade_date, 90)]
+    row.market_price = None  # as entered before the field existed
+    assert curves.market_prices(row.asset) == [Trade(row.trade_date, 80, may_be_discounted=True)]
 
 
 def test_the_splits_are_read_once_a_day_and_replaced(
