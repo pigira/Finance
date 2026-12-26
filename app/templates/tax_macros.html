@@ -21,7 +21,7 @@
   <tbody{% if not printed %} class="position"{% endif %}><tr class="{{ "tax-row" if printed else "position-row" }}">
     {{ title_cell(income.title, asset_url(income.asset) if income.asset else none, income.envelope, printed) }}
     <td class="col-date" data-label="{{ t("Date") }}">{{ income.pay_date | date_fr }}</td>
-    <td data-label="{{ t("Case") }}">{{ row.box.code if row.box else "—" }}</td>
+    <td data-label="{{ t("Case") }}">{{ row.box.code if row.box else "—" }}{% if row.is_type_unknown %}<span class="cell-note">{{ t("type inconnu, à vérifier") }}</span>{% endif %}</td>
     <td data-label="{{ t("Brut") }}">{{ row.gross_eur | money }}
       {% if income.currency != "EUR" %}<span class="cell-note">{{ income.gross | money(income.currency) }} ÷ {{ (income.fx_rate or 1) | rate }}</span>{% endif %}</td>
     <td data-label="{{ t("Retenue") }}">{{ row.withheld_eur | money }}</td>

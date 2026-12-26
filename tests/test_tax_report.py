@@ -202,6 +202,54 @@ def test_a_share_from_a_country_without_a_treaty(session: Session, settings: Set
     assert amounts(build(session, settings)) == {"2TS": 100}
 
 
+def test_an_unattached_dividend_has_the_type_known_elsewhere(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    """Never bought in this account, but the fund is known from another one."""
+    france = account(session, "CTO Paris", "cto", "FR")
+    pea = account(session, "PEA Test", "pea", "FR")
+    add_lot(session, settings, lot(pea, ETF, "05/01/2024", "10", "100"))
+    receive(session, france, "dividende", date(2025, 5, 5), 100, 0, ETF["isin"])
+    report = build(session, settings)
+    assert amounts(report) == {"2TS": 100}
+    assert report.unknown_types == 0
+    assert "type inconnu" not in text_of(client.get(REPORT).text)
+
+
+def test_a_dividend_of_an_unknown_type_is_to_be_checked(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    france = account(session, "CTO Paris", "cto", "FR")
+    receive(session, france, "dividende", date(2025, 5, 5), 100, 0, ETF["isin"])
+    # Without a treaty, a share and a fund go to the same box.
+    receive(session, france, "dividende", date(2025, 5, 5), 30, 0, "KYG017191142")
+    report = build(session, settings)
+    assert amounts(report) == {"2DC": 100, "2TS": 30}
+    assert report.unknown_types == 1
+    for url in (REPORT, PRINT):
+        page = text_of(client.get(url).text)
+        assert page.count("type inconnu, à vérifier") == 1
+        assert "1 dividende vient d'un titre que Pécule ne connaît pas" in page
+    rows = csv.DictReader(client.get(CSV).text.splitlines())
+    assert [(r["box"], r["to_check"]) for r in rows] == [("2DC", "asset_type"), ("2TS", "")]
+
+
+def test_a_sale_at_cost_is_neither_a_gain_nor_a_loss(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    """In floats, 6 then 3 shares at 0.10 leave -1.1e-16."""
+    france = account(session, "CTO Paris", "cto", "FR")
+    bought = add_lot(session, settings, lot(france, ETF, "05/01/2024", "6", "0,1"))
+    add_lot(session, settings, lot(france, ETF, "06/01/2024", "3", "0,1"))
+    sell(session, bought, {"trade_date": "01/07/2025", "quantity": "9", "unit_price": "0,1"})
+    report = build(session, settings)
+    assert amounts(report) == {}
+    assert not report.needs_prior_losses
+    assert "Moins-value à reporter" not in text_of(client.get(REPORT).text)
+    (sale,) = [r for r in csv.DictReader(client.get(CSV).text.splitlines()) if r["kind"] == "sale"]
+    assert sale["box"] == "3VG"
+
+
 def test_a_loss_and_typed_amounts_are_in_the_csv(
     client: TestClient, session: Session, settings: Settings, fictional: dict
 ) -> None:
@@ -234,6 +282,20 @@ def test_a_cancellation_lowers_neither_another_box_nor_the_tax_on_it(
     assert amounts(report) == {"2TR": 60}
     assert report.tax_eur == pytest.approx(18)
     assert (report.credit_eur, report.cancelled_eur) == pytest.approx((0, 100))
+
+
+def test_the_report_says_when_it_counts_less_credit_than_the_boxes(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    abroad = account(session, "CTO Berlin", "cto", "DE")
+    receive(session, abroad, "dividende", date(2025, 5, 5), 100, 15, "US5949181045")
+    assert "l'estimation n'en déduit que" not in text_of(client.get(REPORT).text)
+    receive(session, abroad, "dividende", date(2025, 6, 5), -90, 0, "US5949181045")
+    report = build(session, settings)
+    assert amounts(report)["8VL"] == 15
+    assert report.credit_eur == pytest.approx(3)  # 30 % of the 10 that are left
+    page = text_of(client.get(REPORT).text)
+    assert "totalisent 15,00 €, mais l'estimation n'en déduit que 3,00 €" in page
 
 
 def test_the_credit_on_interest_leads_to_its_rows(client: TestClient, session: Session) -> None:

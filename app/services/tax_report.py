@@ -2,7 +2,7 @@
 estimated tax, and what is missing. Derived on every read, never stored (docs/adr/0003). Reads
 the database only, but for `save_details`."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -13,11 +13,12 @@ from app import countries, tax_rules, taxation
 from app.calc import EUR
 from app.config import Settings
 from app.i18n import name_key
-from app.models import REINVESTED, Envelope, Income, TaxDetail, Transaction
+from app.models import REINVESTED, Asset, Envelope, Income, TaxDetail, Transaction
 from app.schemas import TaxDetailsForm
 from app.services import history
 from app.services.envelopes import effective_opening_date
 from app.tax_rules import Box, FrenchRules
+from app.taxation import HALF_A_CENT
 from app.timeutil import local_today
 
 # The only Envelope type taxed each year: the others are taxed when money is withdrawn, which
@@ -29,7 +30,6 @@ INCOME_BOXES = (tax_rules.SHARE_DIVIDENDS, tax_rules.OTHER_DISTRIBUTIONS, tax_ru
 CREDIT_BOXES = (tax_rules.CREDIT_ABROAD, tax_rules.CREDIT_IN_FRANCE)
 DIVIDENDS = ("dividende", REINVESTED)
 COMPENSATION = "indemnite"
-HALF_A_CENT = 0.005
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,8 @@ class IncomeRow:
     credit_eur: float  # the part of it that lowers the French tax
     credit_box: Box | None
     net_box: Box | None  # where the net amount goes too, as the base of the credit
+    # No Asset tells a share from a fund, and the box depends on it: counted as a share.
+    is_type_unknown: bool = False
 
     @property
     def net_eur(self) -> float:
@@ -146,6 +148,22 @@ class FrenchReport:
         return amount if amount >= HALF_A_CENT else 0.0
 
     @property
+    def credit_in_boxes_eur(self) -> float:
+        """The foreign tax credit to declare: the sum of its rows."""
+        boxes = [self.rules.boxes[name] for name in CREDIT_BOXES]
+        return sum(total.amount for total in self.boxes if total.box in boxes)
+
+    @property
+    def is_credit_capped(self) -> bool:
+        """Each credit is within the French tax on its own income, but cancellations lowered
+        the income of the year: less is counted than the boxes hold."""
+        return self.credit_in_boxes_eur - self.credit_eur >= HALF_A_CENT
+
+    @property
+    def unknown_types(self) -> int:
+        return sum(row.is_type_unknown for row in self.income)
+
+    @property
     def has_income_abroad(self) -> bool:
         return any(is_abroad(row.income.envelope) for row in self.counted_income)
 
@@ -204,7 +222,9 @@ def build(session: Session, settings: Settings, country: str, year: int) -> Fren
     details = read_details(session, country, year)
     prior_losses, already_paid = details.prior_losses, details.already_paid
 
-    income = [_income_row(row, rules) for row in _income_of(session, year)]
+    received_income = _income_of(session, year)
+    asset_types = _asset_types(session, received_income)
+    income = [_income_row(row, rules, asset_types) for row in received_income]
     sales, sales_without_rate = _sales_of(session, year)
     gains = taxation.offset_losses((row.result.gain_eur for row in sales), prior_losses or 0.0)
     open_envelopes = _open_in(session, envelopes, year)
@@ -277,7 +297,21 @@ def _lacks_rate(row: Income | Transaction) -> bool:
     return currency != EUR and row.fx_rate is None
 
 
-def _income_row(income: Income, rules: FrenchRules) -> IncomeRow:
+def _asset_types(session: Session, income: Iterable[Income]) -> dict[str, set[str]]:
+    """By ISIN, from the Assets of every Envelope: Income has no Asset of its own when the
+    security was never bought in its Envelope."""
+    isins = {row.isin for row in income if row.isin and row.asset is None}
+    types: dict[str, set[str]] = {}
+    for isin, asset_type in session.execute(
+        select(Asset.isin, Asset.asset_type).where(Asset.isin.in_(isins))
+    ):
+        types.setdefault(isin, set()).add(asset_type)
+    return types
+
+
+def _income_row(
+    income: Income, rules: FrenchRules, asset_types: Mapping[str, set[str]]
+) -> IncomeRow:
     rate = income.fx_rate or 1.0
     gross_eur, withheld_eur = income.gross / rate, income.withholding / rate
     if income.type == COMPENSATION:
@@ -291,12 +325,13 @@ def _income_row(income: Income, rules: FrenchRules) -> IncomeRow:
     credit_eur = taxation.credit_for_foreign_tax(
         gross_eur, withheld_eur, treaty_rate=treaty_rate, french_rate=rules.rate_on_income
     )
+    types = {income.asset.asset_type} if income.asset else asset_types.get(income.isin or "", set())
+    is_type_unknown = False
     if not is_dividend:
         box = tax_rules.INTEREST
-    elif (income.asset is None or income.asset.asset_type == "stock") and (
-        treaty or source == countries.FRANCE
-    ):
+    elif types <= {"stock"} and (treaty or source == countries.FRANCE):
         box = tax_rules.SHARE_DIVIDENDS
+        is_type_unknown = not types
     else:
         box = tax_rules.OTHER_DISTRIBUTIONS
     credit_box = net_box = None
@@ -306,7 +341,14 @@ def _income_row(income: Income, rules: FrenchRules) -> IncomeRow:
     elif credit_eur:
         credit_box = rules.boxes[tax_rules.CREDIT_IN_FRANCE]
     return IncomeRow(
-        income, rules.boxes[box], gross_eur, withheld_eur, credit_eur, credit_box, net_box
+        income,
+        rules.boxes[box],
+        gross_eur,
+        withheld_eur,
+        credit_eur,
+        credit_box,
+        net_box,
+        is_type_unknown,
     )
 
 

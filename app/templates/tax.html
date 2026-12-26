@@ -4,7 +4,7 @@
 {% block heading %}{{ t("Fiscalité") }}{% endblock %}
 
 {% block content %}
-<div class="portfolio tax">
+<div class="portfolio tax" id="tax-content">
   <section class="card tax-choice" aria-labelledby="tax-choice-title">
     <h2 id="tax-choice-title" class="sr-only">{{ t("Choix du rapport") }}</h2>
     <form method="get" action="/fiscalite" autocomplete="off">

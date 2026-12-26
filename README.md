@@ -474,7 +474,8 @@ tax          = gains * (income tax + social charges on gains)
 In the CSV, the rows `average_purchase` and `average_sale` with the `sale_id` of a `sale` are what
 its average price is made of. Each box is the sum of its rows: `box` for the gross amount or the
 gain, `credit_box` for the credit, `net_box` for the net amount. The rows of a loss are
-negative; the box holds it without its sign.
+negative; the box holds it without its sign. `to_check` is `asset_type` for a dividend from a security
+that Pécule does not know: it is counted as one from a share, and may be one from a fund.
 
 ## Project layout
 

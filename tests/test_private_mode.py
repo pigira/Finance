@@ -105,3 +105,17 @@ def test_forms_hide_nothing(client: TestClient, etf_lot: int) -> None:
     form = client.get(f"/lots/{etf_lot}/edit").text
     assert HIDDEN not in form
     assert '"quantity": "10"' in unescape(form)
+
+
+@pytest.mark.parametrize(
+    "url", ["/", "/assets/1", "/dividendes", "/fiscalite?country=fr&year=2025"]
+)
+def test_the_script_knows_the_pages_to_load_again(
+    client: TestClient, portfolio: None, url: str
+) -> None:
+    """Their amounts come from the server: the button alone would leave them in clear."""
+    script = client.get("/static/js/app.js").text
+    known = re.search(r'const FIGURES = "([^"]*)"', script)
+    assert known and script.count("(FIGURES)") == 2  # Private mode, and the language
+    page = client.get(url).text
+    assert any(f'id="{name.strip(" #")}"' in page for name in known[1].split(","))

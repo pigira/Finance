@@ -10,6 +10,8 @@ from datetime import date
 
 from app.calc import QUANTITY_TOLERANCE, safe_ratio
 
+HALF_A_CENT = 0.005  # below, an amount in EUR is shown as zero
+
 
 @dataclass(frozen=True)
 class Purchase:
@@ -117,8 +119,11 @@ class NetGains:
 
 
 def offset_losses(gains_eur: Iterable[float], prior_losses_eur: float) -> NetGains:
-    """The losses of the year are taken off its gains first, then those of the years before."""
+    """The losses of the year are taken off its gains first, then those of the years before.
+    A net amount below half a cent is a float residue: neither a gain nor a loss."""
     net = sum(gains_eur, 0.0)
+    if abs(net) < HALF_A_CENT:
+        net = 0.0
     used = min(max(net, 0.0), prior_losses_eur)
     return NetGains(max(net, 0.0) - used, used, max(-net, 0.0))
 

@@ -111,6 +111,9 @@ def test_only_what_was_held_counts_as_sold():
         ([1000, -400], 5000, 0, 600, 0),  # the rest stays available
         ([100, -400], 50, 0, 0, 300),  # those of the year first: nothing of the older is used
         ([], 50, 0, 0, 0),
+        ([5.7e-14], 50, 0, 0, 0),  # a float residue is neither a gain
+        ([-1.1e-16], 0, 0, 0, 0),  # nor a loss
+        ([100.004, -100], 0, 0, 0, 0),  # nor is less than half a cent
     ],
 )
 def test_losses_reduce_the_gains_of_the_year_never_below_zero(gains, prior, taxable, used, loss):

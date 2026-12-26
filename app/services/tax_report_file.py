@@ -31,6 +31,7 @@ CSV_COLUMNS = [
     "taxable_gain_eur",
     "realized_pl_fifo_eur",
     "sale_id",
+    "to_check",
 ]
 INCOME_KINDS = {
     "dividende": "dividend",
@@ -66,6 +67,7 @@ def report_csv(report: FrenchReport) -> str:
                 "credit_eur": _number(row.credit_eur),
                 "credit_box": row.credit_box.code if row.credit_box else "",
                 "net_box": row.net_box.code if row.net_box else "",
+                "to_check": "asset_type" if row.is_type_unknown else "",
             }
         )
     for row in report.sales:
