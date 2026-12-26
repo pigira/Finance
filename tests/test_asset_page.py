@@ -90,7 +90,7 @@ def test_an_asset_held_in_two_envelopes_adds_them_up(
 ) -> None:
     asset_page = build_asset_page(session, settings, MSFT)
     selected = build_portfolio(session, settings, asset_id=MSFT)
-    for name in ("totals", "costs", "sales", "realized", "total_performance", "curve", "progress"):
+    for name in ("totals", "costs", "sales", "realized", "total_gain", "curve", "progress"):
         assert getattr(asset_page.view, name) == getattr(selected, name), name
 
     # 13 x 500 / 1.10, then 8 and 5 of them.
@@ -129,13 +129,13 @@ def test_a_fully_sold_asset_has_what_the_dashboard_counts_for_it(
     assert sold.view.sales == [s for s in everything.sales if s.transaction.asset_id == SOLD]
     # Bought twice for 802 €, sold for 949 € and 699 €: +147 and -103.
     assert [round(s.result.pl_eur, 2) for s in sold.view.sales] == [-103, 147]
-    assert sold.view.total_performance.pl_eur == pytest.approx(44)
+    assert sold.view.total_gain.gain_eur == pytest.approx(44)
     assert sold.view.totals.value_eur == 0
 
     pages = [build_asset_page(session, settings, asset_id).view for asset_id in (MSFT, SOLD, FUND)]
     for figure in (
         lambda view: view.totals.value_eur,
-        lambda view: view.total_performance.pl_eur,
+        lambda view: view.total_gain.gain_eur,
         lambda view: view.realized.pl_eur,
         lambda view: view.costs.annual_cost_eur,
         *(lambda view, code=code: view.progress.gains[code].gain_eur for code in ("ytd", "5y")),

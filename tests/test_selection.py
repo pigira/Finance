@@ -62,7 +62,7 @@ def test_an_envelope_narrows_every_figure_to_what_it_holds(
     assert view.totals.pl_eur == pytest.approx(298.17, abs=0.01)
     assert [position.asset.id for position in view.table.positions] == [MSFT]
     assert view.sales == []
-    assert view.total_performance.pl_eur == view.totals.pl_eur
+    assert view.total_gain.gain_eur == view.totals.pl_eur
     assert [item.label for item in view.allocations["asset"]] == ["Microsoft Corporation"]
     assert view.costs.order_fee_eur == pytest.approx(11.36, abs=0.01)  # 0.5 % of the value
 
@@ -78,7 +78,7 @@ def test_the_envelopes_add_up_to_everything(
             view.totals.fx_effect_eur,
             view.realized.pl_eur,
             view.realized.fx_effect_eur,
-            view.total_performance.pl_eur,
+            view.total_gain.gain_eur,
             view.costs.annual_cost_eur,
             view.costs.exit_cost_eur or 0.0,
             len(view.sales),
@@ -120,7 +120,7 @@ def test_an_asset_covers_the_selected_envelope_or_all_of_them(
     assert view.selected_position.result.quantity == quantity
     assert view.totals.pl_eur == pytest.approx(unrealized, abs=0.01)
     assert view.realized.pl_eur == pytest.approx(realized, abs=0.01)
-    assert view.total_performance.pl_eur == pytest.approx(unrealized + realized, abs=0.01)
+    assert view.total_gain.gain_eur == pytest.approx(unrealized + realized, abs=0.01)
     # The other Assets stay in the table, to switch to one of them.
     assert view.table == level.table and view.allocations == level.allocations
 

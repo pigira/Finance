@@ -142,7 +142,7 @@ class Progress:
 class _Selected:
     """A selection: what it holds or held, and what is known of its past."""
 
-    assets: list[Asset]  # empty: it only has Income
+    assets: list[Asset]  # empty: it has no transaction, but may have Income
     holdings: gains.Holdings
     known_days: set[date]  # with a stored price or rate, while the Asset was held
     estimated_until: date | None
@@ -184,8 +184,6 @@ class Histories:
         them). None without any transaction. `parts` splits it: together they must hold all
         of its Positions, each once."""
         selected = self._select(envelope_id, asset_id)
-        if selected is None:
-            return None
         curve = selected.holdings.curve(
             selected.known_days, [self._holdings_of(part.members) for part in parts]
         )
@@ -215,12 +213,10 @@ class Histories:
             is_ready=selected.is_ready,
         )
 
-    def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress | None:
-        """Same selections as `curve`, whose points it does not need all. None without any
-        transaction nor Income."""
+    def progress(self, *, envelope_id: int | None, asset_id: int | None) -> Progress:
+        """Same selections as `curve`, whose points it does not need all. Without any transaction
+        nor Income, every gain is zero."""
         selected = self._select(envelope_id, asset_id)
-        if selected is None:
-            return None
         first, until = selected.holdings.first, selected.estimated_until
         return Progress(
             gains=selected.holdings.gains(),
@@ -235,8 +231,7 @@ class Histories:
 
     def _holdings_of(self, members: Iterable[tuple[int | None, int | None]]) -> gains.Holdings:
         """Several (envelope_id, asset_id) as one group."""
-        selected = [self._select(*member) for member in members]
-        holdings = [member.holdings for member in selected if member is not None]
+        holdings = [self._select(*member).holdings for member in members]
         return gains.Holdings(
             positions=[position for held in holdings for position in held.positions],
             income=[row for held in holdings for row in held.income],
@@ -252,7 +247,7 @@ class Histories:
             if envelope_id in (None, row.envelope_id) and asset_id in (None, row.asset_id)
         ]
 
-    def _select(self, envelope_id: int | None, asset_id: int | None) -> _Selected | None:
+    def _select(self, envelope_id: int | None, asset_id: int | None) -> _Selected:
         assets: list[Asset] = []
         positions: list[gains.PositionHistory] = []
         estimated_until: list[date] = []
@@ -285,15 +280,12 @@ class Histories:
             ]
             days = {day for day, _price, _typed in own_prices} | {day for day, _ in own_rates or []}
             known_days |= {day for day in days if first <= day <= last}
-        income = self._income_of(envelope_id, asset_id)
-        if not assets and not income:
-            return None
         keys = {("price", asset.id) for asset in assets}
         keys |= {("fx", asset.currency) for asset in assets}
         keys |= {("split", asset.id) for asset in assets}
         return _Selected(
             assets,
-            gains.Holdings(positions, income, self._today),
+            gains.Holdings(positions, self._income_of(envelope_id, asset_id), self._today),
             known_days,
             max(estimated_until, default=None),
             [gap for gap in self._gaps if gap.key in keys],

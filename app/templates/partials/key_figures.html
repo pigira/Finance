@@ -4,7 +4,7 @@
 {% from "portfolio_macros.html" import annual_cost_tip, exit_cost_text, exit_cost_tip, discount_note, realized_fx_note with context %}
 {% set totals = view.totals %}
 {% set selection = view.selection %}
-{% set performance = view.total_performance %}
+{% set total = view.total_gain %}
 <section class="key-figures" aria-label="Indicateurs clés" x-data>
   <div class="kpis kpis-main">
     <article class="card kpi">
@@ -19,12 +19,12 @@
     </article>
     <article class="card kpi" id="period-gain">
       <h2 class="kpi-label">{{ gain_label() }}</h2>
-      <p class="kpi-value">{% if view.progress %}{{ period_gain(view.progress) }}{% else %}{{ gain(0) }}{% endif %}</p>
-      <p class="kpi-sub">hors achats et ventes{% if view.progress and view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
+      <p class="kpi-value">{{ period_gain(view.progress) }}</p>
+      <p class="kpi-sub">hors achats et ventes{% if view.progress.is_ready %}{% call(code) by_period() %}{% if code in view.progress.estimated %} · historique estimé{% endif %}{% endcall %}{% endif %}</p>
     </article>
     <article class="card kpi">
       <h2 class="kpi-label">Gain total</h2>
-      <p class="kpi-value">{{ gain(performance.pl_eur) }}</p>
+      <p class="kpi-value">{{ gain(total.gain_eur) }}</p>
       <p class="kpi-sub">latent, réalisé et revenus{% if view.income_without_asset_eur is not none %} · dont {{ view.income_without_asset_eur | money }} sans titre{% endif %}</p>
     </article>
   </div>
@@ -59,7 +59,7 @@
     {% if view.sales or view.income %}
     <article class="card kpi">
       <h2 class="kpi-label">Performance totale</h2>
-      <p class="kpi-value">{{ pl(performance.pl_eur, performance.pl_pct) }}</p>
+      <p class="kpi-value">{{ pl(total.gain_eur, total.performance) }}</p>
       <p class="kpi-sub">latent, réalisé et revenus, sur tous les achats, vendus compris</p>
     </article>
     {% endif %}

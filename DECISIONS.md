@@ -158,7 +158,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 104 | The key figure says "historique estimé" when the starting value is estimated (#88); the rows and the bar do not. | The chart explains it; repeated on every line, it would be noise. |
 | 105 | Each point of the "Performance" curve is the Period performance from the start of the Period to that day. With a first purchase inside the Period, the curve starts from 0 % the day before it. Days with nothing held nor bought since the start leave a gap; when there are no others, a sentence says so. | The last point is then the key figure by construction. The fees of the first purchase already count on its evening: starting there would not be 0 %. |
 | 106 | The card is titled "Évolution", and the last view chosen is saved in localStorage, like the Period. | "Valeur dans le temps" named one view only. |
-| 167 | `app/gains.py` alone works out the gains over time. It receives the holdings and all their Income, applies docs/adr/0002 itself, and adds the days a Period gain needs: `curves.py` only suggests days to draw. | Callers had to pass the linked Lots, the Income so far and the right days. Forgetting one gave a wrong gain without any error. |
+| 167 | `app/gains.py` alone works out the gains over time, the Total gain included: it is the gain "Depuis l'achat". It receives the holdings and all their Income, applies docs/adr/0002 itself, and adds the days a Period gain needs: `curves.py` only suggests days to draw. | Callers had to pass the linked Lots, the Income so far and the right days. Forgetting one gave a wrong gain without any error. |
 
 ## Share splits
 

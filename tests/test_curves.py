@@ -86,7 +86,7 @@ def assert_ends_like_the_key_figures(view) -> None:
     last = view.curve.points[-1]
     assert last.day == TODAY
     assert last.value_eur == pytest.approx(view.totals.value_eur)
-    assert last.gain_eur == pytest.approx(view.total_performance.pl_eur)
+    assert last.gain_eur == pytest.approx(view.total_gain.gain_eur)
 
 
 def value_on(curve: CurveView, on: date) -> HistoryPoint:

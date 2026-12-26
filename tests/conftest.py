@@ -27,6 +27,7 @@ from app.main import create_app  # noqa: E402
 from app.models import Envelope, Transaction  # noqa: E402
 from app.schemas import EnvelopeForm, LotForm, SaleForm  # noqa: E402
 from app.services import backfill, envelopes, expected, fetching, lots, pricing, sales  # noqa: E402
+from app.services.portfolio import PortfolioView  # noqa: E402
 from app.timeutil import freeze_today  # noqa: E402
 
 # The app only answers to its own host names (see app/security.py).
@@ -235,3 +236,18 @@ def demo_portfolio(app: FastAPI, session: Session, settings: Settings) -> None:
     for form_values in (MSFT_LOT_A, MSFT_LOT_B, EUR_ETF_LOT, GBX_ETF_LOT, MANUAL_FUND_LOT):
         add_lot(session, settings, form_values)
     pricing.refresh_all(session, app.state.price_provider, app.state.fx_provider, settings)
+
+
+def assert_the_total_gain_adds_up(view: PortfolioView) -> None:
+    """The Total gain comes from the history (app/gains.py), the figures shown beside it from
+    the FIFO allocation: they must agree."""
+    total, realized = view.total_gain, view.realized
+    assert total.gain_eur == pytest.approx(view.totals.pl_eur + realized.pl_eur + view.income_eur)
+    # Everything ever bought, but for the Lots that a Reinvested dividend paid for.
+    linked = [row.lot for row in view.income if row.lot]
+    paid = sum((lot.quantity * lot.unit_price + lot.fees) / (lot.fx_rate or 1) for lot in linked)
+    cost_eur = view.totals.cost_eur + realized.cost_eur - paid
+    if cost_eur < 0.01:
+        assert total.performance is None
+    else:
+        assert total.performance == pytest.approx(total.gain_eur / cost_eur)

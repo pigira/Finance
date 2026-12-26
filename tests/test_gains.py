@@ -167,6 +167,15 @@ def test_no_percentage_when_nothing_was_held_nor_bought() -> None:
     assert (gains["all"].gain_eur, gains["all"].performance) == (200, pytest.approx(200 / 300))
 
 
+def test_the_total_gain_is_measured_on_everything_ever_bought() -> None:
+    bought, sold = date(2023, 9, 12), date(2024, 1, 10)
+    movements = [buy(1, bought, 10, 80, fees=2), sale(2, sold, 4, 90, fees=1)]
+    total = Holdings([position(movements, {bought: 80.0, TODAY: 95.0})], [], TODAY).gains()["all"]
+    # 6 x 95 + (4 x 90 - 1) - 802, on the 802 the ten shares cost with their fees.
+    assert figures(total) == (127, 802)
+    assert total.performance == pytest.approx(0.158354, abs=1e-6)
+
+
 def test_the_chart_ends_with_the_gain_of_each_period() -> None:
     movements = [
         buy(1, date(2020, 3, 3), 10, 100, fees=5, rate=1.1),

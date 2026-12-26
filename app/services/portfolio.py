@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import calc
+from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
@@ -165,7 +165,7 @@ class PortfolioView:
     envelope_groups: list[EnvelopeGroupView]  # only the Envelopes with an open Position
     envelope_bar: list[EnvelopeValue]  # every Envelope that has transactions or Income
     portfolio_value_eur: float
-    portfolio_progress: curves.Progress | None  # None when empty
+    portfolio_progress: curves.Progress
     is_empty: bool  # no transaction nor Income at all
 
     selection: Selection
@@ -177,14 +177,13 @@ class PortfolioView:
     sales: list[SaleView]  # most recent first, Closed positions included
     income: list[Income]  # most recent first; with an Asset, only what belongs to it
     realized: calc.RealizedResult
-    total_performance: calc.TotalPerformance
     # These two stay at the level of the Envelope (or of the portfolio) when an Asset is
     # selected: they are where the others are, to switch to one of them.
     table: PositionsTableView
     allocations: dict[str, list[AllocationSlice]]  # empty without an open Position
     # Of the selection.
     curve: curves.CurveView | None  # None without any transaction
-    progress: curves.Progress | None  # None without any transaction nor Income
+    progress: curves.Progress
     # Whether something was sold at that level: the exit tax ignores what it realized.
     exit_tax_ignores_sales: bool
 
@@ -192,6 +191,11 @@ class PortfolioView:
     refresh_is_due: bool
     # For the progress of any other selection.
     histories: curves.Histories = field(repr=False, compare=False)
+
+    @property
+    def total_gain(self) -> gains.PeriodGain:
+        """With the Total performance. It is also Unrealized P/L + Realized P/L + Income."""
+        return self.progress.gains["all"]
 
     @property
     def share_of_portfolio(self) -> float:
@@ -406,12 +410,6 @@ def build_portfolio(
         sales=selected_sales,
         income=income,
         realized=realized,
-        total_performance=calc.compute_total_performance(
-            totals,
-            realized,
-            income_eur=sum(row.net_eur for row in income),
-            reinvested_eur=sum(history.cost_eur(row.lot) for row in income if row.lot),
-        ),
         table=_build_table(level_positions, origin),
         allocations=_build_allocations(level_positions),
         curve=histories.curve(

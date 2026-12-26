@@ -166,7 +166,7 @@ hx-get="{{ url }}" hx-target="#portfolio-content" hx-select="#portfolio-content"
           {{ select_attributes(dashboard_url(selection, envelope=none, asset=none)) }}>
     <span class="envelope-tab-name">Tous</span>
     <span class="envelope-tab-value">{{ view.portfolio_value_eur | money }}</span>
-    <span class="envelope-tab-performance" id="envelope-performance-all">{% if view.portfolio_progress %}{{ period_performance(view.portfolio_progress) }}{% endif %}</span>
+    <span class="envelope-tab-performance" id="envelope-performance-all">{{ period_performance(view.portfolio_progress) }}</span>
   </button>
   {% for entry in view.envelope_bar %}
   <button type="button" class="envelope-tab" id="envelope-{{ entry.envelope.id }}" aria-pressed="{{ (selection.envelope is not none and selection.envelope.id == entry.envelope.id) | tojson }}"

@@ -25,6 +25,7 @@ from tests.conftest import (
     MSFT_LOT_A,
     MSFT_SALE,
     add_lot,
+    assert_the_total_gain_adds_up,
     sell,
 )
 
@@ -66,18 +67,12 @@ def everything_everywhere(session: Session, settings: Settings, pea: Envelope) -
     sell(session, closed, {**FULL_ETF_SALE, "trade_date": "02/02/2026"})
 
 
-def test_since_purchase_the_gain_and_its_percentage_are_the_total_ones(
+def test_the_total_gain_and_its_percentage_add_up_the_realized_and_unrealized_ones(
     everything_everywhere: None, view, pea: Envelope
 ) -> None:
     for envelope_id in (None, 1, pea.id):
         for asset_id in (None, 1, 2, 3, 4):
-            result = view(envelope_id=envelope_id, asset_id=asset_id)
-            assert result.progress.gains["all"].gain_eur == pytest.approx(
-                result.total_performance.pl_eur
-            )
-            assert result.progress.gains["all"].performance == pytest.approx(
-                result.total_performance.pl_pct
-            )
+            assert_the_total_gain_adds_up(view(envelope_id=envelope_id, asset_id=asset_id))
 
 
 def test_the_gains_of_the_envelopes_add_up_to_those_of_everything(

@@ -17,7 +17,6 @@ from datetime import date, timedelta
 from functools import cached_property
 
 from app.calc import (
-    SMALLEST_CAPITAL_EUR,
     KnownValues,
     Lot,
     Movement,
@@ -31,6 +30,7 @@ from app.calc import (
 )
 
 ONE_DAY = timedelta(days=1)
+SMALLEST_CAPITAL_EUR = 0.01  # below: zero, but for the float residues of what was sold
 
 
 # ---- what is held -----------------------------------------------------------------

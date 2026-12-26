@@ -221,16 +221,6 @@ class RealizedResult:
     fx_effect_pct: float
 
 
-@dataclass(frozen=True)
-class TotalPerformance:
-    """Unrealized plus Realized P/L, plus Income."""
-
-    pl_eur: float
-    # On the cost of every Lot ever bought, sold quantities included, but for the linked ones.
-    # None for a gain without any such Lot: there is nothing to compare it with.
-    pl_pct: float | None
-
-
 def safe_ratio(numerator: float, denominator: float) -> float:
     """Divide, returning 0.0 instead of failing when the denominator is 0."""
     if denominator == 0:
@@ -452,25 +442,9 @@ def compute_realized(sales: Sequence[SaleResult]) -> RealizedResult:
     )
 
 
-def compute_total_performance(
-    open_positions: PortfolioResult,
-    realized: RealizedResult,
-    income_eur: float = 0.0,
-    reinvested_eur: float = 0.0,
-) -> TotalPerformance:
-    """`reinvested_eur`: the cost of the linked Lots, which the Income paid for."""
-    pl_eur = open_positions.pl_eur + realized.pl_eur + income_eur
-    # A Lot is either still open or sold, part by part: together, all that was ever bought.
-    cost_eur = open_positions.cost_eur + realized.cost_eur - reinvested_eur
-    if cost_eur < SMALLEST_CAPITAL_EUR:
-        return TotalPerformance(pl_eur=pl_eur, pl_pct=None if pl_eur else 0.0)
-    return TotalPerformance(pl_eur=pl_eur, pl_pct=pl_eur / cost_eur)
-
-
 # ---- history --------------------------------------------------------------------
 
 DAILY_MONTHS = 3  # recent enough for one point per day
-SMALLEST_CAPITAL_EUR = 0.01  # below: zero, but for the float residues of what was sold
 
 
 def months_before(day: date, months: int) -> date:

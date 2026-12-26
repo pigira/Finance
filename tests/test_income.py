@@ -26,7 +26,13 @@ from app.services import envelopes
 from app.services.income_file import COLUMNS
 from app.services.portfolio import build_portfolio
 from app.web import PRIVATE_COOKIE
-from tests.conftest import BASE_URL, add_lot, sale_form, shown
+from tests.conftest import (
+    BASE_URL,
+    add_lot,
+    assert_the_total_gain_adds_up,
+    sale_form,
+    shown,
+)
 from tests.conftest import sales as sales_service
 
 DEMO_FILE = (FIXTURES_DIR / "dividendes_demo.csv").read_text(encoding="utf-8")
@@ -513,7 +519,7 @@ def test_the_gains_count_income_and_the_contributions_do_not(
     def figures() -> tuple[float, float]:
         session.expire_all()
         view = build_portfolio(session, settings)
-        return view.total_performance.pl_eur, view.curve.points[-1].contributions_eur
+        return view.total_gain.gain_eur, view.curve.points[-1].contributions_eur
 
     gain, contributions = figures()
     assert gain == pytest.approx(expected["gain_total_hors_revenus_eur"])
@@ -526,15 +532,15 @@ def test_the_gains_count_income_and_the_contributions_do_not(
     view = build_portfolio(session, settings)
     assert view.totals.value_eur == pytest.approx(expected["valeur_totale_eur"], abs=0.005)
     percentage = expected["performance_totale_pct"]
-    assert view.total_performance.pl_pct * 100 == pytest.approx(percentage, abs=0.005)
+    assert view.total_gain.performance * 100 == pytest.approx(percentage, abs=0.005)
     assert view.totals.pl_eur + view.realized.pl_eur == pytest.approx(250)  # without dividends
     for name, amount in expected["gain_total_par_compte_eur"].items():
         own = build_portfolio(session, settings, envelope_id=envelope(session, name).id)
-        assert own.total_performance.pl_eur == pytest.approx(amount, abs=0.005)
+        assert own.total_gain.gain_eur == pytest.approx(amount, abs=0.005)
 
 
 def assert_the_gains_agree(session: Session, settings: Settings) -> None:
-    """Total gain, Period gain since the first purchase and end of the chart, everywhere."""
+    """The Total gain with the figures it is made of, and with the end of the chart, everywhere."""
     session.expire_all()
     everything = build_portfolio(session, settings)
     envelope_ids = [None] + [entry.envelope.id for entry in everything.envelope_bar]
@@ -542,17 +548,16 @@ def assert_the_gains_agree(session: Session, settings: Settings) -> None:
         level = build_portfolio(session, settings, envelope_id=envelope_id)
         for asset_id in [None] + [position.asset.id for position in level.positions]:
             view = build_portfolio(session, settings, envelope_id=envelope_id, asset_id=asset_id)
-            total = view.total_performance.pl_eur
-            assert view.progress.gains["all"].gain_eur == pytest.approx(total)
+            assert_the_total_gain_adds_up(view)
             if view.curve:
-                assert view.curve.points[-1].gain_eur == pytest.approx(total)
+                assert view.curve.points[-1].gain_eur == pytest.approx(view.total_gain.gain_eur)
                 for code, gains in view.curve.gains.items():
                     in_period = view.progress.gains[code]
                     assert gains[-1].gain_eur == pytest.approx(in_period.gain_eur)
                     assert gains[-1].performance == pytest.approx(in_period.performance)
 
 
-def test_every_total_gain_is_the_gain_since_the_first_purchase(
+def test_every_total_gain_adds_up_and_ends_the_chart(
     session: Session, settings: Settings, imported: None
 ) -> None:
     assert_the_gains_agree(session, settings)
@@ -615,13 +620,26 @@ def test_the_gains_of_an_envelope_with_income_only(
     old = income_row(**interest, date_paiement="2025-03-02", net="7")
     import_file(client, HEADER + income_row(**interest) + old)
     view = build_portfolio(session, settings, envelope_id=default.id)
-    assert view.total_performance.pl_eur == 17
-    assert view.total_performance.pl_pct is None
+    assert view.total_gain.gain_eur == 17
+    assert view.total_gain.performance is None
     assert view.progress.gains["ytd"].gain_eur == 10
-    assert view.progress.gains["all"].gain_eur == 17
-    assert view.progress.gains["all"].performance is None
     assert view.curve is None
     assert_the_gains_agree(session, settings)
+
+
+def test_income_that_cancels_out_has_no_percentage(
+    client: TestClient, session: Session, settings: Settings
+) -> None:
+    """Interest paid, then taken back: no gain, and still nothing to compare it with."""
+    default = envelope(session, "Compte par défaut")
+    interest = {"compte": default.name, "type": "interet", "isin": ""}
+    taken_back = income_row(**interest, date_paiement="2026-03-02", net="-10")
+    import_file(client, HEADER + income_row(**interest) + taken_back)
+    total = build_portfolio(session, settings, envelope_id=default.id).total_gain
+    assert (total.gain_eur, total.performance) == (0, None)
+    page = client.get(f"/?envelope={default.id}").text
+    card = page.split("Performance totale</h2>")[1].split("</article>")[0]
+    assert "pourcentage non calculable" in card
 
 
 def test_an_account_with_income_cannot_be_deleted(client: TestClient, session: Session) -> None:
