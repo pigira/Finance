@@ -533,10 +533,8 @@
           if (ui.detailedSelection !== this.$root.dataset.selection) ui.detailedSelection = null;
           if (!this.$refs.data) return; // the history is still loading
           data = JSON.parse(this.$refs.data.textContent);
-          // Same sum as HistoryPoint.gain_eur in gains.py.
-          data.points = data.points.map(([day, value, contributions, income, reinvested]) => ({
-            time: Date.parse(day), value, contributions, income,
-            gain: value - contributions + income - reinvested,
+          data.points = data.points.map(([day, value, contributions, income, gain]) => ({
+            time: Date.parse(day), value, contributions, income, gain,
           }));
           onThemeChanged = () => this.draw();
           document.addEventListener("pecule:theme-changed", onThemeChanged);

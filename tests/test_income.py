@@ -714,10 +714,10 @@ def test_the_chart_states_the_income(client: TestClient, imported: None) -> None
     page = client.get("/").text
     chart = page.split('id="history"')[1].split("</section>")[0]
     data = json.loads(chart.split('x-ref="data">')[1].split("</script>")[0])
-    _day, value, contributions, income, reinvested = data["points"][-1]
+    _day, value, contributions, income, gain = data["points"][-1]
     assert income == pytest.approx(EXPECTED["recu_total_eur"], abs=0.005)
-    assert reinvested == pytest.approx(12)
-    assert value - contributions + income - reinvested == pytest.approx(475.62, abs=0.005)
+    assert gain == pytest.approx(475.62, abs=0.005)
+    assert value - contributions + income - gain == pytest.approx(12, abs=0.001)  # reinvested
     assert "Dont revenus</th>" in chart
     assert "plus les revenus non réinvestis" in unescape(chart)
 

@@ -91,8 +91,8 @@ class CurveView:
 
     @property
     def data(self) -> dict[str, object]:
-        """Embedded as JSON for app.js. The Total gain is worked out from these amounts there:
-        rounded to the cent here, it could differ by one from the key figure."""
+        """Embedded as JSON for app.js, which only draws it. Not rounded to the cent here: shown
+        rounded once more, a gain could differ by one from the key figure."""
         return {
             "points": [
                 [
@@ -100,7 +100,7 @@ class CurveView:
                     round(point.value_eur, 4),
                     round(point.contributions_eur, 4),
                     round(point.income_eur, 4),
-                    round(point.reinvested_eur, 4),
+                    round(point.gain_eur, 4),
                 ]
                 for point in self.points
             ],
