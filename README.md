@@ -44,7 +44,7 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   over each other.
 - **Period gain**: what each asset, each Envelope and the whole portfolio gained over the
   period chosen on the chart, purchases and sales excluded, in € and as a percentage of the
-  average capital: buying more is never a gain.
+  starting value plus what was bought since: buying more is never a gain.
 - **One selection** drives that page: "Tous", or one Envelope picked in the bar at the
   top, then one asset by clicking its row, which also expands a summary. A breadcrumb
   ("Tous › PEA › Microsoft") goes back up. Opening the app starts at "Tous".
@@ -207,6 +207,10 @@ quantity and the new price per share (10 shares at 100 € become 20 at 50 €),
 before it the same way. Yahoo rewrites its past dividends per share for the split; with the old
 quantity, the expected amounts would be wrong.
 
+**Bonus shares** ("attribution gratuite"): enter the shares received as a purchase at 0 € on the day of
+the allotment. When there are none, because you were paid in cash, there is nothing to enter but that
+income ("indemnité").
+
 ### Refresh from cron
 
 `python -m app.refresh` refreshes everything once, ignoring the cache, and fetches the
@@ -346,14 +350,14 @@ Over a Period, from the closing value of its first day to today:
 
 ```
 period_gain        = value(end) - value(start) - purchases + sales + income in between, fees counted
-average_capital    = value(start) + each purchase (+) or sale (-) * share of the Period left after it
-period_performance = period_gain / average_capital          (Modified Dietz)
+invested           = value(start) + purchases of the Period, fees counted
+period_performance = period_gain / invested
 ```
 
 A Period that starts before the first purchase starts at that purchase, which then counts in
 full: "Depuis l'achat", the period gain is the total gain, income paid before that purchase
-included. Income is never capital: it does not change the average. Without a positive average
-capital there is no percentage.
+included. `period_performance` is then `total_pct`. Income is never
+capital: it does not change `invested`. When nothing was held nor bought there is no percentage.
 
 ## Project layout
 
@@ -364,6 +368,7 @@ app/
   db.py, models.py   SQLAlchemy engine and tables
   calc.py            portfolio maths (pure)
   dividends.py       expected and pending dividends (pure)
+  splits.py          past closes around a share split (pure)
   isin.py            ISIN check digit
   schemas.py         validation of the purchase, sale and envelope forms
   formatting.py      French number and date formatting
@@ -422,12 +427,12 @@ This report describes the first version, before Envelopes, origins and sales.
 
 ## Known limitations
 
-- Stock splits: Yahoo's past closes are adjusted for them, quantities are used as typed. The
-  curve of an asset is wrong before a split.
+- Stock splits: until you correct your purchases, or enter the new shares, the current value is wrong.
+  Past prices follow what you typed, by comparing your purchase prices with the closes of the day.
 - Beyond 3 months, one close per week is stored: "1A" and "5A" can start from a close a few days
   older than their first day.
-- The percentage of a period follows the average capital: after selling almost everything early
-  in the period, or buying again late in it, that capital is small and the percentage very large.
+- The percentage of a period ignores how long the money was there: a large purchase made yesterday
+  lowers it at once. Selling to buy something else counts the same money twice, which lowers it too.
 - Cash is not tracked: a dividend paid in cash and used to buy shares adds to "Versements" like any
   purchase. The total gain stays right.
 - Income without an asset (interest) counts for its Envelope but for no asset: the gains of the

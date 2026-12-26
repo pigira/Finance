@@ -37,6 +37,7 @@ from app.providers.base import (
     ProviderError,
     PublishedDividend,
     Quote,
+    ShareSplit,
     normalize_currency,
 )
 from app.timeutil import utc_now
@@ -209,6 +210,13 @@ class YahooProvider(PriceProvider):
         ]
         currency, price_scale = normalize_currency(quote_currency)
         return PriceSeries(points, currency, price_scale)
+
+    def get_splits(self, ticker: str) -> list[ShareSplit]:
+        try:
+            answer = yf.Ticker(ticker).splits
+        except Exception as exc:  # same reason as in _search_raw
+            raise ProviderError(f"Yahoo splits failed for {ticker}: {exc}") from exc
+        return [ShareSplit(day.date(), float(ratio)) for day, ratio in answer.items() if ratio > 0]
 
     # ---- dividends --------------------------------------------------------
 

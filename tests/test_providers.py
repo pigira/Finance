@@ -13,6 +13,7 @@ from app.providers.base import (
     PricePoint,
     ProviderError,
     PublishedDividend,
+    ShareSplit,
     normalize_currency,
     parse_currency_input,
     quoted_currency_code,
@@ -158,6 +159,12 @@ class FakeTicker:
         assert kwargs["timeout"] == (20.0 if "start" in kwargs else 5.0)
         index = pd.to_datetime(["2024-03-13", "2024-03-14", "2024-03-15"])
         return pd.DataFrame({"Close": [1.0, 2.0, 3.0]}, index=index)
+
+    @property
+    def splits(self) -> pd.Series:
+        if self.symbol not in YAHOO_METADATA:
+            raise RuntimeError(f"{self.symbol}: possibly delisted")
+        return pd.Series([1.1, 4.0], index=pd.to_datetime(["2024-06-10", "2026-06-08"]))
 
     @property
     def history_metadata(self) -> HistoryMetadata:
@@ -311,6 +318,15 @@ def test_yahoo_history_returns_daily_closes(fake_yfinance: None) -> None:
 def test_yahoo_history_says_when_it_is_in_pence(fake_yfinance: None) -> None:
     series = YahooProvider().get_history("SWDA.L", date(2024, 3, 13), date(2024, 3, 15))
     assert (series.currency, series.price_scale) == ("GBP", 0.01)
+
+
+def test_yahoo_splits(fake_yfinance: None) -> None:
+    assert YahooProvider().get_splits("IWDA.AS") == [
+        ShareSplit(date(2024, 6, 10), 1.1),
+        ShareSplit(date(2026, 6, 8), 4.0),
+    ]
+    with pytest.raises(ProviderError):
+        YahooProvider().get_splits("DELISTED")
 
 
 def test_yahoo_fx_range_is_one_history(fake_yfinance: None) -> None:

@@ -17,6 +17,7 @@ from app.providers.base import (
     ProviderError,
     PublishedDividend,
     Quote,
+    ShareSplit,
 )
 
 FIXTURES_DIR = Path(__file__).parents[2] / "fixtures"
@@ -45,6 +46,9 @@ class DemoProvider(PriceProvider):
         days = (start + timedelta(days=n) for n in range((end - start).days + 1))
         points = [PricePoint(day, quote.price) for day in days if day.weekday() < 5]
         return PriceSeries(points, quote.currency, quote.price_scale)
+
+    def get_splits(self, ticker: str) -> list[ShareSplit]:
+        return []
 
     def get_dividends(self, ticker: str) -> list[PublishedDividend]:
         events = _data()["events"].get(ticker)

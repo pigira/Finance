@@ -16,6 +16,7 @@ from app.providers.base import (
     ProviderError,
     PublishedDividend,
     Quote,
+    ShareSplit,
 )
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import pricing
@@ -49,6 +50,9 @@ class ScriptedProvider(PriceProvider):
 
     def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
         return PriceSeries([], "", 1.0)
+
+    def get_splits(self, ticker: str) -> list[ShareSplit]:
+        return []
 
     def get_dividends(self, ticker: str) -> list[PublishedDividend]:
         return []

@@ -8,6 +8,8 @@ Rules
 * Not every close is stored: see `calc.days_to_keep`.
 * A backfilled row never replaces an existing one, and never counts as the current price or
   rate (`is_backfilled`). Today's row is left to the refresh (pricing.py).
+* The splits of each Asset are read again once a day, and after a restart: the past closes
+  depend on them (app/splits.py).
 * A failed request is tried a second time at once (fetching.py). A failure never raises out of
   `run`: it is recorded in `failures`, shown under the chart, and tried again later.
 """
@@ -25,8 +27,15 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from app import calc
 from app.calc import EUR
 from app.config import Settings
-from app.models import BACKFILL_SUFFIX, Asset, FxRate, PriceHistory
-from app.providers.base import FxProvider, FxQuote, PriceProvider, PriceSeries, ProviderError
+from app.models import BACKFILL_SUFFIX, Asset, FxRate, PriceHistory, ShareSplitEvent
+from app.providers.base import (
+    FxProvider,
+    FxQuote,
+    PriceProvider,
+    PriceSeries,
+    ProviderError,
+    ShareSplit,
+)
 from app.services import history, pricing
 from app.services.fetching import fetch_all
 from app.services.fx import is_fresh
@@ -38,7 +47,7 @@ logger = logging.getLogger(__name__)
 # this soon after the first purchase is complete.
 LONGEST_CLOSURE = timedelta(days=4)
 
-# What a history belongs to: ("price", asset id) or ("fx", currency).
+# What a history belongs to: ("price", asset id), ("fx", currency) or ("split", asset id).
 Key = tuple[str, int | str]
 
 
@@ -77,7 +86,7 @@ class _Asked:
 
 @dataclass
 class BackfillReport:
-    fetched: int = 0  # histories, not rows
+    fetched: int = 0  # histories of prices or rates, not rows
     failed: int = 0
 
 
@@ -103,13 +112,15 @@ def retry_failed() -> None:
 
 
 def forget(session: Session, asset: Asset) -> None:
-    """Drop the past closes of an Asset whose ticker changes."""
+    """Drop the past closes and the splits of an Asset whose ticker changes."""
     session.execute(
         delete(PriceHistory).where(PriceHistory.asset_id == asset.id, PriceHistory.is_backfilled)
     )
-    key: Key = ("price", asset.id)
-    failures.pop(key, None)
-    _asked.pop(key, None)
+    session.execute(delete(ShareSplitEvent).where(ShareSplitEvent.asset_id == asset.id))
+    keys: list[Key] = [("price", asset.id), ("split", asset.id)]
+    for key in keys:
+        failures.pop(key, None)
+        _asked.pop(key, None)
 
 
 # ---- what is missing ---------------------------------------------------------
@@ -118,20 +129,31 @@ def forget(session: Session, asset: Asset) -> None:
 def find_gaps(session: Session, settings: Settings, now: datetime | None = None) -> list[Gap]:
     """The histories to fetch now, those that failed a moment ago left out."""
     now = now or utc_now()
-    yesterday = local_today(settings.display_timezone, now) - timedelta(days=1)
+    today = local_today(settings.display_timezone, now)
+    # At least a minute: the page asks again as long as something is due.
+    ttl = max(1, settings.price_ttl_minutes)
+
+    def has_just_failed(key: Key) -> bool:
+        failure = failures.get(key)
+        return failure is not None and is_fresh(failure.attempted_at, now, ttl)
+
+    assets = traded_assets(session).values()
     stored = _stored_days(session)
     gaps = []
-    for key, need in _needs(traded_assets(session).values(), yesterday).items():
-        failure = failures.get(key)
-        # At least a minute: the page asks again as long as something is due.
-        ttl = max(1, settings.price_ttl_minutes)
-        if failure is not None and is_fresh(failure.attempted_at, now, ttl):
+    for key, need in _needs(assets, today - timedelta(days=1)).items():
+        if has_just_failed(key):
             continue
         days = stored.get(key, _Stored())
         start = _first_missing_day(need, days, _asked.get(key))
         if start is not None:
             trade_days = frozenset(need.trade_days)
             gaps.append(Gap(key, start, need.end, trade_days, not days.backfilled))
+    for asset in assets:
+        key = ("split", asset.id)
+        asked = _asked.get(key)
+        is_read = asked is not None and asked.end >= today
+        if pricing.has_api_price(asset) and not is_read and not has_just_failed(key):
+            gaps.append(Gap(key, today, today, frozenset(), is_first=False))
     return gaps
 
 
@@ -215,7 +237,7 @@ def run(
     settings: Settings,
     now: datetime | None = None,
 ) -> BackfillReport:
-    """Fetch whatever is missing: one request per Asset and per currency. Never raises
+    """Fetch whatever is missing: two requests per Asset, one per currency. Never raises
     because of a provider: failures are counted in the report."""
     now = now or utc_now()
     report = BackfillReport()
@@ -228,8 +250,10 @@ def run(
         tickers = {asset.id: asset.ticker or "" for asset in assets.values()}
         session.rollback()  # nothing stays open in the database during the requests
 
-        def fetch(gap: Gap) -> PriceSeries | list[FxQuote]:
+        def fetch(gap: Gap) -> PriceSeries | list[FxQuote] | list[ShareSplit]:
             kind, owner = gap.key
+            if kind == "split":
+                return price_provider.get_splits(tickers[owner])
             if kind == "price":
                 return price_provider.get_history(tickers[owner], gap.start, gap.end)
             return fx_provider.get_rates(str(owner), gap.start, gap.end)
@@ -239,11 +263,14 @@ def run(
         today = local_today(settings.display_timezone, now)
         with pricing.refresh_lock:
             for gap, result in zip(gaps, results, strict=True):
-                error = _store(session, gap, result, tickers, price_provider.name, today, now)
+                if gap.key[0] == "split":
+                    error = _store_splits(session, gap, result, tickers)
+                else:
+                    error = _store(session, gap, result, tickers, price_provider.name, today, now)
                 if error is None:
                     failures.pop(gap.key, None)
                     _remember(gap)
-                    report.fetched += 1
+                    report.fetched += gap.key[0] != "split"
                 else:
                     logger.warning("history of %s failed: %s", gap.key, error)
                     failures[gap.key] = pricing.FetchFailure(error, now)
@@ -258,6 +285,22 @@ def _remember(gap: Gap) -> None:
     if before is not None:
         start, end = min(start, before.start), max(end, before.end)
     _asked[gap.key] = _Asked(start, end, gap.trade_days)
+
+
+def _store_splits(
+    session: Session, gap: Gap, result: list[ShareSplit] | ProviderError, tickers: dict[int, str]
+) -> str | None:
+    """Replace the known splits of an Asset. Returns an error message, like `_store`."""
+    if isinstance(result, ProviderError):
+        return str(result)
+    asset = session.get(Asset, gap.key[1], populate_existing=True)
+    if asset is None or (asset.ticker or "") != tickers[asset.id]:
+        return "the listing changed meanwhile"
+    session.execute(delete(ShareSplitEvent).where(ShareSplitEvent.asset_id == asset.id))
+    session.add_all(
+        ShareSplitEvent(asset_id=asset.id, ex_date=s.ex_date, ratio=s.ratio) for s in result
+    )
+    return None
 
 
 def _store(

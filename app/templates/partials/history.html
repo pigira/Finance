@@ -44,7 +44,7 @@
   <div class="history-plot" x-show="canDraw && !hasNoPerformance">
     <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
   </div>
-  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu, ou il en est sorti plus d'argent qu'il n'en est entré.</p>
+  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu ni n'a été acheté.</p>
   {% if curve.parts %}
   <button type="button" class="btn btn-quiet detail-button" @click="toggleDetail()"
           :aria-pressed="isDetailed" aria-pressed="false">Détailler<span class="sr-only"> par {{ "actif" if selection.envelope else "compte" }}</span></button>
@@ -66,7 +66,7 @@
   <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
   {% endif %}
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté au capital moyen ; achats et ventes exclus</span></li>
+    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période</span></li>
   </ul>
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
     <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté</span></li>

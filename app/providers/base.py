@@ -115,6 +115,14 @@ class PublishedDividend:
 
 
 @dataclass(frozen=True)
+class ShareSplit:
+    """`ratio` shares for one from `ex_date` on: 4.0, or 1.1 for one bonus share for ten."""
+
+    ex_date: date
+    ratio: float
+
+
+@dataclass(frozen=True)
 class FxQuote:
     """An EUR-based FX rate: `rate` units of `currency` per 1 EUR."""
 
@@ -140,7 +148,13 @@ class PriceProvider(ABC):
     @abstractmethod
     def get_history(self, ticker: str, start: date, end: date) -> PriceSeries:
         """Return daily closes from `start` to `end`, both included. Raises ProviderError
-        when unavailable; no close in that range is not an error."""
+        when unavailable; no close in that range is not an error. The closes before a split
+        are divided by its ratio."""
+
+    @abstractmethod
+    def get_splits(self, ticker: str) -> list[ShareSplit]:
+        """Return every past split, oldest first. Raises ProviderError when unavailable; an
+        Asset that never had any is not an error."""
 
     @abstractmethod
     def get_dividends(self, ticker: str) -> list[PublishedDividend]:

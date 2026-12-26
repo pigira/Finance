@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 class Base(DeclarativeBase):
@@ -92,6 +92,10 @@ def init_db(engine: Engine) -> None:
         if version == 5:
             # The same for dividend_events.
             _add_columns(connection, {}, version=6)
+            version = 6
+        if version == 6:
+            # The same for share_splits.
+            _add_columns(connection, {}, version=7)
         connection.commit()
 
     with Session(engine) as session:

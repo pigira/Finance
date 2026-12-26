@@ -19,6 +19,7 @@ from app.providers.base import (
     ProviderError,
     PublishedDividend,
     Quote,
+    ShareSplit,
     normalize_currency,
 )
 from app.timeutil import utc_now
@@ -136,6 +137,10 @@ class MockProvider(PriceProvider):
                 points.append(PricePoint(day=day, close=round(close, 4)))
             day += timedelta(days=1)
         return PriceSeries(points, quote.currency, quote.price_scale)
+
+    def get_splits(self, ticker: str) -> list[ShareSplit]:
+        self.get_quote(ticker)  # fails for the same tickers
+        return []
 
     def get_dividends(self, ticker: str) -> list[PublishedDividend]:
         self.get_quote(ticker)  # fails for the same tickers

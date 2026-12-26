@@ -498,14 +498,14 @@ def test_v5_migration_only_adds_a_table(tmp_path: Path) -> None:
     init_db(engine)  # up to date: no second backup
 
     assert {table: (columns_of(path, table), rows(path, table)) for table in tables} == before
-    assert rows(path, "dividend_events") == []
-    assert rows(path, "schema_version", "version") == [(6,)]
+    assert rows(path, "dividend_events") == rows(path, "share_splits") == []
+    assert rows(path, "schema_version", "version") == [(SCHEMA_VERSION,)]
     (backup,) = (tmp_path / "backups").iterdir()
     assert backup.name.startswith("old-v5-")
     assert {table: (columns_of(backup, table), rows(backup, table)) for table in tables} == before
 
 
-@pytest.mark.parametrize("table", ["cash_movements", "dividend_events"])
+@pytest.mark.parametrize("table", ["cash_movements", "dividend_events", "share_splits"])
 @pytest.mark.parametrize(
     "script", ["", V1_SCHEMA + V1_PURCHASES, V2_DATABASE, V3_DATABASE, V4_DATABASE]
 )
