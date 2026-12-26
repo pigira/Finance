@@ -11,13 +11,14 @@ from app.calc import EUR
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number
+from app.i18n import t
 from app.models import Asset, Transaction
 from app.providers.base import (
     FxProvider,
     PriceProvider,
     quoted_currency_code,
 )
-from app.schemas import LotForm, check_positive, french_errors, parse_decimal
+from app.schemas import LotForm, check_positive, form_errors, parse_decimal
 from app.services import envelopes, lots, pricing
 from app.services.errors import FormError
 from app.timeutil import local_today
@@ -87,7 +88,7 @@ def create_lot(
     try:
         lot = lots.create_lot(session, _validate(data, settings), settings)
     except ValidationError as exc:
-        return _render_form(request, session, values=data, errors=french_errors(exc))
+        return _render_form(request, session, values=data, errors=form_errors(exc))
     except FormError as exc:
         session.rollback()
         return _render_form(request, session, values=data, errors={exc.field: exc.message})
@@ -116,7 +117,7 @@ def update_lot(
     try:
         lots.update_lot(session, lot, _validate(data, settings), settings)
     except ValidationError as exc:
-        return _render_form(request, session, values=data, errors=french_errors(exc), lot=lot)
+        return _render_form(request, session, values=data, errors=form_errors(exc), lot=lot)
     except FormError as exc:
         session.rollback()
         return _render_form(request, session, values=data, errors={exc.field: exc.message}, lot=lot)
@@ -153,7 +154,7 @@ def _validate(data: dict[str, str], settings: Settings) -> LotForm:
 def _get_lot_or_404(session: Session, lot_id: int) -> Transaction:
     lot = session.get(Transaction, lot_id)
     if lot is None or not lot.is_lot:
-        raise HTTPException(status_code=404, detail="Achat introuvable")
+        raise HTTPException(status_code=404, detail=t("Achat introuvable"))
     return lot
 
 
@@ -162,7 +163,7 @@ def _correct_split(request: Request, session: Session, lot: Transaction, typed: 
     try:
         quantity = parse_decimal(typed)
         if quantity is None:
-            raise ValueError("Quantité requise")
+            raise ValueError(t("Quantité requise"))
         lots.correct_split(session, lot, check_positive(quantity))
     except ValueError as exc:
         return _render_split_form(request, session, lot, typed, {"quantity": str(exc)})

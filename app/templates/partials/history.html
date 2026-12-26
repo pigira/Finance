@@ -15,15 +15,15 @@
          hx-select-oob="{{ gain_ids | join(",") }}" hx-sync="#portfolio-content:drop"
          hx-disinherit="hx-select-oob hx-sync">
   <header class="card-header">
-    <h2 id="history-title" class="card-title">Évolution</h2>
-    <div class="segmented" id="chart-views" role="group" aria-label="Courbe affichée">
-      {% for code, label in [("value", "Valeur"), ("performance", "Performance"), ("contributions", "Versements")] %}
+    <h2 id="history-title" class="card-title">{{ t("Évolution") }}</h2>
+    <div class="segmented" id="chart-views" role="group" aria-label="{{ t("Courbe affichée") }}">
+      {% for code, label in [("value", N_("Valeur")), ("performance", N_("Performance")), ("contributions", N_("Versements"))] %}
       <button type="button" @click="$store.ui.chooseChartView('{{ code }}')"
               :aria-pressed="$store.ui.chartView === '{{ code }}'"
-              aria-pressed="{{ (code == 'value') | tojson }}">{{ label }}</button>
+              aria-pressed="{{ (code == 'value') | tojson }}">{{ t(label) }}</button>
       {% endfor %}
     </div>
-    <div class="segmented periods" role="group" aria-label="Période">
+    <div class="segmented periods" role="group" aria-label="{{ t("Période") }}">
       {% for period in curve.periods %}
       <button type="button" @click="$store.ui.choosePeriod('{{ period.code }}')"
               :aria-pressed="$store.ui.period === '{{ period.code }}'"
@@ -37,58 +37,58 @@
   {% if not view.refresh_is_due or request.headers.get("HX-Request") %}
   <div hidden hx-post="/history" hx-trigger="load" hx-swap="none"></div>
   {% endif %}
-  <p class="history-status{% if not curve.is_ready %} is-alone{% endif %}" role="status">Chargement de l'historique des cours…</p>
+  <p class="history-status{% if not curve.is_ready %} is-alone{% endif %}" role="status">{{ t("Chargement de l'historique des cours…") }}</p>
   {% endif %}
   {% if curve.is_ready %}
-  <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
+  <p class="history-status" x-show="!canDraw" x-cloak>{{ t("Graphique indisponible hors connexion : les chiffres sont ci-dessous.") }}</p>
   <div class="history-plot" x-show="canDraw && !hasNoPerformance">
-    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="Évolution dans le temps"></canvas>
+    <canvas x-ref="canvas" role="img" :aria-label="summary" aria-label="{{ t("Évolution dans le temps") }}"></canvas>
   </div>
-  <p class="history-status" x-show="hasNoPerformance" x-cloak>Pas de pourcentage sur cette période : rien n'était détenu ni n'a été acheté.</p>
+  <p class="history-status" x-show="hasNoPerformance" x-cloak>{{ t("Pas de pourcentage sur cette période : rien n'était détenu ni n'a été acheté.") }}</p>
   {% if curve.parts %}
   <button type="button" class="btn btn-quiet detail-button" @click="toggleDetail()"
-          :aria-pressed="isDetailed" aria-pressed="false">Détailler<span class="sr-only"> par {{ "actif" if selection.envelope else "compte" }}</span></button>
+          :aria-pressed="isDetailed" aria-pressed="false">{{ t("Détailler") }}<span class="sr-only"> {{ t("par actif") if selection.envelope else t("par compte") }}</span></button>
   {# Each curve has its number, on the chart too. #}
   <ul class="history-legend history-parts" id="history-parts" :hidden="!isDetailed" hidden>
     {% for part in curve.parts %}
     <li>
       <span class="part-number" style="border-color: var(--series-{{ part.color_slot }})" x-text="numberOf({{ loop.index0 }})"></span>
-      <span class="part-name">{{ part.label }}{% if part.sold_count %} <span class="card-note">dont {{ part.sold_count }} sans position ouverte</span>{% endif %}</span>
+      <span class="part-name">{{ part.label }}{% if part.sold_count %} <span class="card-note">{{ t("dont {count} sans position ouverte", count=part.sold_count) }}</span>{% endif %}</span>
       <span class="part-figure" x-text="partFigures[{{ loop.index0 }}]"></span>
     </li>
     {% endfor %}
     <li>
       <span class="line-key total-key"></span>
-      <span class="part-name">Total</span>
+      <span class="part-name">{{ t("Total") }}</span>
       <span class="part-figure" x-text="rows.length ? rows[rows.length - 1].total : ''"></span>
     </li>
   </ul>
   <p class="card-note" x-show="isDetailed" x-cloak x-text="detailNote"></p>
   {% endif %}
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-    <li><span class="line-key" style="background: var(--series-1)"></span>Performance <span class="card-note">gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période</span></li>
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Performance") }} <span class="card-note">{{ t("gain depuis le début de la période, rapporté à la valeur de départ plus les achats de la période") }}</span></li>
   </ul>
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
-    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté</span></li>
+    <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Versements") }} <span class="card-note">{{ t("achats moins ventes, frais compris, depuis le premier achat ; négatifs quand les ventes ont rapporté plus que les achats n'ont coûté") }}</span></li>
   </ul>
   <ul class="history-legend" :hidden="isDetailed || $store.ui.chartView !== 'value'">
-    <li><span class="line-key" style="background: var(--series-1)"></span>Valeur</li>
-    <li><span class="line-key" style="background: var(--series-2)"></span>Versements <span class="card-note">achats moins ventes, frais compris</span></li>
-    <li class="card-note">L'écart entre les deux{% if curve.has_income %}, plus les revenus non réinvestis,{% endif %} est le gain total.</li>
+    <li><span class="line-key" style="background: var(--series-1)"></span>{{ t("Valeur") }}</li>
+    <li><span class="line-key" style="background: var(--series-2)"></span>{{ t("Versements") }} <span class="card-note">{{ t("achats moins ventes, frais compris") }}</span></li>
+    <li class="card-note">{% if curve.has_income %}{{ t("L'écart entre les deux, plus les revenus non réinvestis, est le gain total.") }}{% else %}{{ t("L'écart entre les deux est le gain total.") }}{% endif %}</li>
   </ul>
   {% if curve.failed and not curve.is_loading %}
-  <p class="history-status" role="status">Certains cours passés n'ont pas pu être chargés ({{ curve.failed | join(" ; ") }}) : la courbe est incomplète.
-    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">Réessayer {{ icon("refresh", "spin-on-request") }}</button>
+  <p class="history-status" role="status">{{ t("Certains cours passés n'ont pas pu être chargés ({names}) : la courbe est incomplète.", names=curve.failed | join(" ; ")) }}
+    <button type="button" class="link-btn" hx-post="/history?retry=1" hx-swap="none" hx-disabled-elt="this">{{ t("Réessayer") }} {{ icon("refresh", "spin-on-request") }}</button>
   </p>
   {% endif %}
-  <p class="history-status" x-show="isEstimated" x-cloak>Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.</p>
+  <p class="history-status" x-show="isEstimated" x-cloak>{{ t("Historique estimé : faute de cours passés pour certains actifs, leurs prix connus (achats, ventes, prix saisis) sont reliés par des lignes droites.") }}</p>
   <details class="history-figures">
-    <summary>Voir les chiffres</summary>
+    <summary>{{ t("Voir les chiffres") }}</summary>
     {% if curve.parts %}
-    <div class="parts-table" :hidden="!isDetailed" hidden tabindex="0" role="region" aria-label="Chiffres de chaque courbe">
+    <div class="parts-table" :hidden="!isDetailed" hidden tabindex="0" role="region" aria-label="{{ t("Chiffres de chaque courbe") }}">
       <table>
-        <caption class="sr-only">Chaque courbe et le total, à plusieurs dates de la période</caption>
-        <thead><tr><th scope="col">Date</th>{% for part in curve.parts %}<th scope="col">{{ part.label }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
+        <caption class="sr-only">{{ t("Chaque courbe et le total, à plusieurs dates de la période") }}</caption>
+        <thead><tr><th scope="col">{{ t("Date") }}</th>{% for part in curve.parts %}<th scope="col">{{ part.label }}</th>{% endfor %}<th scope="col">{{ t("Total") }}</th></tr></thead>
         <tbody>
           <template x-for="row in rows" :key="row.date">
             <tr><th scope="row" x-text="row.date"></th><template x-for="(figure, index) in row.parts" :key="index"><td x-text="figure"></td></template><td x-text="row.total"></td></tr>
@@ -98,8 +98,8 @@
     </div>
     {% endif %}
     <table :hidden="isDetailed || $store.ui.chartView !== 'performance'" hidden>
-      <caption class="sr-only">Gain et performance depuis le début de la période, à plusieurs dates</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Gain de la période</th><th scope="col">Performance</th></tr></thead>
+      <caption class="sr-only">{{ t("Gain et performance depuis le début de la période, à plusieurs dates") }}</caption>
+      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Gain de la période") }}</th><th scope="col">{{ t("Performance") }}</th></tr></thead>
       <tbody>
         <template x-for="row in rows" :key="row.date">
           <tr><th scope="row" x-text="row.date"></th><td x-text="row.periodGain"></td><td x-text="row.performance"></td></tr>
@@ -107,18 +107,18 @@
       </tbody>
     </table>
     <table :hidden="isDetailed || $store.ui.chartView !== 'contributions'" hidden>
-      <caption class="sr-only">Versements à plusieurs dates, et depuis le début de la période</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Versements</th><th scope="col">Sur la période</th></tr></thead>
+      <caption class="sr-only">{{ t("Versements à plusieurs dates, et depuis le début de la période") }}</caption>
+      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Versements") }}</th><th scope="col">{{ t("Sur la période") }}</th></tr></thead>
       <tbody>
         <template x-for="row in rows" :key="row.date">
           <tr><th scope="row" x-text="row.date"></th><td x-text="row.contributions"></td><td x-text="row.paidIn"></td></tr>
         </template>
       </tbody>
     </table>
-    <div class="value-table" :hidden="isDetailed || $store.ui.chartView !== 'value'" tabindex="0" role="region" aria-label="Chiffres de la courbe">
+    <div class="value-table" :hidden="isDetailed || $store.ui.chartView !== 'value'" tabindex="0" role="region" aria-label="{{ t("Chiffres de la courbe") }}">
     <table>
-      <caption class="sr-only">Valeur, versements{% if curve.has_income %}, gain total et revenus{% else %} et gain total{% endif %} à plusieurs dates de la période</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Valeur</th><th scope="col">Versements</th><th scope="col">Gain total</th>{% if curve.has_income %}<th scope="col">Dont revenus</th>{% endif %}</tr></thead>
+      <caption class="sr-only">{% if curve.has_income %}{{ t("Valeur, versements, gain total et revenus à plusieurs dates de la période") }}{% else %}{{ t("Valeur, versements et gain total à plusieurs dates de la période") }}{% endif %}</caption>
+      <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Valeur") }}</th><th scope="col">{{ t("Versements") }}</th><th scope="col">{{ t("Gain total") }}</th>{% if curve.has_income %}<th scope="col">{{ t("Dont revenus") }}</th>{% endif %}</tr></thead>
       <tbody>
         <template x-for="row in rows" :key="row.date">
           <tr><th scope="row" x-text="row.date"></th><td x-text="row.value"></td><td x-text="row.contributions"></td><td x-text="row.gain"></td>{% if curve.has_income %}<td x-text="row.income"></td>{% endif %}</tr>

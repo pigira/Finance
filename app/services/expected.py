@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import dividends
 from app.calc import EUR, months_before
 from app.config import Settings
+from app.i18n import t
 from app.models import REINVESTED, Asset, DividendEvent, Envelope, Income
 from app.providers.base import FxProvider, PriceProvider, ProviderError, PublishedDividend
 from app.services import history, pricing
@@ -203,7 +204,7 @@ def failures(session: Session, settings: Settings, now: datetime | None = None) 
     )
     asset_ids = [asset.id for asset in assets]
     old = [code for code in _old_currencies(session, asset_ids, today) if code in _failed_rates]
-    return names + [f"taux de change {currency}" for currency in sorted(old)]
+    return names + [t("taux de change {currency}", currency=code) for code in sorted(old)]
 
 
 # ---- refresh ---------------------------------------------------------------------

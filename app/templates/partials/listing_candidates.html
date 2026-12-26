@@ -4,9 +4,9 @@
 {% if error %}
 <p class="notice notice-warn" role="status">{{ icon("alert") }}{{ error }}</p>
 {% elif not candidates %}
-<p class="notice" role="status">Aucune cotation trouvée pour {{ isin }}. Saisissez le ticker, la place et la devise à la main, ou cochez « Pas de cours via API ».</p>
+<p class="notice" role="status">{{ t("Aucune cotation trouvée pour {isin}. Saisissez le ticker, la place et la devise à la main, ou cochez « Pas de cours via API ».", isin=isin) }}</p>
 {% else %}
-<p class="hint" role="status">{{ candidates | length }} cotation{{ "s" if candidates | length > 1 }} trouvée{{ "s" if candidates | length > 1 }} pour {{ isin }}. Choisissez la place où vous avez acheté :</p>
+<p class="hint" role="status">{{ tn(candidates | length, "{count} cotation trouvée pour {isin}. Choisissez la place où vous avez acheté :", "{count} cotations trouvées pour {isin}. Choisissez la place où vous avez acheté :", isin=isin) }}</p>
 <ul class="candidates">
   {% for candidate in candidates %}
   <li>
@@ -14,10 +14,10 @@
             :aria-pressed="ticker === '{{ candidate.ticker }}' && exchange === '{{ candidate.exchange }}'">
       <span class="candidate-ticker">{{ candidate.ticker }}</span>
       <span class="candidate-exchange">{{ candidate.exchange_name }}</span>
-      <span class="badge">{{ candidate.currency or "devise ?" }}</span>
+      <span class="badge">{{ candidate.currency or t("devise ?") }}</span>
       <span class="candidate-name">{{ candidate.name }}</span>
       {% if not candidate.isin_match %}
-      <span class="candidate-note" title="Place trouvée d'après le nom de l'actif et non d'après son ISIN">même nom, ISIN à vérifier</span>
+      <span class="candidate-note" title="{{ t("Place trouvée d'après le nom de l'actif et non d'après son ISIN") }}">{{ t("même nom, ISIN à vérifier") }}</span>
       {% endif %}
     </button>
   </li>

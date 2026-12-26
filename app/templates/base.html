@@ -1,6 +1,6 @@
 {% from "macros.html" import icon %}
 <!doctype html>
-<html lang="fr" data-theme="dark"{% if private_mode() %} data-private{% endif %}>
+<html lang="{{ language() }}" data-theme="dark"{% if private_mode() %} data-private{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,16 +22,19 @@
           integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"
           integrity="sha384-Emf5ZVIUiarAdhkgtqK+5/Z5qIvM6QoVrS+qAVtfyZVuD5lIHrac0me485+Antp0" crossorigin="anonymous"></script>
+  {# The texts app.js translates, then what it shares with the server (formats, typed numbers). #}
+  <script type="application/json" id="texts">{{ script_texts() | tojson }}</script>
+  <script defer src="/static/js/format.js?v={{ static_version }}"></script>
   {# app.js registers its Alpine components on "alpine:init": it must load before Alpine. #}
   <script defer src="/static/js/app.js?v={{ static_version }}"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js"
           integrity="sha384-FYLKjwG3aohNhNZoVG8sY/5ntunm+MqylL90Q+rT3OM7AwV9/BKFjk/RjoIpIgsI" crossorigin="anonymous"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Aller au contenu</a>
+  <a class="skip-link" href="#main">{{ t("Aller au contenu") }}</a>
   <div class="app">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="{{ app_name }}, accueil">
+      <a class="brand" href="/" aria-label="{{ t("{app}, accueil", app=app_name) }}">
         <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
           <circle cx="16" cy="16" r="11" fill="none" stroke="var(--series-1)" stroke-width="5"/>
           <path d="M16 5a11 11 0 0 1 11 11" fill="none" stroke="var(--series-3)" stroke-width="5"/>
@@ -39,21 +42,21 @@
         </svg>
         <span class="brand-name">{{ app_name }}</span>
       </a>
-      <nav class="nav" aria-label="Navigation principale">
+      <nav class="nav" aria-label="{{ t("Navigation principale") }}">
         <a class="nav-link" href="/" {% if active_page == "portfolio" %}aria-current="page"{% endif %}>
-          {{ icon("portfolio") }}<span>Portefeuille</span>
+          {{ icon("portfolio") }}<span>{{ t("Portefeuille") }}</span>
         </a>
         <a class="nav-link" href="/dividendes" {% if active_page == "dividends" %}aria-current="page"{% endif %}>
-          {{ icon("coins") }}<span>Dividendes</span>
+          {{ icon("coins") }}<span>{{ t("Dividendes") }}</span>
         </a>
         <a class="nav-link" href="/lots/new" {% if active_page == "add" %}aria-current="page"{% endif %}>
-          {{ icon("plus") }}<span>Ajouter un achat</span>
+          {{ icon("plus") }}<span>{{ t("Ajouter un achat") }}</span>
         </a>
         <a class="nav-link" href="/settings" {% if active_page == "settings" %}aria-current="page"{% endif %}>
-          {{ icon("settings") }}<span>Paramètres</span>
+          {{ icon("settings") }}<span>{{ t("Paramètres") }}</span>
         </a>
       </nav>
-      <p class="sidebar-note">Données stockées sur cet ordinateur.</p>
+      <p class="sidebar-note">{{ t("Données stockées sur cet ordinateur.") }}</p>
     </aside>
 
     <div class="main">
@@ -64,18 +67,18 @@
           <button id="refresh-button" class="btn btn-quiet" type="button"
                   hx-post="/refresh" hx-target="#last-refresh" hx-swap="outerHTML"
                   hx-indicator="#refresh-button, #portfolio-content" hx-disabled-elt="this"
-                  title="Actualise les cours et les taux de change de plus de {{ settings.price_ttl_minutes }} min">
-            {{ icon("refresh", "spin-on-request") }}<span>Actualiser</span>
+                  title="{{ t("Actualise les cours et les taux de change de plus de {minutes} min", minutes=settings.price_ttl_minutes) }}">
+            {{ icon("refresh", "spin-on-request") }}<span>{{ t("Actualiser") }}</span>
           </button>
           <button id="private-button" class="btn btn-quiet btn-icon" type="button" x-data
-                  @click="$store.ui.togglePrivate()" title="Mode privé : masque les montants et les quantités"
-                  :aria-pressed="$store.ui.isPrivate" aria-pressed="{{ private_mode() | tojson }}" aria-label="Mode privé">
+                  @click="$store.ui.togglePrivate()" title="{{ t("Mode privé : masque les montants et les quantités") }}"
+                  :aria-pressed="$store.ui.isPrivate" aria-pressed="{{ private_mode() | tojson }}" aria-label="{{ t("Mode privé") }}">
             <span class="only-public">{{ icon("eye") }}</span><span class="only-private">{{ icon("eye-off") }}</span>
           </button>
           <button class="btn btn-quiet btn-icon" type="button" x-data
                   @click="$store.ui.toggleTheme()"
-                  :aria-label="$store.ui.theme === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'"
-                  aria-label="Changer de thème">
+                  :aria-label="$store.ui.theme === 'dark' ? pecule.t('Passer au thème clair') : pecule.t('Passer au thème sombre')"
+                  aria-label="{{ t("Changer de thème") }}">
             <span class="only-dark">{{ icon("sun") }}</span><span class="only-light">{{ icon("moon") }}</span>
           </button>
         </div>

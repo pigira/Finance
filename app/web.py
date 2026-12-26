@@ -10,9 +10,13 @@ from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 from sqlalchemy.orm import Session
+from starlette.datastructures import Headers
+from starlette.requests import cookie_parser
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app import APP_NAME, formatting
+from app import APP_NAME, formatting, i18n
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_input_number
@@ -42,13 +46,56 @@ STATIC_DIR = APP_DIR / "static"
 
 # Private mode: chosen in the browser (app.js), read here so that no amount is even sent as text.
 PRIVATE_COOKIE = "pecule_private"
-PRIVATE_COOKIE_SECONDS = 365 * 24 * 3600
+# The Interface language, kept like the Private mode. Absent or unknown: French.
+LANGUAGE_COOKIE = "pecule_language"
+# Sent by app.js with each HTMX request: a fragment is in the language of its page, even if
+# the cookie changed in another tab.
+LANGUAGE_HEADER = "Pecule-Language"
+# Hidden field of the forms: what was typed is read in the language they were shown in.
+LANGUAGE_FIELD = "language"
+COOKIE_SECONDS = 365 * 24 * 3600
 # Set by `render`: a filter does not know the request when used in an imported macro.
 _private: ContextVar[bool] = ContextVar("private", default=False)
 
 
+class LanguageMiddleware:
+    """Speaks the language of the request while it is answered: every text, format and typed
+    number follows it."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        cookies = cookie_parser(headers.get("cookie", ""))
+        chosen = headers.get(LANGUAGE_HEADER) or cookies.get(LANGUAGE_COOKIE, "")
+        with i18n.speaking(chosen):
+            await self.app(scope, receive, send)
+
+
+def _template_text(text: str, /, **values: object) -> Markup:
+    """`t` in a template. The texts are ours and may hold entities or tags; the values are
+    escaped, whatever they are."""
+    found = Markup(i18n.translation(text))
+    return found.format(**values) if values else found
+
+
+def _template_plural(
+    count: float, one: str, many: str, /, zero: str | None = None, **values: object
+) -> Markup:
+    return _template_text(i18n.plural_of(count, one, many, zero), count=count, **values)
+
+
+def _script_texts() -> dict[str, str]:
+    """What app.js needs to translate its own texts."""
+    return i18n.ENGLISH if i18n.is_english() else {}
+
+
 def build_templates(settings: Settings) -> Jinja2Templates:
-    """Create the Jinja environment and register the French formatting filters."""
+    """Create the Jinja environment and register the formatting filters."""
     templates = Jinja2Templates(directory=TEMPLATES_DIR)
     tz_name = settings.display_timezone
 
@@ -63,10 +110,16 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         datetime_fr=lambda value: formatting.format_datetime(value, tz_name),
         short_datetime=lambda value: formatting.format_short_datetime(value, tz_name, utc_now()),
         input_number=formatting.format_input_number,
+        plain=formatting.format_quantity,  # a figure that says nothing of what is held
         trend=formatting.trend,
         pct_trend=formatting.percent_trend,
     )
     templates.env.globals.update(
+        t=_template_text,
+        N_=i18n.N_,
+        tn=_template_plural,
+        language=i18n.language,
+        script_texts=_script_texts,
         app_name=APP_NAME,
         private_mode=_private.get,
         settings=settings,
@@ -115,9 +168,14 @@ def render(
         )
     finally:
         _private.reset(token)
+    # Safari forgets after 7 days a cookie set by a script, but not one set by a server.
     if private:
-        # Safari forgets after 7 days a cookie set by a script, but not one set by a server.
-        response.set_cookie(PRIVATE_COOKIE, "1", max_age=PRIVATE_COOKIE_SECONDS, samesite="lax")
+        response.set_cookie(PRIVATE_COOKIE, "1", max_age=COOKIE_SECONDS, samesite="lax")
+    # The choice, not the language of this answer, which may be that of an older form. Only with
+    # a full page: a refresh takes seconds, and would undo a choice made meanwhile.
+    chosen = request.cookies.get(LANGUAGE_COOKIE)
+    if chosen in i18n.LANGUAGES and "HX-Request" not in request.headers:
+        response.set_cookie(LANGUAGE_COOKIE, chosen, max_age=COOKIE_SECONDS, samesite="lax")
     return response
 
 
@@ -282,26 +340,23 @@ def fee_schedule(envelope: Envelope, *, sale: bool = False) -> dict[str, float]:
     }
 
 
-def fx_wording(sale: bool) -> dict[str, str]:
-    """How the FX rate field names the trade: "Taux à la vente", "jour de vente"..."""
-    if sale:
-        return {"fx_at_trade": "à la vente", "fx_of_trade": "de vente"}
-    return {"fx_at_trade": "à l'achat", "fx_of_trade": "d'achat"}
-
-
 def fx_field_context(values: dict[str, str], sale: bool = False) -> dict[str, Any]:
     """What partials/fx_field.html needs when it is rendered with a form."""
     iso_currency, _scale = parse_currency_input(values.get("currency", EUR))
     if not is_iso_currency(iso_currency) or iso_currency == EUR:
         return {"fx_currency": None}
 
-    wording = fx_wording(sale)
     source = values.get("fx_source") or "manual"
     if source == "manual":
-        message = "Indiquez le taux appliqué par votre courtier."
+        message = i18n.t("Indiquez le taux appliqué par votre courtier.")
+    elif sale:
+        message = i18n.t(
+            "Taux de référence du jour de vente. "
+            "Modifiable : indiquez le taux réel de votre courtier."
+        )
     else:
-        message = (
-            f"Taux de référence du jour {wording['fx_of_trade']}. "
+        message = i18n.t(
+            "Taux de référence du jour d'achat. "
             "Modifiable : indiquez le taux réel de votre courtier."
         )
     return {
@@ -309,7 +364,7 @@ def fx_field_context(values: dict[str, str], sale: bool = False) -> dict[str, An
         "fx_value": values.get("fx_rate", ""),
         "fx_source": source,
         "fx_message": message,
-        **wording,
+        "fx_of_sale": sale,
     }
 
 
@@ -329,6 +384,9 @@ def get_fx_provider(request: Request) -> FxProvider:
 
 
 async def read_form(request: Request) -> dict[str, str]:
-    """The posted form as a plain dict of strings (uploaded files are ignored)."""
+    """The posted form as a plain dict of strings (uploaded files are ignored). From here on
+    the request speaks the language the form was shown in."""
     form = await request.form()
-    return {key: value for key, value in form.items() if isinstance(value, str)}
+    data = {key: value for key, value in form.items() if isinstance(value, str)}
+    i18n.switch(data.get(LANGUAGE_FIELD, ""))
+    return data

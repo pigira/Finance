@@ -18,35 +18,35 @@
 
 <section class="card positions-card received" aria-labelledby="received-title">
   <header class="card-header">
-    <h2 id="received-title" class="card-title">Historique des revenus reçus</h2>
+    <h2 id="received-title" class="card-title">{{ t("Historique des revenus reçus") }}</h2>
     <p class="card-note" id="received-count" role="status">
-      {%- if history.rows %}{{ history.rows | length }} revenu{{ "s" if history.rows | length > 1 }}, {{ history.total_eur | money }} nets{% endif -%}
+      {%- if history.rows %}{{ tn(history.rows | length, "{count} revenu, {amount} nets", "{count} revenus, {amount} nets", amount=history.total_eur | money) }}{% endif -%}
     </p>
-    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
+    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}{{ t("Importer") }}<span class="sr-only"> {{ t("des revenus") }}</span></a>
   </header>
   {% if not view.income %}
-  <p class="filter-empty">Aucun revenu importé. Importez le fichier CSV de votre courtier pour suivre ce que vous avez reçu.</p>
+  <p class="filter-empty">{{ t("Aucun revenu importé. Importez le fichier CSV de votre courtier pour suivre ce que vous avez reçu.") }}</p>
   {% else %}
   {# autocomplete: a browser that puts the last choices back would show other ones than the page. #}
-  <form class="filters" method="get" action="/dividendes" autocomplete="off" aria-label="Filtrer l'historique"
+  <form class="filters" method="get" action="/dividendes" autocomplete="off" aria-label="{{ t("Filtrer l'historique") }}"
         hx-get="/dividendes" hx-trigger="change" hx-sync="this:replace" hx-replace-url="true"
         hx-select="#received-content" hx-select-oob="#received-count:innerHTML"
         hx-target="#received-content" hx-swap="outerHTML">
-    {{ filter("envelope", "Compte", "Tous", history.envelope_choices, history.envelope_id) }}
-    {{ filter("asset", "Titre", "Tous", history.asset_choices, history.asset_id) }}
-    {{ filter("year", "Année", "Toutes", history.year_choices, history.year) }}
-    <noscript><button class="btn" type="submit">Filtrer</button></noscript>
+    {{ filter("envelope", t("Compte"), t("Tous"), history.envelope_choices, history.envelope_id) }}
+    {{ filter("asset", t("Titre"), t("Tous"), history.asset_choices, history.asset_id) }}
+    {{ filter("year", t("Année"), t("Toutes"), history.year_choices, history.year) }}
+    <noscript><button class="btn" type="submit">{{ t("Filtrer") }}</button></noscript>
   </form>
 
   <div id="received-content">
     {% if not history.rows %}
-    <p class="filter-empty">Aucun revenu pour ces filtres.</p>
+    <p class="filter-empty">{{ t("Aucun revenu pour ces filtres.") }}</p>
     {% else %}
     <div class="yearly-chart" x-data="incomeChart">
-      <h3 class="yearly-title">Net reçu par année, en euros</h3>
-      <p class="history-status" x-show="!canDraw" x-cloak>Graphique indisponible hors connexion : les chiffres sont ci-dessous.</p>
+      <h3 class="yearly-title">{{ t("Net reçu par année, en euros") }}</h3>
+      <p class="history-status" x-show="!canDraw" x-cloak>{{ t("Graphique indisponible hors connexion : les chiffres sont ci-dessous.") }}</p>
       <div class="history-plot" x-show="canDraw">
-        <canvas x-ref="canvas" role="img" aria-label="Net reçu par année et par compte. Les chiffres sont dans le tableau qui suit, « Voir les chiffres »."></canvas>
+        <canvas x-ref="canvas" role="img" aria-label="{{ t("Net reçu par année et par compte. Les chiffres sont dans le tableau qui suit, « Voir les chiffres ».") }}"></canvas>
       </div>
       <ul class="history-legend">
         {% for series in chart.series %}
@@ -54,11 +54,11 @@
         {% endfor %}
       </ul>
       <details class="history-figures">
-        <summary>Voir les chiffres</summary>
-        <div class="parts-table" tabindex="0" role="region" aria-label="Chiffres du graphique">
+        <summary>{{ t("Voir les chiffres") }}</summary>
+        <div class="parts-table" tabindex="0" role="region" aria-label="{{ t("Chiffres du graphique") }}">
           <table class="yearly">
-            <caption class="sr-only">Net reçu par année et par compte, en euros</caption>
-            <thead><tr><th scope="col">Année</th>{% for series in chart.series %}<th scope="col">{{ series.label }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
+            <caption class="sr-only">{{ t("Net reçu par année et par compte, en euros") }}</caption>
+            <thead><tr><th scope="col">{{ t("Année") }}</th>{% for series in chart.series %}<th scope="col">{{ series.label }}</th>{% endfor %}<th scope="col">{{ t("Total") }}</th></tr></thead>
             <tbody>
               {% for year, amounts, total in chart.rows %}
               <tr><th scope="row">{{ year }}</th>{% for amount in amounts %}<td>{{ amount | money }}</td>{% endfor %}<td>{{ total | money }}</td></tr>

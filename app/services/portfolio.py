@@ -15,14 +15,15 @@ from app import calc, gains
 from app.calc import EUR
 from app.config import Settings
 from app.formatting import format_date, format_datetime
+from app.i18n import N_, t
 from app.models import ORIGINS, Asset, Envelope, FxRate, Income, PriceHistory, Transaction
 from app.services import curves, envelopes, history, pricing
 from app.services.fx import rate_reference_time
 from app.services.income import all_income
 from app.timeutil import local_today, utc_now
 
-ASSET_TYPE_LABELS = {"etf": "ETF", "stock": "Actions", "fund": "Fonds"}
-ORIGIN_LABELS = {"standard": "Standard", "espp": "ESPP", "rsu": "RSU", "drip": "DRIP"}
+ASSET_TYPE_LABELS = {"etf": "ETF", "stock": N_("Actions##titres"), "fund": N_("Fonds##catégorie")}
+ORIGIN_LABELS = {"standard": N_("Standard"), "espp": "ESPP", "rsu": "RSU", "drip": "DRIP"}
 
 # The donut shows at most this many named slices; the rest is folded into
 # "Autres". Six is the largest count whose neighbouring colours all stay
@@ -507,7 +508,7 @@ def _current_raw_price(
     """Latest cached quote; when there is none at all, the last purchase price."""
     if price_row is None:
         if not asset.manual_price:
-            warnings.append("Aucun cours disponible : valorisé au dernier prix d'achat")
+            warnings.append(t("Aucun cours disponible : valorisé au dernier prix d'achat"))
         # unit_price is in the asset currency; a raw price is in the quoted unit.
         raw_price = latest_lot.unit_price / asset.price_scale
     else:
@@ -515,11 +516,17 @@ def _current_raw_price(
         # A manual price is as fresh as its owner wants it to be: never flagged.
         if not asset.manual_price and now - price_row.fetched_at > stale_after:
             when = format_datetime(price_row.fetched_at, settings.display_timezone)
-            warnings.append(f"Cours du {when} (plus de {settings.stale_after_hours} h)")
+            warnings.append(
+                t(
+                    "Cours du {when} (plus de {hours} h)",
+                    when=when,
+                    hours=settings.stale_after_hours,
+                )
+            )
 
     failure = pricing.price_failures.get(asset.id)
     if failure is not None and not asset.manual_price:
-        warnings.append(f"Échec de la dernière mise à jour : {failure.message}")
+        warnings.append(t("Échec de la dernière mise à jour : {reason}", reason=failure.message))
     return raw_price
 
 
@@ -538,7 +545,7 @@ def _current_fx_rate(
 
     pair = f"EUR/{asset.currency}"
     if fx_row is None:
-        warnings.append(f"Taux {pair} indisponible : taux du dernier achat utilisé")
+        warnings.append(t("Taux {pair} indisponible : taux du dernier achat utilisé", pair=pair))
         rate = latest_lot.fx_rate or 1.0
     else:
         rate = fx_row.rate
@@ -550,11 +557,24 @@ def _current_fx_rate(
                 when = format_datetime(current_at, settings.display_timezone)
             else:
                 when = format_date(fx_row.rate_date)  # a historical rate: its date says it all
-            warnings.append(f"Taux {pair} du {when} (plus de {settings.stale_after_hours} h)")
+            warnings.append(
+                t(
+                    "Taux {pair} du {when} (plus de {hours} h)",
+                    pair=pair,
+                    when=when,
+                    hours=settings.stale_after_hours,
+                )
+            )
 
     failure = pricing.fx_failures.get(asset.currency)
     if failure is not None:
-        warnings.append(f"Échec de la mise à jour du taux {pair} : {failure.message}")
+        warnings.append(
+            t(
+                "Échec de la mise à jour du taux {pair} : {reason}",
+                pair=pair,
+                reason=failure.message,
+            )
+        )
     return rate
 
 
@@ -740,7 +760,7 @@ def _build_parts(
     ]
     others = [member for _label, member in held[MAX_NAMED_PARTS:]] + sold
     if others:
-        label = f"Autres ({len(others)})"
+        label = t("Autres ({count})", count=len(others))
         parts.append(curves.Part(label, OTHER_SLICE_COLOR, others, sold_count=len(sold)))
     return parts if len(parts) > 1 else []
 
@@ -757,7 +777,7 @@ def _slices_by_type(positions: list[PositionView], total: float) -> list[Allocat
     for slot, (asset_type, label) in enumerate(ASSET_TYPE_LABELS.items(), start=1):
         value = sum(p.result.value_eur for p in positions if p.asset.asset_type == asset_type)
         if value > 0:
-            slices.append(_slice(label, value, total, slot))
+            slices.append(_slice(t(label), value, total, slot))
     return slices
 
 
@@ -779,7 +799,8 @@ def _ranked_slices(ranked: list[tuple[str, float]], total: float) -> list[Alloca
     ]
     if others:
         others_value = sum(value for _label, value in others)
-        slices.append(_slice(f"Autres ({len(others)})", others_value, total, OTHER_SLICE_COLOR))
+        label = t("Autres ({count})", count=len(others))
+        slices.append(_slice(label, others_value, total, OTHER_SLICE_COLOR))
     return slices
 
 

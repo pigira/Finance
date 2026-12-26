@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import calc, dividends
 from app.config import Settings
+from app.i18n import t
 from app.models import Envelope, Income
 from app.services import expected, history
 from app.services.income import all_income
@@ -244,7 +245,7 @@ def _envelope_groups(
     groups = [(envelope.name, slot, [envelope]) for slot, envelope in named if envelope in shown]
     others = [envelope for envelope in ranked[MAX_NAMED_SLICES:] if envelope in shown]
     if others:
-        label = others[0].name if len(others) == 1 else f"Autres ({len(others)})"
+        label = others[0].name if len(others) == 1 else t("Autres ({count})", count=len(others))
         groups.append((label, OTHER_SLICE_COLOR, others))
     return groups
 

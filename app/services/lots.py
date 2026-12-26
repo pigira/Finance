@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
+from app.i18n import t
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm
 from app.services import backfill, expected, history, income, pricing
@@ -41,12 +42,20 @@ def create_lot(session: Session, form: LotForm, settings: Settings) -> Transacti
         session.add(asset)
     else:
         if asset.currency != form.currency:
-            place = f"sur {asset.exchange}" if asset.exchange else "sans place de cotation"
-            raise FormError(
-                "currency",
-                f"Cet ISIN existe déjà {place} en {asset.currency}. "
-                "Indiquez une autre place de cotation pour créer un actif distinct.",
-            )
+            if asset.exchange:
+                message = t(
+                    "Cet ISIN existe déjà sur {exchange} en {currency}. "
+                    "Indiquez une autre place de cotation pour créer un actif distinct.",
+                    exchange=asset.exchange,
+                    currency=asset.currency,
+                )
+            else:
+                message = t(
+                    "Cet ISIN existe déjà sans place de cotation en {currency}. "
+                    "Indiquez une autre place de cotation pour créer un actif distinct.",
+                    currency=asset.currency,
+                )
+            raise FormError("currency", message)
         history.check_add(session, asset, envelope, form)
         _apply_asset_fields(session, asset, form, settings, is_new_lot=True)
 
@@ -98,8 +107,10 @@ def _check_not_linked(transaction: Transaction) -> None:
     if transaction.income is not None:
         raise FormError(
             "form",
-            "Cet achat vient d'un dividende réinvesti : seule sa quantité peut être corrigée, "
-            "et il se supprime depuis « Revenus ».",
+            t(
+                "Cet achat vient d'un dividende réinvesti : seule sa quantité peut être "
+                "corrigée, et il se supprime depuis « Revenus »."
+            ),
         )
 
 
@@ -107,12 +118,12 @@ def _get_envelope(session: Session, form: LotForm, current: Envelope | None = No
     """The envelope chosen in the form. `current` is the lot's envelope when it is edited."""
     envelope = session.get(Envelope, form.envelope_id)
     if envelope is None:
-        raise FormError("envelope_id", "Compte inconnu")
+        raise FormError("envelope_id", t("Compte inconnu"))
     if envelope.opening_date is not None and form.trade_date < envelope.opening_date:
         if current is not None and current.id != envelope.id:
             # The lot is being moved: the envelope is what the user changed.
-            raise FormError("envelope_id", "Compte ouvert après la date de cet achat")
-        raise FormError("trade_date", "Date antérieure à l'ouverture du compte")
+            raise FormError("envelope_id", t("Compte ouvert après la date de cet achat"))
+        raise FormError("trade_date", t("Date antérieure à l'ouverture du compte"))
     return envelope
 
 

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app import calc
 from app.calc import EUR
 from app.formatting import format_date, format_quantity
+from app.i18n import t
 from app.models import Asset, Envelope, Transaction
 from app.schemas import LotForm, SaleForm
 from app.services.errors import FormError
@@ -130,13 +131,21 @@ def _refuse_oversold(entries: _Entries, envelope_ids: set[int], changed: int | N
 
     first = min(oversold, key=lambda movement: movement.trade_date)
     if first.key == changed:
-        raise FormError("quantity", "Quantité supérieure à la position ouverte à cette date")
-    refused = f"Modification refusée : la vente du {format_date(first.trade_date)}"
-    exceeds = "dépasserait la position ouverte à cette date"
+        raise FormError("quantity", t("Quantité supérieure à la position ouverte à cette date"))
+    day = format_date(first.trade_date)
     raise FormError(
         "form",
-        f"{refused} (quantité {format_quantity(first.content.quantity)}) {exceeds}",
-        private_message=f"{refused} {exceeds}",
+        t(
+            "Modification refusée : la vente du {date} (quantité {quantity}) "
+            "dépasserait la position ouverte à cette date",
+            date=day,
+            quantity=format_quantity(first.content.quantity),
+        ),
+        private_message=t(
+            "Modification refusée : la vente du {date} dépasserait la position ouverte "
+            "à cette date",
+            date=day,
+        ),
     )
 
 

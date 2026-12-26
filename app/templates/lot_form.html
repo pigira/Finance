@@ -1,21 +1,22 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon, date_field, describedby, fees_field, field_error %}
-{% set page_title = "Modifier un achat" if lot else "Ajouter un achat" %}
+{% from "macros.html" import icon, date_field, describedby, fees_field, field_error, language_field %}
+{% set page_title = t("Modifier un achat") if lot else t("Ajouter un achat") %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block heading %}{{ page_title }}{% endblock %}
 
 {% block content %}
 <form class="lot-form" method="post" action="{{ coming_from('/lots/%d' | format(lot.id) if lot else '/lots', from_asset) }}" novalidate
       x-data='lotForm({{ form_state | tojson }})'>
+  {{ language_field() }}
 
   {% if errors %}
-  <p class="flash flash-error" role="alert">{{ icon("alert") }}{% if errors.form %}{{ errors.form }}{% else %}L'achat n'a pas été enregistré : corrigez les champs signalés ci-dessous.{% endif %}</p>
+  <p class="flash flash-error" role="alert">{{ icon("alert") }}{% if errors.form %}{{ errors.form }}{% else %}{{ t("L'achat n'a pas été enregistré : corrigez les champs signalés ci-dessous.") }}{% endif %}</p>
   {% endif %}
 
   <section class="card form-section" aria-labelledby="asset-section-title">
     <header class="card-header">
-      <h2 id="asset-section-title" class="card-title">Actif</h2>
-      {% if lot %}<p class="card-note">L'ISIN, la place et la devise d'un achat existant ne sont pas modifiables.</p>{% endif %}
+      <h2 id="asset-section-title" class="card-title">{{ t("Actif") }}</h2>
+      {% if lot %}<p class="card-note">{{ t("L'ISIN, la place et la devise d'un achat existant ne sont pas modifiables.") }}</p>{% endif %}
     </header>
 
     <div class="form-grid">
@@ -23,18 +24,18 @@
         <label for="isin">ISIN</label>
         <div class="input-row">
           <input id="isin" name="isin" type="text" list="known-isins" maxlength="14" autocomplete="off"
-                 autocapitalize="characters" spellcheck="false" placeholder="ex. IE00B4L5Y983"
+                 autocapitalize="characters" spellcheck="false" placeholder="{{ t("ex. IE00B4L5Y983") }}"
                  x-model="isin" @input="isin = isin.toUpperCase()" {% if lot %}readonly{% endif %}
                  {{ describedby(errors, "isin", hint=true) }}>
           {% if not lot %}
           <button type="button" class="btn" hx-get="/fragments/listings" hx-include="#isin"
                   hx-target="#listing-candidates" hx-indicator="#listing-search">
-            {{ icon("search") }}Rechercher la cotation
+            {{ icon("search") }}{{ t("Rechercher la cotation") }}
           </button>
           {% endif %}
         </div>
         {{ field_error(errors, "isin") }}
-        <p class="hint" id="isin-hint">12 caractères. Un même ISIN coté sur deux places donne deux actifs distincts.</p>
+        <p class="hint" id="isin-hint">{{ t("12 caractères. Un même ISIN coté sur deux places donne deux actifs distincts.") }}</p>
         <datalist id="known-isins">
           {% for asset in known_assets %}
           <option value="{{ asset.isin }}">{{ asset.name }}{% if asset.exchange %} ({{ asset.exchange }}){% endif %}</option>
@@ -44,14 +45,14 @@
         {% if not lot %}
         <template x-if="matchingAssets.length > 0">
           <div class="known-assets">
-            <p class="hint">Déjà dans votre portefeuille :</p>
+            <p class="hint">{{ t("Déjà dans votre portefeuille :") }}</p>
             <ul class="candidates">
               <template x-for="asset in matchingAssets" :key="asset.isin + asset.exchange">
                 <li>
                   <button type="button" class="candidate" @click="pickAsset(asset)"
                           :aria-pressed="exchange === asset.exchange && name === asset.name">
-                    <span class="candidate-ticker" x-text="asset.ticker || 'Sans ticker'"></span>
-                    <span class="candidate-exchange" x-text="asset.exchange || 'Non coté'"></span>
+                    <span class="candidate-ticker" x-text="asset.ticker || pecule.t('Sans ticker')"></span>
+                    <span class="candidate-exchange" x-text="asset.exchange || pecule.t('Non coté')"></span>
                     <span class="badge" x-text="asset.currency"></span>
                     <span class="candidate-name" x-text="asset.name"></span>
                   </button>
@@ -71,119 +72,119 @@
       </div>
 
       <div class="field field-wide">
-        <label for="name">Nom de l'actif</label>
+        <label for="name">{{ t("Nom de l'actif") }}</label>
         <input id="name" name="name" type="text" maxlength="200" autocomplete="off" x-model="name"
                {{ describedby(errors, "name") }}>
         {{ field_error(errors, "name") }}
       </div>
 
       <div class="field">
-        <label for="asset_type">Type</label>
+        <label for="asset_type">{{ t("Type") }}</label>
         <select id="asset_type" name="asset_type" x-model="assetType" {{ describedby(errors, "asset_type") }}>
           <option value="etf">ETF</option>
-          <option value="stock">Action</option>
-          <option value="fund">Fonds</option>
+          <option value="stock">{{ t("Action") }}</option>
+          <option value="fund">{{ t("Fonds") }}</option>
         </select>
         {{ field_error(errors, "asset_type") }}
       </div>
 
       <div class="field">
-        <label for="currency">Devise de cotation</label>
+        <label for="currency">{{ t("Devise de cotation") }}</label>
         <input id="currency" name="currency" type="text" maxlength="3" autocomplete="off" spellcheck="false"
                placeholder="EUR" x-model="currency" {% if lot %}readonly{% endif %}
                {{ describedby(errors, "currency", hint=true) }}>
         {{ field_error(errors, "currency") }}
         <p class="hint" id="currency-hint">
-          <span x-show="!isMinorUnit">Code ISO : EUR, USD, GBP… Saisissez GBX pour une cotation en pence.</span>
-          <span x-show="isMinorUnit" x-cloak>Cotation en centièmes : saisissez quand même le prix unitaire et les frais dans l'unité principale (livres pour GBX).</span>
+          <span x-show="!isMinorUnit">{{ t("Code ISO : EUR, USD, GBP… Saisissez GBX pour une cotation en pence.") }}</span>
+          <span x-show="isMinorUnit" x-cloak>{{ t("Cotation en centièmes : saisissez quand même le prix unitaire et les frais dans l'unité principale (livres pour GBX).") }}</span>
         </p>
       </div>
 
       <div class="field">
-        <label for="ticker">Ticker <span class="label-note">symbole Yahoo Finance</span></label>
+        <label for="ticker">Ticker <span class="label-note">{{ t("symbole Yahoo Finance") }}</span></label>
         <input id="ticker" name="ticker" type="text" maxlength="30" autocomplete="off" spellcheck="false"
-               placeholder="ex. IWDA.AS" x-model="ticker" :disabled="manualPrice"
+               placeholder="{{ t("ex. IWDA.AS") }}" x-model="ticker" :disabled="manualPrice"
                {{ describedby(errors, "ticker") }}>
         {{ field_error(errors, "ticker") }}
       </div>
 
       <div class="field">
-        <label for="exchange">Place de cotation <span class="label-note">code, ex. AMS</span></label>
+        <label for="exchange">{{ t("Place de cotation") }} <span class="label-note">{{ t("code, ex. AMS") }}</span></label>
         <input id="exchange" name="exchange" type="text" maxlength="30" autocomplete="off" spellcheck="false"
                x-model="exchange" {% if lot %}readonly{% endif %} {{ describedby(errors, "exchange") }}>
         {{ field_error(errors, "exchange") }}
       </div>
 
       <div class="field">
-        <label for="ongoing_charges_pct">Frais courants <span class="label-note">% par an, facultatif</span></label>
+        <label for="ongoing_charges_pct">{{ t("Frais courants") }} <span class="label-note">{{ t("% par an, facultatif") }}</span></label>
         <input id="ongoing_charges_pct" name="ongoing_charges_pct" type="text" inputmode="decimal"
-               autocomplete="off" placeholder="ex. 0,20" x-model="ongoingCharges"
+               autocomplete="off" placeholder="{{ t("ex. 0,20") }}" x-model="ongoingCharges"
                {{ describedby(errors, "ongoing_charges_pct", hint=true) }}>
         {{ field_error(errors, "ongoing_charges_pct") }}
-        <p class="hint" id="ongoing_charges_pct-hint">Les frais de l'ETF ou du fonds lui-même (TER), quel que soit le compte.</p>
+        <p class="hint" id="ongoing_charges_pct-hint">{{ t("Les frais de l'ETF ou du fonds lui-même (TER), quel que soit le compte.") }}</p>
       </div>
 
       <div class="field field-wide">
         <label class="checkbox">
           <input type="checkbox" name="manual_price" x-model="manualPrice">
-          <span>Pas de cours via API (prix saisi à la main)</span>
+          <span>{{ t("Pas de cours via API (prix saisi à la main)") }}</span>
         </label>
-        <p class="hint">Pour un fonds non coté. Vous mettrez son prix à jour depuis le tableau des positions.</p>
+        <p class="hint">{{ t("Pour un fonds non coté. Vous mettrez son prix à jour depuis le tableau des positions.") }}</p>
       </div>
     </div>
   </section>
 
   <section class="card form-section" aria-labelledby="lot-section-title">
     <header class="card-header">
-      <h2 id="lot-section-title" class="card-title">Achat</h2>
+      <h2 id="lot-section-title" class="card-title">{{ t("Achat") }}</h2>
     </header>
 
     <div class="form-grid">
-      {{ date_field(errors, "Date d'achat", today_iso) }}
+      {{ date_field(errors, t("Date d'achat"), t("Choisir la date d'achat dans un calendrier"), today_iso) }}
 
       <div class="field">
-        <label for="quantity">Quantité</label>
+        <label for="quantity">{{ t("Quantité") }}</label>
         <input id="quantity" name="quantity" type="text" inputmode="decimal" autocomplete="off"
-               placeholder="ex. 10 ou 0,25" x-model="quantity" {{ describedby(errors, "quantity") }}>
+               placeholder="{{ t("ex. 10 ou 0,25") }}" x-model="quantity" {{ describedby(errors, "quantity") }}>
         {{ field_error(errors, "quantity") }}
       </div>
 
       <div class="field">
-        <label for="origin">Origine</label>
+        <label for="origin">{{ t("Origine") }}</label>
         <select id="origin" name="origin" x-model="origin" {{ describedby(errors, "origin") }}>
           {% for code, label in origin_labels.items() %}
-          <option value="{{ code }}" {% if values.get("origin", "standard") == code %}selected{% endif %}>{{ label }}</option>
+          <option value="{{ code }}" {% if values.get("origin", "standard") == code %}selected{% endif %}>{{ t(label) }}</option>
           {% endfor %}
         </select>
         {{ field_error(errors, "origin") }}
       </div>
 
       <div class="field">
-        <label for="unit_price"><span x-text="origin === 'rsu' ? 'Cours à la date d\'acquisition' : 'Prix unitaire'">Prix unitaire</span> <span class="label-note" x-text="'en ' + priceCurrency"></span></label>
+        <label for="unit_price"><span x-text="origin === 'rsu' ? pecule.t('Cours à la date d\'acquisition') : pecule.t('Prix unitaire')">{{ t('Prix unitaire') }}</span> <span class="label-note" x-text="pecule.t('en {currency}', { currency: priceCurrency })"></span></label>
         <input id="unit_price" name="unit_price" type="text" inputmode="decimal" autocomplete="off"
-               placeholder="ex. 95,40" x-model="unitPrice" {{ describedby(errors, "unit_price") }}>
+               placeholder="{{ t("ex. 95,40") }}" x-model="unitPrice" {{ describedby(errors, "unit_price") }}>
         {{ field_error(errors, "unit_price") }}
       </div>
 
       {# The discount belongs to the asset; it only serves to suggest the market price. #}
       <div class="field" x-show="origin === 'espp'" {% if values.get("origin") != "espp" %}x-cloak{% endif %}>
-        <label for="espp_discount_pct">Décote ESPP <span class="label-note">%, facultatif</span></label>
+        <label for="espp_discount_pct">{{ t("Décote ESPP") }} <span class="label-note">{{ t("%, facultatif") }}</span></label>
         <input id="espp_discount_pct" name="espp_discount_pct" type="text" inputmode="decimal"
-               autocomplete="off" placeholder="ex. 10" x-model="esppDiscount"
+               autocomplete="off" placeholder="{{ t("ex. 10") }}" x-model="esppDiscount"
                {{ describedby(errors, "espp_discount_pct", hint=true) }}>
         {{ field_error(errors, "espp_discount_pct") }}
-        <p class="hint" id="espp_discount_pct-hint">Retenue pour les prochains achats ESPP de cet actif. La modifier ne change pas les achats passés.</p>
+        <p class="hint" id="espp_discount_pct-hint">{{ t("Retenue pour les prochains achats ESPP de cet actif. La modifier ne change pas les achats passés.") }}</p>
       </div>
 
       <div class="field" x-show="origin !== 'rsu'" {% if values.get("origin") == "rsu" %}x-cloak{% endif %}>
-        <label for="market_price">Cours du marché <span class="label-note" x-text="'en ' + priceCurrency + (origin === 'espp' ? '' : ', facultatif')"></span>
-          <span class="label-note" x-show="marketPriceSuggested" x-cloak>· calculé d'après la décote</span></label>
+        <label for="market_price">{{ t("Cours du marché") }} <span class="label-note" x-text="pecule.t(origin === 'espp' ? pecule.N_('en {currency}') : pecule.N_('en {currency}, facultatif'), { currency: priceCurrency })"></span>
+          <span class="label-note" x-show="marketPriceSuggested" x-cloak>{{ t("· calculé d'après la décote") }}</span></label>
         <input id="market_price" name="market_price" type="text" inputmode="decimal" autocomplete="off"
                x-model="marketPrice" @input="marketPriceTyped = true; marketPriceSuggested = false"
                {{ describedby(errors, "market_price", hint=true) }}>
         <input type="hidden" name="market_price_suggested" :value="marketPriceSuggested ? '1' : ''">
         {{ field_error(errors, "market_price") }}
-        <p class="hint" id="market_price-hint">Par action, à la date d'achat. Sert au gain de décote, jamais au prix de revient.</p>
+        <p class="hint" id="market_price-hint">{{ t("Par action, à la date d'achat. Sert au gain de décote, jamais au prix de revient.") }}</p>
       </div>
 
       {{ fees_field(errors) }}
@@ -195,7 +196,7 @@
       </div>
 
       <div class="field">
-        <label for="envelope_id">Compte</label>
+        <label for="envelope_id">{{ t("Compte") }}</label>
         <select id="envelope_id" name="envelope_id" x-model="envelopeId" {{ describedby(errors, "envelope_id") }}>
           {% for envelope in envelopes %}
           <option value="{{ envelope.id }}" {% if values.get("envelope_id") == envelope.id | string %}selected{% endif %}>{{ envelope.name }}</option>
@@ -206,17 +207,17 @@
     </div>
 
     <p class="cost-summary" x-show="costLocal !== null" x-cloak aria-live="polite">
-      Coût total, frais inclus :
+      {{ t("Coût total, frais inclus :") }}
       <strong x-text="formatMoney(costLocal, priceCurrency)"></strong>
       <template x-if="isForeign && costEur !== null">
-        <span>soit environ <strong x-text="formatMoney(costEur, 'EUR')"></strong></span>
+        <span>{{ t("soit environ") }} <strong x-text="formatMoney(costEur, 'EUR')"></strong></span>
       </template>
     </p>
   </section>
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ "Enregistrer les modifications" if lot else "Enregistrer l'achat" }}</button>
-    <a class="btn" href="{{ way_back(from_asset) }}">Annuler</a>
+    <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Enregistrer les modifications") if lot else t("Enregistrer l'achat") }}</button>
+    <a class="btn" href="{{ way_back(from_asset) }}">{{ t("Annuler") }}</a>
   </div>
 </form>
 {% endblock %}

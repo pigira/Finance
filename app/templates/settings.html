@@ -1,33 +1,33 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon %}
-{% block title %}Paramètres{% endblock %}
-{% block heading %}Paramètres{% endblock %}
+{% block title %}{{ t("Paramètres") }}{% endblock %}
+{% block heading %}{{ t("Paramètres") }}{% endblock %}
 
 {% block content %}
 <div class="settings">
   <section class="card" aria-labelledby="sources-title">
     <header class="card-header">
-      <h2 id="sources-title" class="card-title">Sources de données</h2>
-      <p class="card-note">Lecture seule. Ces réglages se modifient dans le fichier <code>.env</code>, puis en redémarrant l'application.</p>
+      <h2 id="sources-title" class="card-title">{{ t("Sources de données") }}</h2>
+      <p class="card-note">{{ t("Lecture seule. Ces réglages se modifient dans le fichier {file}, puis en redémarrant l'application.", file="<code>.env</code>" | safe) }}</p>
     </header>
     <dl class="settings-list">
-      <div><dt>Cours</dt><dd>{{ {"yahoo": "Yahoo Finance (yfinance)", "mock": "Démonstration, hors ligne (mock)", "demo": "Démonstration des dividendes, hors ligne (demo)"}.get(price_provider_name, price_provider_name) }}</dd></div>
-      <div><dt>Taux de change</dt><dd>{{ {"ecb": "BCE via Frankfurter, repli sur Yahoo Finance", "yahoo": "Yahoo Finance", "mock": "Démonstration, hors ligne (mock)", "demo": "Démonstration des dividendes, hors ligne (demo)"}.get(fx_provider_name, fx_provider_name) }}</dd></div>
+      <div><dt>{{ t("Cours") }}</dt><dd>{{ {"yahoo": "Yahoo Finance (yfinance)", "mock": t("Démonstration, hors ligne (mock)"), "demo": t("Démonstration des dividendes, hors ligne (demo)")}.get(price_provider_name, price_provider_name) }}</dd></div>
+      <div><dt>{{ t("Taux de change") }}</dt><dd>{{ {"ecb": t("BCE via Frankfurter, repli sur Yahoo Finance"), "yahoo": "Yahoo Finance", "mock": t("Démonstration, hors ligne (mock)"), "demo": t("Démonstration des dividendes, hors ligne (demo)")}.get(fx_provider_name, fx_provider_name) }}</dd></div>
       {% if fx_provider_name == "ecb" %}
-      <div><dt>API Frankfurter</dt><dd><code>{{ settings.frankfurter_base_url }}</code></dd></div>
+      <div><dt>{{ t("API Frankfurter") }}</dt><dd><code>{{ settings.frankfurter_base_url }}</code></dd></div>
       {% endif %}
-      <div><dt>Durée du cache</dt><dd>{{ settings.price_ttl_minutes }} min <span class="dd-note">(un cours plus récent n'est pas redemandé)</span></dd></div>
-      <div><dt>Badge « périmé »</dt><dd>au-delà de {{ settings.stale_after_hours }} h sans mise à jour</dd></div>
-      <div><dt>Actualisation automatique</dt><dd>{% if settings.background_refresh_hours > 0 %}toutes les {{ settings.background_refresh_hours | round(2) | string | replace(".0", "") | replace(".", ",") }} h, tant que l'application tourne{% else %}désactivée{% endif %}</dd></div>
-      <div><dt>Délai maximal par requête</dt><dd>{{ settings.http_timeout_seconds | round(1) | string | replace(".0", "") | replace(".", ",") }} s</dd></div>
-      <div><dt>Fuseau horaire</dt><dd>{{ settings.display_timezone }}</dd></div>
+      <div><dt>{{ t("Durée du cache") }}</dt><dd>{{ settings.price_ttl_minutes }} min <span class="dd-note">{{ t("(un cours plus récent n'est pas redemandé)") }}</span></dd></div>
+      <div><dt>{{ t("Badge « périmé »") }}</dt><dd>{{ t("au-delà de {hours} h sans mise à jour", hours=settings.stale_after_hours) }}</dd></div>
+      <div><dt>{{ t("Actualisation automatique") }}</dt><dd>{% if settings.background_refresh_hours > 0 %}{{ t("toutes les {hours} h, tant que l'application tourne", hours=settings.background_refresh_hours | round(2) | plain) }}{% else %}{{ t("désactivée") }}{% endif %}</dd></div>
+      <div><dt>{{ t("Délai maximal par requête") }}</dt><dd>{{ settings.http_timeout_seconds | round(1) | plain }} s</dd></div>
+      <div><dt>{{ t("Fuseau horaire") }}</dt><dd>{{ settings.display_timezone }}</dd></div>
     </dl>
   </section>
 
   <section class="card" aria-labelledby="envelopes-title">
     <header class="card-header">
-      <h2 id="envelopes-title" class="card-title">Comptes</h2>
-      <p class="card-note">Chaque achat est rattaché à un compte : PEA, CTO, assurance-vie…</p>
+      <h2 id="envelopes-title" class="card-title">{{ t("Comptes") }}</h2>
+      <p class="card-note">{{ t("Chaque achat est rattaché à un compte : PEA, CTO, assurance-vie…") }}</p>
     </header>
     {% if envelope_error %}
     <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ envelope_error }}</p>
@@ -41,46 +41,46 @@
           <span class="dd-note">
             {%- if envelope.broker %}{{ envelope.broker }} · {% endif -%}
             {%- set opened_on = effective_opening_date(envelope) -%}
-            {%- if envelope.opening_date %}ouvert le {{ envelope.opening_date | date_fr }}
-            {%- elif opened_on %}ouvert le {{ opened_on | date_fr }} (date du premier achat)
-            {%- else %}date d'ouverture inconnue{% endif -%}
+            {%- if envelope.opening_date %}{{ t("ouvert le {date}", date=envelope.opening_date | date_fr) }}
+            {%- elif opened_on %}{{ t("ouvert le {date} (date du premier achat)", date=opened_on | date_fr) }}
+            {%- else %}{{ t("date d'ouverture inconnue") }}{% endif -%}
           </span>
         </div>
         <div class="actions">
-          <a class="icon-btn" href="/settings/envelopes/{{ envelope.id }}/edit" title="Modifier ce compte"
-             aria-label="Modifier le compte {{ envelope.name }}">{{ icon("pencil") }}</a>
+          <a class="icon-btn" href="/settings/envelopes/{{ envelope.id }}/edit" title="{{ t("Modifier ce compte") }}"
+             aria-label="{{ t("Modifier le compte {name}", name=envelope.name) }}">{{ icon("pencil") }}</a>
           <form method="post" action="/settings/envelopes/{{ envelope.id }}/delete"
-                onsubmit="return confirm('Supprimer le compte « ' + this.dataset.name + ' » ?')"
-                data-name="{{ envelope.name }}">
-            <button class="icon-btn" type="submit" title="Supprimer ce compte"
-                    aria-label="Supprimer le compte {{ envelope.name }}">{{ icon("trash") }}</button>
+                onsubmit="return confirm(this.dataset.confirm)"
+                data-confirm="{{ t("Supprimer le compte « {name} » ?", name=envelope.name) }}">
+            <button class="icon-btn" type="submit" title="{{ t("Supprimer ce compte") }}"
+                    aria-label="{{ t("Supprimer le compte {name}", name=envelope.name) }}">{{ icon("trash") }}</button>
           </form>
         </div>
       </li>
       {% endfor %}
     </ul>
     <p class="settings-actions">
-      <a class="btn" href="/settings/envelopes/new">{{ icon("plus") }}Ajouter un compte</a>
+      <a class="btn" href="/settings/envelopes/new">{{ icon("plus") }}{{ t("Ajouter un compte") }}</a>
     </p>
   </section>
 
   <section class="card" aria-labelledby="data-title">
     <header class="card-header">
-      <h2 id="data-title" class="card-title">Vos données</h2>
+      <h2 id="data-title" class="card-title">{{ t("Vos données") }}</h2>
     </header>
     <dl class="settings-list">
-      <div><dt>Base de données</dt><dd><code>{{ settings.database_url }}</code></dd></div>
-      <div><dt>Contenu</dt><dd>{{ lot_count }} achat{{ "s" if lot_count != 1 }}, {{ sale_count }} vente{{ "s" if sale_count != 1 }}, {{ asset_count }} actif{{ "s" if asset_count != 1 }}, {{ income_count }} revenu{{ "s" if income_count > 1 }}</dd></div>
+      <div><dt>{{ t("Base de données") }}</dt><dd><code>{{ settings.database_url }}</code></dd></div>
+      <div><dt>{{ t("Contenu") }}</dt><dd>{{ tn(lot_count, "{count} achat", "{count} achats", zero="{count} achats") }}, {{ tn(sale_count, "{count} vente", "{count} ventes", zero="{count} ventes") }}, {{ tn(asset_count, "{count} actif", "{count} actifs", zero="{count} actifs") }}, {{ tn(income_count, "{count} revenu", "{count} revenus") }}</dd></div>
     </dl>
     <p class="settings-actions">
-      <a class="btn" href="/income/import">{{ icon("plus") }}Importer des revenus</a>
-      <span class="hint">Dividendes, intérêts et indemnités, depuis un fichier CSV.</span>
+      <a class="btn" href="/income/import">{{ icon("plus") }}{{ t("Importer des revenus") }}</a>
+      <span class="hint">{{ t("Dividendes, intérêts et indemnités, depuis un fichier CSV.") }}</span>
     </p>
     <p class="settings-actions">
-      <a class="btn btn-primary" href="/export/transactions.csv" download>{{ icon("download") }}Exporter CSV</a>
-      <a class="btn" href="/export/envelopes.csv" download>{{ icon("download") }}Exporter les comptes</a>
-      <a class="btn" href="/export/income.csv" download>{{ icon("download") }}Exporter les revenus</a>
-      <span class="hint">Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal). Les revenus sont au format de l'import.</span>
+      <a class="btn btn-primary" href="/export/transactions.csv" download>{{ icon("download") }}{{ t("Exporter CSV") }}</a>
+      <a class="btn" href="/export/envelopes.csv" download>{{ icon("download") }}{{ t("Exporter les comptes") }}</a>
+      <a class="btn" href="/export/income.csv" download>{{ icon("download") }}{{ t("Exporter les revenus") }}</a>
+      <span class="hint">{{ t("Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal). Les revenus sont au format de l'import.") }}</span>
     </p>
   </section>
 </div>

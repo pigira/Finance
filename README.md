@@ -160,6 +160,34 @@ Copy `.env.example` to `.env` and edit it. Every variable is optional.
 
 There is no authentication: keep the app bound to `127.0.0.1` (uvicorn's default).
 
+## Interface language
+
+The app speaks French. It is ready for English, but the catalogue of translations is still
+empty and Paramètres has no choice of language yet.
+
+The choice is kept in the `pecule_language` cookie (`fr` or `en`), read by the server before it
+writes a page. No cookie, or another value, means French, whatever the browser asks for. With
+`en`, numbers are already written and read the English way (month names, like the other words,
+wait for the translations):
+
+| | French | English |
+|---|---|---|
+| Amount | `1 234,56 €` | `€1,234.56` |
+| Negative | `−5,00 €` | `−€5.00` |
+| Currency without symbol | `12,00 CHF` | `CHF 12.00` |
+| Percentage | `+23,83 %` | `+23.83%` |
+| Date | `15/03/2024` | `15/03/2024` |
+| Month | `Août 2026` | `August 2026` |
+
+In a form, English takes the point as decimal separator and accepts a comma only between
+thousands (`1,234.56`); `1,5` is refused. A form is read in the language it was shown in.
+
+To add a text, write it in French inside `t("…")` (`tn` for a plural, `N_` for one translated
+later, `pecule.t` in a script or an Alpine expression), with whole sentences and `{placeholders}`.
+The translation goes in `app/translations.py`; `tests/test_translations.py` lists the missing
+ones. When one French text has two meanings, a `##` suffix, never shown, tells them apart:
+`"Actions##titres"` (see `docs/adr/0004-home-made-translation-catalogue.md`).
+
 ## How prices and FX rates are refreshed
 
 - Every refresh writes **today's row** per asset in `price_history` and per
@@ -373,7 +401,9 @@ app/
   splits.py          past closes around a share split (pure)
   isin.py            ISIN check digit
   schemas.py         validation of the purchase, sale and envelope forms
-  formatting.py      French number and date formatting
+  formatting.py      number, amount and date formatting, per Interface language
+  i18n.py            Interface language of the request, t() and plurals
+  translations.py    the English catalogue, keyed by the French text
   security.py        Host and Origin checks
   providers/         base.py (interfaces), yahoo.py, frankfurter.py, mock.py, demo.py
   web.py             helpers shared by the routers
@@ -386,7 +416,7 @@ app/
                      dividends_page.py (what "Dividendes" shows)
   routers/           pages.py, lots.py, sales.py, income.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
-  templates/, static/
+  templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh
   seed_demo.py       python -m app.seed_demo
   seed_dividends.py  python -m app.seed_dividends

@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number
+from app.i18n import t
 from app.models import Asset, Envelope, Income, Transaction
-from app.schemas import EnvelopeForm, french_errors
+from app.schemas import EnvelopeForm, form_errors
 from app.services import envelopes
 from app.services.errors import FormError
 from app.timeutil import local_today
@@ -65,7 +66,7 @@ def create_envelope(
     try:
         envelopes.create_envelope(session, _validate(data, settings))
     except ValidationError as exc:
-        return _render_form(request, session, values=data, errors=french_errors(exc))
+        return _render_form(request, session, values=data, errors=form_errors(exc))
     except FormError as exc:
         session.rollback()
         return _render_form(request, session, values=data, errors={exc.field: exc.message})
@@ -84,7 +85,7 @@ def update_envelope(
     try:
         envelopes.update_envelope(session, envelope, _validate(data, settings))
     except ValidationError as exc:
-        errors = french_errors(exc)
+        errors = form_errors(exc)
         return _render_form(request, session, values=data, errors=errors, envelope=envelope)
     except FormError as exc:
         session.rollback()
@@ -134,7 +135,7 @@ def _validate(data: dict[str, str], settings: Settings) -> EnvelopeForm:
 def _get_envelope_or_404(session: Session, envelope_id: int) -> Envelope:
     envelope = session.get(Envelope, envelope_id)
     if envelope is None:
-        raise HTTPException(status_code=404, detail="Compte introuvable")
+        raise HTTPException(status_code=404, detail=t("Compte introuvable"))
     return envelope
 
 

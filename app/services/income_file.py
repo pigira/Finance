@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.calc import EUR
+from app.i18n import t
 from app.isin import normalize_isin
 from app.models import INCOME_TYPES, REINVESTED, Income
 from app.providers.base import is_iso_currency, parse_currency_input
@@ -66,11 +67,13 @@ class FileRow:
 def decode(content: bytes) -> str:
     """Raises FormError when the file as a whole cannot be used."""
     if len(content) > MAX_FILE_BYTES:
-        raise FormError("file", f"Fichier trop volumineux ({MAX_FILE_BYTES // 1000} Ko au maximum)")
+        raise FormError(
+            "file", t("Fichier trop volumineux ({size} Ko au maximum)", size=MAX_FILE_BYTES // 1000)
+        )
     try:
         return content.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise FormError("file", "Fichier illisible : il doit être encodé en UTF-8") from None
+        raise FormError("file", t("Fichier illisible : il doit être encodé en UTF-8")) from None
 
 
 def read(text: str, today: date) -> list[FileRow]:
@@ -83,8 +86,10 @@ def read(text: str, today: date) -> list[FileRow]:
         if missing:
             raise FormError(
                 "file",
-                f"Colonnes manquantes : {', '.join(missing)}. "
-                "Le séparateur attendu est le point-virgule.",
+                t(
+                    "Colonnes manquantes : {columns}. Le séparateur attendu est le point-virgule.",
+                    columns=", ".join(missing),
+                ),
             )
         line = reader.line_num
         for values in reader:
@@ -95,48 +100,50 @@ def read(text: str, today: date) -> list[FileRow]:
             cells = {name: value.strip() for name, value in zip(header, values, strict=False)}
             try:
                 if len(values) != len(header):
-                    raise ValueError("Nombre de colonnes inattendu")
+                    raise ValueError(t("Nombre de colonnes inattendu"))
                 rows.append(FileRow(first_line, cells, _entry(cells, today), None))
             except ValueError as exc:
                 rows.append(FileRow(first_line, cells, None, str(exc)))
     except csv.Error:
-        raise FormError("file", f"Fichier illisible à la ligne {reader.line_num}") from None
+        raise FormError(
+            "file", t("Fichier illisible à la ligne {line}", line=reader.line_num)
+        ) from None
     if not rows:
-        raise FormError("file", "Ce fichier ne contient aucun revenu")
+        raise FormError("file", t("Ce fichier ne contient aucun revenu"))
     return rows
 
 
 def _entry(cells: dict[str, str], today: date) -> IncomeEntry:
-    """Raises ValueError, with a French message, when the row is invalid."""
+    """Raises ValueError, with a message to show, when the row is invalid."""
     pay_date = _date(cells["date_paiement"])
     if pay_date > today:
-        raise ValueError("Date de paiement dans le futur")
+        raise ValueError(t("Date de paiement dans le futur"))
     if not cells["compte"]:
-        raise ValueError("Compte manquant")
+        raise ValueError(t("Compte manquant"))
     kind = cells["type"].lower()
     if kind not in INCOME_TYPES:
-        raise ValueError(f"Type inconnu : « {cells['type']} »")
+        raise ValueError(t("Type inconnu : « {type} »", type=cells["type"]))
     isin = normalize_isin(cells["isin"]) or None
     title = " ".join(cells["titre"].split())[:200] or isin
     if title is None:
-        raise ValueError("Titre ou ISIN manquant")
+        raise ValueError(t("Titre ou ISIN manquant"))
     currency, scale = parse_currency_input(cells["devise"])
     if not is_iso_currency(currency) or scale != 1.0:
-        raise ValueError(f"Devise invalide : « {cells['devise']} »")
+        raise ValueError(t("Devise invalide : « {currency} »", currency=cells["devise"]))
 
     net = _number(cells, "net")
     if net is None:
-        raise ValueError("Net manquant")
+        raise ValueError(t("Net manquant"))
     gross, withholding = _number(cells, "brut"), _number(cells, "retenue")
     if gross is None and withholding is None:
         gross = net
     if gross is None:
-        raise ValueError("Brut manquant")
+        raise ValueError(t("Brut manquant"))
     withholding = withholding or Decimal(0)
     if abs(gross - withholding - net) > TOLERANCE:
-        raise ValueError("Le net n'est pas égal au brut moins la retenue")
+        raise ValueError(t("Le net n'est pas égal au brut moins la retenue"))
     if kind == REINVESTED and net <= 0:
-        raise ValueError("Un dividende réinvesti doit avoir un net positif")
+        raise ValueError(t("Un dividende réinvesti doit avoir un net positif"))
 
     shares, share_price = _number(cells, "parts_reinvesties"), _number(cells, "valeur_liquidative")
     return IncomeEntry(
@@ -161,7 +168,7 @@ def _date(text: str) -> date:
             return date.fromisoformat(text)
     except ValueError:
         pass
-    raise ValueError(f"Date illisible : « {text} » (attendu : aaaa-mm-jj)")
+    raise ValueError(t("Date illisible : « {date} » (attendu : aaaa-mm-jj)", date=text))
 
 
 def _number(cells: dict[str, str], name: str) -> Decimal | None:
@@ -170,7 +177,7 @@ def _number(cells: dict[str, str], name: str) -> Decimal | None:
         return None
     # At most 20 characters: no amount is longer, and a float cannot overflow.
     if len(text) > 20 or not _NUMBER.fullmatch(text):
-        raise ValueError(f"Nombre invalide dans « {name} »")
+        raise ValueError(t("Nombre invalide dans « {column} »", column=name))
     return Decimal(text)
 
 

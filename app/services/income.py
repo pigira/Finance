@@ -3,14 +3,15 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.i18n import N_
 from app.models import Asset, Envelope, Income, Transaction
 from app.services import history
 
 TYPE_LABELS = {
-    "dividende": "Dividende",
-    "dividende_reinvesti": "Dividende réinvesti",
-    "interet": "Intérêts",
-    "indemnite": "Indemnité",
+    "dividende": N_("Dividende"),
+    "dividende_reinvesti": N_("Dividende réinvesti"),
+    "interet": N_("Intérêts"),
+    "indemnite": N_("Indemnité"),
 }
 
 

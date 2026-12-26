@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% from "macros.html" import icon %}
-{% block title %}Aperçu de l'import{% endblock %}
-{% block heading %}Aperçu de l'import{% endblock %}
+{% from "macros.html" import icon, language_field %}
+{% block title %}{{ t("Aperçu de l'import") }}{% endblock %}
+{% block heading %}{{ t("Aperçu de l'import") }}{% endblock %}
 
 {% macro asset_name(asset) -%}
 {{ asset.name }}{% if asset.ticker or asset.exchange %} ({{ asset.ticker or asset.exchange }}){% endif %}
@@ -12,12 +12,12 @@
   <caption class="sr-only">{{ caption }}</caption>
   <thead>
     <tr>
-      <th scope="col" class="col-date">Date</th>
-      <th scope="col" class="col-asset">Titre</th>
-      <th scope="col" class="col-envelope">Compte</th>
-      <th scope="col">Brut</th>
-      <th scope="col">Retenue</th>
-      <th scope="col">Net</th>
+      <th scope="col" class="col-date">{{ t("Date") }}</th>
+      <th scope="col" class="col-asset">{{ t("Titre") }}</th>
+      <th scope="col" class="col-envelope">{{ t("Compte") }}</th>
+      <th scope="col">{{ t("Brut") }}</th>
+      <th scope="col">{{ t("Retenue") }}</th>
+      <th scope="col">{{ t("Net") }}</th>
     </tr>
   </thead>
   {% for row in rows %}
@@ -25,21 +25,21 @@
   {% set line = row.row.line %}
   <tbody class="position">
     <tr class="position-row">
-      <td data-label="Date" class="col-date">{{ entry.pay_date | date_fr }}<span class="cell-note">ligne {{ line }}</span></td>
+      <td data-label="{{ t('Date') }}" class="col-date">{{ entry.pay_date | date_fr }}<span class="cell-note">{{ t("ligne {line}", line=line) }}</span></td>
       <td class="col-asset">
         <span class="asset-name">{{ entry.title }}</span>
-        <span class="cell-note">{{ income_type_labels[entry.type] }}{% if entry.isin %} · {{ entry.isin }}{% endif %}{% if entry.shares %} · {{ entry.shares | qty }} parts à {{ (entry.share_price or 0) | price(entry.currency) }}{% endif %}</span>
+        <span class="cell-note">{{ t(income_type_labels[entry.type]) }}{% if entry.isin %} · {{ entry.isin }}{% endif %}{% if entry.shares %} · {{ t("{quantity} parts à {price}", quantity=entry.shares | qty, price=(entry.share_price or 0) | price(entry.currency)) }}{% endif %}</span>
         {% if row.status == names.DUPLICATE %}
         <label class="checkbox income-choice">
           <input type="checkbox" name="{{ names.ACCEPT_CHOICE }}{{ line }}" value="1"{% if row.is_accepted %} checked{% endif %}>
-          <span>Importer quand même<span class="sr-only"> la ligne {{ line }}</span></span>
+          <span>{{ t("Importer quand même") }}<span class="sr-only"> {{ t("la ligne {line}", line=line) }}</span></span>
         </label>
         {% endif %}
         {% if row.asset_options %}
         <span class="income-choice">
-          <label for="asset-{{ line }}">Quel titre ?</label>
+          <label for="asset-{{ line }}">{{ t("Quel titre ?") }}</label>
           <select id="asset-{{ line }}" name="{{ names.ASSET_CHOICE }}{{ line }}">
-            <option value="">À choisir</option>
+            <option value="">{{ t("À choisir") }}</option>
             {% for asset in row.asset_options %}
             <option value="{{ asset.id }}"{% if row.asset and row.asset.id == asset.id %} selected{% endif %}>{{ asset_name(asset) }}</option>
             {% endfor %}
@@ -48,25 +48,25 @@
         {% endif %}
         {% if row.lot_options %}
         <span class="income-choice">
-          <label for="lot-{{ line }}">Achat DRIP semblable déjà saisi</label>
+          <label for="lot-{{ line }}">{{ t("Achat DRIP semblable déjà saisi") }}</label>
           <select id="lot-{{ line }}" name="{{ names.LOT_CHOICE }}{{ line }}">
             {% for lot in row.lot_options %}
-            <option value="{{ lot.id }}"{% if row.lot and row.lot.id == lot.id %} selected{% endif %}>Rattacher à celui du {{ lot.trade_date | date_fr }} ({{ lot.quantity | qty }} parts)</option>
+            <option value="{{ lot.id }}"{% if row.lot and row.lot.id == lot.id %} selected{% endif %}>{{ t("Rattacher à celui du {date} ({quantity} parts)", date=lot.trade_date | date_fr, quantity=lot.quantity | qty) }}</option>
             {% endfor %}
-            <option value="{{ names.CREATE_LOT }}"{% if not row.lot %} selected{% endif %}>Créer un autre achat</option>
+            <option value="{{ names.CREATE_LOT }}"{% if not row.lot %} selected{% endif %}>{{ t("Créer un autre achat") }}</option>
           </select>
         </span>
         {% elif row.is_reinvested and row.asset and row.status in (names.NEW, names.DUPLICATE) %}
-        <span class="cell-note">Crée un achat DRIP</span>
+        <span class="cell-note">{{ t("Crée un achat DRIP") }}</span>
         {% endif %}
         {% for warning in row.warnings %}
         <span class="income-warning">{{ icon("alert") }}{{ warning }}</span>
         {% endfor %}
       </td>
-      <td data-label="Compte" class="col-envelope">{{ row.envelope.name if row.envelope else entry.envelope_name }}</td>
-      <td data-label="Brut">{{ entry.gross | money(entry.currency) }}</td>
-      <td data-label="Retenue">{{ entry.withholding | money(entry.currency) }}</td>
-      <td data-label="Net">{{ entry.net | money(entry.currency) }}</td>
+      <td data-label="{{ t('Compte') }}" class="col-envelope">{{ row.envelope.name if row.envelope else entry.envelope_name }}</td>
+      <td data-label="{{ t('Brut') }}">{{ entry.gross | money(entry.currency) }}</td>
+      <td data-label="{{ t('Retenue') }}">{{ entry.withholding | money(entry.currency) }}</td>
+      <td data-label="{{ t('Net') }}">{{ entry.net | money(entry.currency) }}</td>
     </tr>
   </tbody>
   {% endfor %}
@@ -94,6 +94,7 @@
 {# app.js submits this form again when the Private mode changes: it is the page itself. #}
 <form id="income-preview" class="portfolio" method="post" action="/income/import" x-data="{ sending: false }"
       @submit="if (sending) $event.preventDefault(); sending = true" @pageshow.window="sending = false">
+  {{ language_field() }}
   <input type="hidden" name="content" value="{{ content }}">
   <input type="hidden" name="file_name" value="{{ file_name }}">
   <input type="hidden" name="signature" value="{{ plan.signature }}">
@@ -104,26 +105,26 @@
 
   <section class="card" aria-labelledby="summary-title">
     <header class="card-header">
-      <h2 id="summary-title" class="card-title">{{ file_name or "Fichier" }}</h2>
-      <p class="card-note">Rien n'est encore enregistré.</p>
+      <h2 id="summary-title" class="card-title">{{ file_name or t("Fichier") }}</h2>
+      <p class="card-note">{{ t("Rien n'est encore enregistré.") }}</p>
     </header>
     <dl class="facts">
-      <div><dt>Nouvelles lignes</dt><dd>{{ new | length }}</dd></div>
-      <div><dt>Doublons dans le fichier</dt><dd>{{ duplicates | length }}</dd></div>
-      <div><dt>À compléter</dt><dd>{{ undecided | length }}</dd></div>
-      <div><dt>Refusées</dt><dd>{{ refused | length }}</dd></div>
-      <div><dt>Déjà importées</dt><dd>{{ known | length }}</dd></div>
+      <div><dt>{{ t("Nouvelles lignes") }}</dt><dd>{{ new | length }}</dd></div>
+      <div><dt>{{ t("Doublons dans le fichier") }}</dt><dd>{{ duplicates | length }}</dd></div>
+      <div><dt>{{ t("À compléter") }}</dt><dd>{{ undecided | length }}</dd></div>
+      <div><dt>{{ t("Refusées") }}</dt><dd>{{ refused | length }}</dd></div>
+      <div><dt>{{ t("Déjà importées") }}</dt><dd>{{ known | length }}</dd></div>
     </dl>
 
     {% if plan.unknown_envelopes %}
     <fieldset class="income-envelopes">
-      <legend>Ces comptes n'existent pas dans {{ app_name }}. À quel compte correspondent-ils ?</legend>
+      <legend>{{ t("Ces comptes n'existent pas dans {app}. À quel compte correspondent-ils ?", app=app_name) }}</legend>
       <div class="form-grid">
         {% for name, chosen in plan.unknown_envelopes.items() %}
         <div class="field">
           <label for="envelope-{{ loop.index }}">{{ name }}</label>
           <select id="envelope-{{ loop.index }}" name="{{ names.ENVELOPE_CHOICE }}{{ name }}">
-            <option value="">À choisir</option>
+            <option value="">{{ t("À choisir") }}</option>
             {% for envelope in envelopes %}
             <option value="{{ envelope.id }}"{% if chosen and chosen.id == envelope.id %} selected{% endif %}>{{ envelope.name }}</option>
             {% endfor %}
@@ -136,37 +137,37 @@
 
     <p class="settings-actions">
       {% if new or duplicates %}
-      <button type="submit" class="btn btn-primary">{{ icon("check") }}Importer</button>
+      <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Importer") }}</button>
       {% endif %}
       {% if plan.unknown_envelopes or undecided or duplicates or plan.rows | selectattr("asset_options") | list %}
-      <button type="submit" class="btn" formaction="/income/preview">Mettre à jour l'aperçu</button>
+      <button type="submit" class="btn" formaction="/income/preview">{{ t("Mettre à jour l'aperçu") }}</button>
       {% endif %}
-      <a class="btn" href="/income/import">Choisir un autre fichier</a>
+      <a class="btn" href="/income/import">{{ t("Choisir un autre fichier") }}</a>
       {% if undecided and (new or duplicates) %}
-      <span class="hint">Les lignes à compléter ne seront pas importées.</span>
+      <span class="hint">{{ t("Les lignes à compléter ne seront pas importées.") }}</span>
       {% endif %}
     </p>
   </section>
 
-  {{ plan_section("undecided", "À compléter", "Choisissez le compte ou le titre, puis mettez l'aperçu à jour.", undecided) }}
-  {{ plan_section("duplicates", "Doublons dans le fichier", "Identiques à une autre ligne du fichier : cochez celles qui sont de vrais versements.", duplicates) }}
+  {{ plan_section("undecided", t("À compléter"), t("Choisissez le compte ou le titre, puis mettez l'aperçu à jour."), undecided) }}
+  {{ plan_section("duplicates", t("Doublons dans le fichier"), t("Identiques à une autre ligne du fichier : cochez celles qui sont de vrais versements."), duplicates) }}
 
   {% if refused %}
   <section class="card" aria-labelledby="refused-title">
     <header class="card-header">
-      <h2 id="refused-title" class="card-title">Refusées ({{ refused | length }})</h2>
-      <p class="card-note">Laissées de côté : corrigez-les dans le fichier, puis importez-le à nouveau.</p>
+      <h2 id="refused-title" class="card-title">{{ t("Refusées ({count})", count=refused | length) }}</h2>
+      <p class="card-note">{{ t("Laissées de côté : corrigez-les dans le fichier, puis importez-le à nouveau.") }}</p>
     </header>
     <ul class="income-refused">
       {% for row in refused %}
-      <li><strong>Ligne {{ row.row.line }}</strong> <span>{{ row.row.cells.date_paiement }} · {{ row.row.cells.titre or row.row.cells.isin or "sans titre" }}</span>
+      <li><strong>{{ t("Ligne {line}", line=row.row.line) }}</strong> <span>{{ row.row.cells.date_paiement }} · {{ row.row.cells.titre or row.row.cells.isin or t("sans titre") }}</span>
         <span class="income-warning">{{ icon("alert") }}{{ row.reason }}</span></li>
       {% endfor %}
     </ul>
   </section>
   {% endif %}
 
-  {{ plan_section("new", "Nouvelles lignes", "Elles seront importées.", new) }}
-  {{ plan_section("known", "Déjà importées", "Elles ne le seront pas une seconde fois.", known) }}
+  {{ plan_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
+  {{ plan_section("known", t("Déjà importées"), t("Elles ne le seront pas une seconde fois."), known) }}
 </form>
 {% endblock %}

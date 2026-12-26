@@ -10,6 +10,7 @@ from app.calc import EUR
 from app.config import Settings
 from app.db import get_session
 from app.formatting import format_date, format_input_number
+from app.i18n import N_, t
 from app.isin import is_valid_isin, normalize_isin
 from app.models import Asset
 from app.providers.base import (
@@ -20,14 +21,13 @@ from app.providers.base import (
     parse_currency_input,
     quoted_currency_code,
 )
-from app.schemas import parse_date, parse_decimal
+from app.schemas import CommaRefused, parse_date, parse_decimal
 from app.services import backfill, expected, pricing
 from app.services.fx import get_rate_for_date
 from app.services.portfolio import last_refresh_at
 from app.web import (
     current_address,
     current_content,
-    fx_wording,
     get_fx_provider,
     get_price_provider,
     get_settings,
@@ -40,11 +40,12 @@ router = APIRouter()
 # The "Dividendes" page then asks for its figures again (partials/dividends_expected.html).
 DIVIDENDS_LOADED = "dividends-loaded"
 
-FX_SOURCE_LABELS = {
-    "ecb": "BCE",
-    "yahoo": "Yahoo Finance",
-    "mock": "de démonstration",
-    "demo": "de démonstration",
+# The rate prefilled in a form, by the source that gave it.
+FX_RATE_MESSAGES = {
+    "ecb": N_("Taux BCE applicable le {date}"),
+    "yahoo": N_("Taux Yahoo Finance applicable le {date}"),
+    "mock": N_("Taux de démonstration applicable le {date}"),
+    "demo": N_("Taux de démonstration applicable le {date}"),
 }
 
 
@@ -124,13 +125,13 @@ def listing_candidates(
     context: dict[str, object] = {"isin": isin, "candidates": [], "error": None}
 
     if not is_valid_isin(isin):
-        context["error"] = "Saisissez d'abord un ISIN valide (12 caractères)."
+        context["error"] = t("Saisissez d'abord un ISIN valide (12 caractères).")
     else:
         try:
             listings = price_provider.search(isin)
         except ProviderError:
             listings = []
-            context["error"] = (
+            context["error"] = t(
                 "Recherche indisponible pour le moment. "
                 "Saisissez le ticker, la place et la devise à la main."
             )
@@ -165,38 +166,50 @@ def fx_rate_field(
     if not is_iso_currency(iso_currency) or iso_currency == EUR:
         return HTMLResponse("")  # no FX rate needed (or not answerable yet)
 
-    wording = fx_wording(sale)
     context = {
         "fx_currency": iso_currency,
         "fx_value": "",
         "fx_source": "manual",
-        **wording,
+        "fx_of_sale": sale,
         "errors": {},
     }
     try:
         on_date: date = parse_date(trade_date)
     except ValueError:
         context["fx_message"] = (
-            f"Indiquez la date {wording['fx_of_trade']} pour préremplir le taux."
+            t("Indiquez la date de vente pour préremplir le taux.")
+            if sale
+            else t("Indiquez la date d'achat pour préremplir le taux.")
         )
         return render(request, "partials/fx_field.html", context)
 
     try:
         quote = get_rate_for_date(session, fx_provider, settings, iso_currency, on_date)
     except ProviderError:
-        context["fx_message"] = "Taux indisponible : saisissez celui appliqué par votre courtier."
+        context["fx_message"] = t(
+            "Taux indisponible : saisissez celui appliqué par votre courtier."
+        )
         context["fx_failed"] = True
         return render(request, "partials/fx_field.html", context)
 
-    label = FX_SOURCE_LABELS.get(quote.source, quote.source)
-    message = f"Taux {label} applicable le {format_date(on_date)}"
+    known = FX_RATE_MESSAGES.get(quote.source)
+    if known:
+        message = t(known, date=format_date(on_date))
+    else:
+        message = t(
+            "Taux {source} applicable le {date}", source=quote.source, date=format_date(on_date)
+        )
     if quote.rate_date != on_date:
         # Weekend or holiday: the provider answered with an earlier publication.
-        message += f" (publié le {format_date(quote.rate_date)}, dernier jour ouvré précédent)"
+        message = t(
+            "{rate} (publié le {published}, dernier jour ouvré précédent)",
+            rate=message,
+            published=format_date(quote.rate_date),
+        )
     context.update(
         fx_value=format_input_number(round(quote.rate, 6)),
         fx_source=quote.source,
-        fx_message=message + ". Modifiable : indiquez le taux réel de votre courtier.",
+        fx_message=t("{rate}. Modifiable : indiquez le taux réel de votre courtier.", rate=message),
     )
     return render(request, "partials/fx_field.html", context)
 
@@ -212,15 +225,20 @@ def set_manual_price(
     """Inline edit of the current price of a manual-price asset."""
     asset = session.get(Asset, asset_id)
     if asset is None or not asset.manual_price:
-        raise HTTPException(status_code=404, detail="Actif à prix manuel introuvable")
+        raise HTTPException(status_code=404, detail=t("Actif à prix manuel introuvable"))
 
     flash_error = None
     try:
         value = parse_decimal(price)
+    except CommaRefused as exc:
+        value, flash_error = None, t("Prix invalide pour {name}. {reason}", name=asset.name,
+                                     reason=str(exc))  # fmt: skip
     except ValueError:
         value = None
     if value is None or value <= 0:
-        flash_error = f"Prix invalide pour {asset.name} : saisissez un nombre supérieur à 0."
+        flash_error = flash_error or t(
+            "Prix invalide pour {name} : saisissez un nombre supérieur à 0.", name=asset.name
+        )
     else:
         pricing.set_manual_price(session, asset, value, settings)
 

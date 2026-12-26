@@ -7,21 +7,21 @@
 {% macro delete_attributes(transaction, asset, is_last=false) -%}
 {% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) -%}
 hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
-        hx-confirm="Supprimer {{ "la vente" if transaction.is_sale else "l'achat" }} du {{ transaction.trade_date | date_fr }} ({% if not private_mode() %}{{ transaction.quantity | qty }} × {% endif %}{{ asset.name }}) ?{% if is_last %} C'est la dernière opération de cet actif : sa fiche disparaît avec elle, et vous reviendrez au portefeuille.{% endif %}"
+        hx-confirm="{% set day = transaction.trade_date | date_fr %}{% if private_mode() %}{% if transaction.is_sale %}{{ t("Supprimer la vente du {date} ({name}) ?", date=day, name=asset.name) }}{% else %}{{ t("Supprimer l'achat du {date} ({name}) ?", date=day, name=asset.name) }}{% endif %}{% elif transaction.is_sale %}{{ t("Supprimer la vente du {date} ({quantity} × {name}) ?", date=day, quantity=transaction.quantity | qty, name=asset.name) }}{% else %}{{ t("Supprimer l'achat du {date} ({quantity} × {name}) ?", date=day, quantity=transaction.quantity | qty, name=asset.name) }}{% endif %}{% if is_last %} {{ t("C'est la dernière opération de cet actif : sa fiche disparaît avec elle, et vous reviendrez au portefeuille.") }}{% endif %}"
 {%- endmacro %}
 
 {# Edit and delete a Lot or a Sale. `from_asset`: id of the Asset, on its own page. #}
 {% macro row_actions(transaction, asset, from_asset=none, is_last=false) -%}
+{% set day = transaction.trade_date | date_fr %}
 {% if transaction.is_lot and transaction.income %}
-<a class="icon-btn" href="{{ coming_from("/lots/%d/edit" | format(transaction.id), from_asset) }}" title="Corriger la quantité (division de l'action)"
-   aria-label="Corriger la quantité de l'achat du {{ transaction.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
+<a class="icon-btn" href="{{ coming_from("/lots/%d/edit" | format(transaction.id), from_asset) }}" title="{{ t("Corriger la quantité (division de l'action)") }}"
+   aria-label="{{ t("Corriger la quantité de l'achat du {date} ({name})", date=day, name=asset.name) }}">{{ icon("pencil") }}</a>
 {% else %}
 {% set url = ("/sales/%d" if transaction.is_sale else "/lots/%d") | format(transaction.id) %}
-{% set this_one, the_one = ("cette vente", "la vente") if transaction.is_sale else ("cet achat", "l'achat") %}
-<a class="icon-btn" href="{{ coming_from(url ~ "/edit", from_asset) }}" title="Modifier {{ this_one }}"
-   aria-label="Modifier {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})">{{ icon("pencil") }}</a>
-<button type="button" class="icon-btn icon-btn-danger" title="Supprimer {{ this_one }}"
-        aria-label="Supprimer {{ the_one }} du {{ transaction.trade_date | date_fr }} ({{ asset.name }})"
+<a class="icon-btn" href="{{ coming_from(url ~ "/edit", from_asset) }}" title="{{ t("Modifier cette vente") if transaction.is_sale else t("Modifier cet achat") }}"
+   aria-label="{% if transaction.is_sale %}{{ t("Modifier la vente du {date} ({name})", date=day, name=asset.name) }}{% else %}{{ t("Modifier l'achat du {date} ({name})", date=day, name=asset.name) }}{% endif %}">{{ icon("pencil") }}</a>
+<button type="button" class="icon-btn icon-btn-danger" title="{{ t("Supprimer cette vente") if transaction.is_sale else t("Supprimer cet achat") }}"
+        aria-label="{% if transaction.is_sale %}{{ t("Supprimer la vente du {date} ({name})", date=day, name=asset.name) }}{% else %}{{ t("Supprimer l'achat du {date} ({name})", date=day, name=asset.name) }}{% endif %}"
         {{ delete_attributes(transaction, asset, is_last) }}>{{ icon("trash") }}</button>
 {% endif %}
 {%- endmacro %}
@@ -34,47 +34,47 @@ hx-delete="{{ url }}" hx-target="#portfolio-content" hx-swap="outerHTML"
    as nothing was sold.
    Every tip is also given as sr-only text, like the "périmé" badge. #}
 {% macro annual_cost_tip(costs) -%}
-Frais du compte : {{ costs.annual_envelope_fees_eur | money }} · Frais courants : {{ costs.annual_ongoing_charges_eur | money }}
+{{ t("Frais du compte : {amount}", amount=costs.annual_envelope_fees_eur | money) }} · {{ t("Frais courants : {amount}", amount=costs.annual_ongoing_charges_eur | money) }}
 {%- endmacro %}
 
 {% macro annual_cost_figure(costs) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(costs) }}">{{ costs.annual_cost_eur | money }}<span class="sr-only"> : {{ annual_cost_tip(costs) }}</span></span>
+<span class="has-tip" tabindex="0" data-tip="{{ annual_cost_tip(costs) }}">{{ costs.annual_cost_eur | money }}<span class="sr-only"> {{ t(": {details}", details=annual_cost_tip(costs)) }}</span></span>
 {%- endmacro %}
 
 {% macro exit_cost_text(costs) -%}
-{% if costs.exit_tax_eur is none %}<span aria-hidden="true">—</span><span class="sr-only">inconnu</span>
+{% if costs.exit_tax_eur is none %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("inconnu") }}</span>
 {%- elif not costs.exit_tax_complete %}≥ {{ costs.exit_cost_eur | money }}
 {%- else %}{{ costs.exit_cost_eur | money }}{% endif %}
 {%- endmacro %}
 
 {% macro exit_cost_tip(costs, without_tax, own_envelope=false) -%}
-Courtage à la vente : {{ costs.order_fee_eur | money }}
-{%- if costs.exit_tax_eur is none %} · Fiscalité non renseignée {% if own_envelope %}pour ce compte{% else %}: {{ without_tax | join(", ") }}{% endif %}
-{%- elif not costs.exit_tax_complete %} · Impôt latent connu : {{ costs.exit_tax_eur | money }}, sur les positions ouvertes uniquement · hors fiscalité de : {{ without_tax | join(", ") }}
-{%- else %} · Impôt latent : {{ costs.exit_tax_eur | money }}, sur les positions ouvertes uniquement
-{%- if view.exit_tax_ignores_sales %} · Abattements et plus-values déjà réalisées ignorés{% else %} · Abattements ignorés : c'est un majorant{% endif %}{% endif %}
+{{ t("Courtage à la vente : {amount}", amount=costs.order_fee_eur | money) }}
+{%- if costs.exit_tax_eur is none %} · {% if own_envelope %}{{ t("Fiscalité non renseignée pour ce compte") }}{% else %}{{ t("Fiscalité non renseignée : {names}", names=without_tax | join(", ")) }}{% endif %}
+{%- elif not costs.exit_tax_complete %} · {{ t("Impôt latent connu : {amount}, sur les positions ouvertes uniquement", amount=costs.exit_tax_eur | money) }} · {{ t("hors fiscalité de : {names}", names=without_tax | join(", ")) }}
+{%- else %} · {{ t("Impôt latent : {amount}, sur les positions ouvertes uniquement", amount=costs.exit_tax_eur | money) }}
+{%- if view.exit_tax_ignores_sales %} · {{ t("Abattements et plus-values déjà réalisées ignorés") }}{% else %} · {{ t("Abattements ignorés : c'est un majorant") }}{% endif %}{% endif %}
 {%- endmacro %}
 
 {% macro exit_cost_figure(costs, without_tax, own_envelope) -%}
-<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only"> : {{ exit_cost_tip(costs, without_tax, own_envelope) }}</span></span>
+<span class="has-tip" tabindex="0" data-tip="{{ exit_cost_tip(costs, without_tax, own_envelope) }}">{{ exit_cost_text(costs) }}<span class="sr-only"> {{ t(": {details}", details=exit_cost_tip(costs, without_tax, own_envelope)) }}</span></span>
 {%- endmacro %}
 
 {% macro discount_tip(result, currency) -%}
-Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency and currency != 'EUR' %}, soit {{ result.discount_gain_local | money(currency, signed=true) }}{% endif %}, au taux de l'achat. Déjà compris dans la plus-value.
+{% if currency and currency != 'EUR' %}{{ t("Gain de décote : (cours du marché − prix d'achat) × quantité, soit {amount}, au taux de l'achat. Déjà compris dans la plus-value.", amount=result.discount_gain_local | money(currency, signed=true)) }}{% else %}{{ t("Gain de décote : (cours du marché − prix d'achat) × quantité, au taux de l'achat. Déjà compris dans la plus-value.") }}{% endif %}
 {%- endmacro %}
 
 {# "dont décote": the Discount gain is part of the P/L above it. `currency` is given when
    the result also has the amount in the asset currency. #}
 {% macro discount_note(result, currency=none) -%}
 {% if result.discount_gain_eur %}
-<span class="cell-note" title="{{ discount_tip(result, currency) }}">dont décote {{ result.discount_gain_eur | money(signed=true) }}</span>
+<span class="cell-note" title="{{ discount_tip(result, currency) }}">{{ t("dont décote {amount}", amount=result.discount_gain_eur | money(signed=true)) }}</span>
 {% endif %}
 {%- endmacro %}
 
 {# "dont effet de change": the FX part of the Realized P/L of several Sales, whose
    currencies may differ (no local performance to show). #}
 {% macro realized_fx_note(realized) -%}
-<span class="cell-note" title="Part de la plus-value réalisée due à la variation des taux de change entre l'achat et la vente">dont effet de change {{ pl(realized.fx_effect_eur, realized.fx_effect_pct) }}</span>
+<span class="cell-note" title="{{ t("Part de la plus-value réalisée due à la variation des taux de change entre l'achat et la vente") }}">{{ t("dont effet de change {pl}", pl=pl(realized.fx_effect_eur, realized.fx_effect_pct)) }}</span>
 {%- endmacro %}
 
 {# "Dernier cours", with the form that types a manual one. Around it: an x-data with
@@ -87,43 +87,43 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
               <form class="price-form" :hidden="!editing" hidden
                     hx-post="/assets/{{ asset.id }}/price" hx-target="#portfolio-content" hx-swap="outerHTML"
                     @keydown.escape="editing = false; $refs.menu.focus()" @submit="$refs.menu.focus()">
-                <label class="sr-only" for="price-{{ key }}">Prix actuel de {{ asset.name }} en {{ asset.currency }}</label>
+                <label class="sr-only" for="price-{{ key }}">{{ t("Prix actuel de {name} en {currency}", name=asset.name, currency=asset.currency) }}</label>
                 <input id="price-{{ key }}" name="price" x-ref="price" inputmode="decimal" autocomplete="off"
                        required value="{{ position.last_price | input_number }}">
-                <button type="submit" class="icon-btn" title="Enregistrer" aria-label="Enregistrer le prix">{{ icon("check") }}</button>
+                <button type="submit" class="icon-btn" title="{{ t("Enregistrer") }}" aria-label="{{ t("Enregistrer le prix") }}">{{ icon("check") }}</button>
               </form>
               {% else %}
               <span>{{ position.last_price | price(asset.currency) }}</span>
               {% endif %}
               <span class="price-meta">
-                {% if asset.manual_price %}<span class="badge" title="Prix saisi à la main, pas de cours via API">manuel</span>{% endif %}
+                {% if asset.manual_price %}<span class="badge" title="{{ t("Prix saisi à la main, pas de cours via API") }}">{{ t("manuel") }}</span>{% endif %}
                 {% if position.price_updated_at %}
-                <time datetime="{{ position.price_updated_at.isoformat() }}Z" title="Mis à jour le {{ position.price_updated_at | datetime_fr }}">{{ position.price_updated_at | short_datetime }}</time>
+                <time datetime="{{ position.price_updated_at.isoformat() }}Z" title="{{ t("Mis à jour le {when}", when=position.price_updated_at | datetime_fr) }}">{{ position.price_updated_at | short_datetime }}</time>
                 {% endif %}
               </span>
 {%- endmacro %}
 
 {# In place of a figure on a row reduced to the Lots of one origin. #}
-{% set not_by_origin %}<span aria-hidden="true">—</span><span class="sr-only">non calculé par origine</span>{% endset %}
+{% set not_by_origin %}<span aria-hidden="true">—</span><span class="sr-only">{{ t("non calculé par origine") }}</span>{% endset %}
 
 {# The essentials of an open Position (or of a Consolidated one). See last_price for `key` and what must be around. #}
 {% macro position_summary(position, key, own_envelope) -%}
         <dl class="facts tip-area">
-          <div><dt>Quantité</dt><dd>{{ position.result.quantity | qty }}</dd></div>
-          <div><dt title="Prix de revient unitaire en euros, frais inclus">PRU</dt><dd>{{ position.result.pru_eur | price }}</dd></div>
+          <div><dt>{{ t("Quantité") }}</dt><dd>{{ position.result.quantity | qty }}</dd></div>
+          <div><dt title="{{ t("Prix de revient unitaire en euros, frais inclus") }}">{{ t("PRU") }}</dt><dd>{{ position.result.pru_eur | price }}</dd></div>
           <div>
-            <dt>Dernier cours</dt>
+            <dt>{{ t("Dernier cours") }}</dt>
             <dd>
               {{ last_price(position, key) }}
             </dd>
           </div>
           {# Costs belong to a whole Position: a row reduced to one origin has none. #}
           <div>
-            <dt title="Frais du compte et frais courants de l'actif, sur un an, à la valeur actuelle">Coût annuel</dt>
+            <dt title="{{ t("Frais du compte et frais courants de l'actif, sur un an, à la valeur actuelle") }}">{{ t("Coût annuel") }}</dt>
             <dd>{% if position.costs %}{{ annual_cost_figure(position.costs) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
           <div>
-            <dt title="Courtage et impôt si vous vendiez tout aujourd'hui">Coût de sortie</dt>
+            <dt title="{{ t("Courtage et impôt si vous vendiez tout aujourd'hui") }}">{{ t("Coût de sortie") }}</dt>
             <dd>{% if position.costs %}{{ exit_cost_figure(position.costs, position.envelopes_without_exit_tax, own_envelope=own_envelope) }}{% else %}{{ not_by_origin }}{% endif %}</dd>
           </div>
         </dl>
@@ -135,13 +135,13 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <table class="positions sales">
   <thead>
     <tr>
-      <th scope="col" class="col-date">Date</th>
-      {% if names_asset %}<th scope="col" class="col-asset">Actif</th>{% endif %}
-      {% if names_envelope %}<th scope="col" class="col-envelope">Compte</th>{% endif %}
-      <th scope="col">Quantité</th>
-      <th scope="col">Prix unitaire</th>
-      <th scope="col">Plus-value réalisée</th>
-      <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+      <th scope="col" class="col-date">{{ t("Date") }}</th>
+      {% if names_asset %}<th scope="col" class="col-asset">{{ t("Actif") }}</th>{% endif %}
+      {% if names_envelope %}<th scope="col" class="col-envelope">{{ t("Compte") }}</th>{% endif %}
+      <th scope="col">{{ t("Quantité") }}</th>
+      <th scope="col">{{ t("Prix unitaire") }}</th>
+      <th scope="col">{{ t("Plus-value réalisée") }}</th>
+      <th scope="col" class="col-actions"><span class="sr-only">{{ t("Actions") }}</span></th>
     </tr>
   </thead>
   {% for sale in sales %}
@@ -149,16 +149,16 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   {% set asset = transaction.asset %}
   <tbody class="position">
     <tr class="position-row">
-      <td data-label="Date" class="col-date">{{ transaction.trade_date | date_fr }}</td>
+      <td data-label="{{ t("Date") }}" class="col-date">{{ transaction.trade_date | date_fr }}</td>
       {% if names_asset %}
       <td class="col-asset">
-        <a class="asset-name" href="{{ asset_url(asset) }}" title="Ouvrir la fiche">{{ asset.name }}</a>
+        <a class="asset-name" href="{{ asset_url(asset) }}" title="{{ t("Ouvrir la fiche") }}">{{ asset.name }}</a>
       </td>
       {% endif %}
-      {% if names_envelope %}<td data-label="Compte" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
-      <td data-label="Quantité">{{ transaction.quantity | qty }}</td>
-      <td data-label="Prix unitaire">{{ transaction.unit_price | price(asset.currency) }}</td>
-      <td data-label="Plus-value réalisée" class="col-pl">{{ pl_cell(sale.result, sale.is_foreign) }}</td>
+      {% if names_envelope %}<td data-label="{{ t("Compte") }}" class="col-envelope">{{ transaction.envelope.name }}</td>{% endif %}
+      <td data-label="{{ t("Quantité") }}">{{ transaction.quantity | qty }}</td>
+      <td data-label="{{ t("Prix unitaire") }}">{{ transaction.unit_price | price(asset.currency) }}</td>
+      <td data-label="{{ t("Plus-value réalisée") }}" class="col-pl">{{ pl_cell(sale.result, sale.is_foreign) }}</td>
       <td class="col-actions"><div class="actions">{{ row_actions(transaction, asset, from_asset) }}</div></td>
     </tr>
   </tbody>
@@ -172,40 +172,40 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
   <table class="positions sales income">
     <thead>
       <tr>
-        <th scope="col" class="col-date">Date</th>
-        <th scope="col" class="col-asset">{{ "Titre" if names_asset else "Type" }}</th>
-        {% if names_envelope %}<th scope="col" class="col-envelope">Compte</th>{% endif %}
-        <th scope="col">Brut</th>
-        <th scope="col">Retenue</th>
-        <th scope="col">Net</th>
-        {% if can_delete %}<th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>{% endif %}
+        <th scope="col" class="col-date">{{ t("Date") }}</th>
+        <th scope="col" class="col-asset">{{ t("Titre") if names_asset else t("Type") }}</th>
+        {% if names_envelope %}<th scope="col" class="col-envelope">{{ t("Compte") }}</th>{% endif %}
+        <th scope="col">{{ t("Brut") }}</th>
+        <th scope="col">{{ t("Retenue") }}</th>
+        <th scope="col">{{ t("Net") }}</th>
+        {% if can_delete %}<th scope="col" class="col-actions"><span class="sr-only">{{ t("Actions") }}</span></th>{% endif %}
       </tr>
     </thead>
     {% for row in rows %}
-    {% set type_label = income_type_labels[row.type] %}
+    {% set type_label = t(income_type_labels[row.type]) %}
     <tbody class="position" id="income-{{ row.id }}">
       <tr class="position-row">
-        <td data-label="Date" class="col-date">{{ row.pay_date | date_fr }}</td>
+        <td data-label="{{ t("Date") }}" class="col-date">{{ row.pay_date | date_fr }}</td>
         <td class="col-asset">
           {% if not names_asset %}<span class="asset-name">{{ type_label }}</span>
           {% else %}
-          {% if row.asset and row.asset.transactions %}<a class="asset-name" href="{{ asset_url(row.asset) }}" title="Ouvrir la fiche">{{ row.asset.name }}</a>
+          {% if row.asset and row.asset.transactions %}<a class="asset-name" href="{{ asset_url(row.asset) }}" title="{{ t("Ouvrir la fiche") }}">{{ row.asset.name }}</a>
           {% else %}<span class="asset-name">{{ row.title }}</span>{% endif %}
-          <span class="cell-note">{{ type_label }}{% if row.isin and not row.asset %} · {{ row.isin }}, sans achat dans ce compte{% endif %}</span>
+          <span class="cell-note">{{ type_label }}{% if row.isin and not row.asset %} · {{ t("{isin}, sans achat dans ce compte", isin=row.isin) }}{% endif %}</span>
           {% endif %}
-          {% if row.lot %}<span class="cell-note">{{ row.lot.quantity | qty }} parts à {{ row.lot.unit_price | price(row.lot.asset.currency) }}</span>{% endif %}
+          {% if row.lot %}<span class="cell-note">{{ t("{quantity} parts à {price}", quantity=row.lot.quantity | qty, price=row.lot.unit_price | price(row.lot.asset.currency)) }}</span>{% endif %}
         </td>
-        {% if names_envelope %}<td data-label="Compte" class="col-envelope">{{ row.envelope.name }}</td>{% endif %}
-        <td data-label="Brut">{{ row.gross | money(row.currency) }}</td>
-        <td data-label="Retenue">{{ row.withholding | money(row.currency) }}</td>
-        <td data-label="Net">{{ row.net | money(row.currency) }}
-          {% if row.fx_rate %}<span class="cell-note" title="1 EUR = {{ row.fx_rate | rate }} {{ row.currency }} à la date de paiement">soit {{ row.net_eur | money }}</span>{% endif %}
+        {% if names_envelope %}<td data-label="{{ t("Compte") }}" class="col-envelope">{{ row.envelope.name }}</td>{% endif %}
+        <td data-label="{{ t("Brut") }}">{{ row.gross | money(row.currency) }}</td>
+        <td data-label="{{ t("Retenue") }}">{{ row.withholding | money(row.currency) }}</td>
+        <td data-label="{{ t("Net") }}">{{ row.net | money(row.currency) }}
+          {% if row.fx_rate %}<span class="cell-note" title="{{ t("1 EUR = {rate} {currency} à la date de paiement", rate=row.fx_rate | rate, currency=row.currency) }}">{{ t("soit {amount}", amount=row.net_eur | money) }}</span>{% endif %}
         </td>
         {% if can_delete %}<td class="col-actions"><div class="actions">
-          <button type="button" class="icon-btn icon-btn-danger" title="Supprimer ce revenu"
-                  aria-label="Supprimer le revenu du {{ row.pay_date | date_fr }} ({{ row.title }})"
+          <button type="button" class="icon-btn icon-btn-danger" title="{{ t("Supprimer ce revenu") }}"
+                  aria-label="{{ t("Supprimer le revenu du {date} ({title})", date=row.pay_date | date_fr, title=row.title) }}"
                   hx-delete="/income/{{ row.id }}" hx-target="#portfolio-content" hx-swap="outerHTML"
-                  hx-confirm="Supprimer le revenu du {{ row.pay_date | date_fr }} ({{ row.title }}{% if not private_mode() %}, {{ row.net | money(row.currency) }}{% endif %}) ?{% if row.lot_created %} L'achat DRIP créé par l'import sera supprimé avec lui.{% elif row.lot %} L'achat DRIP auquel il est rattaché est conservé.{% endif %}">{{ icon("trash") }}</button>
+                  hx-confirm="{% if private_mode() %}{{ t("Supprimer le revenu du {date} ({title}) ?", date=row.pay_date | date_fr, title=row.title) }}{% else %}{{ t("Supprimer le revenu du {date} ({title}, {amount}) ?", date=row.pay_date | date_fr, title=row.title, amount=row.net | money(row.currency)) }}{% endif %}{% if row.lot_created %} {{ t("L'achat DRIP créé par l'import sera supprimé avec lui.") }}{% elif row.lot %} {{ t("L'achat DRIP auquel il est rattaché est conservé.") }}{% endif %}">{{ icon("trash") }}</button>
         </div></td>{% endif %}
       </tr>
     </tbody>
@@ -218,9 +218,9 @@ Gain de décote : (cours du marché − prix d'achat) × quantité{% if currency
 {% if view.income %}
 <section class="card sales-card positions-card" aria-labelledby="income-title">
   <header class="card-header">
-    <h2 id="income-title" class="card-title">Revenus</h2>
-    <p class="card-note">{{ view.income_eur | money }} nets reçus, compris dans le gain total</p>
-    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}Importer<span class="sr-only"> des revenus</span></a>
+    <h2 id="income-title" class="card-title">{{ t("Revenus") }}</h2>
+    <p class="card-note">{{ t("{amount} nets reçus, compris dans le gain total", amount=view.income_eur | money) }}</p>
+    <a class="btn btn-quiet" href="/income/import">{{ icon("plus") }}{{ t("Importer") }}<span class="sr-only"> {{ t("des revenus") }}</span></a>
   </header>
   {{ income_table(view.income, names_asset, names_envelope) }}
 </section>

@@ -12,6 +12,8 @@
    - The Private mode is saved in a cookie, which the server reads.
    - The menus ("⋯", "Filtrer") are native popovers, placed here.
    - Column sorting and error toasts are plain DOM code.
+   - Texts, formats and typed numbers follow the Interface language: they come from
+     format.js (`pecule`), loaded before.
 
    This file must load before Alpine: it registers everything on "alpine:init". */
 (function () {
@@ -35,32 +37,17 @@
     }
   }
 
-  /* ---- French number helpers ---- */
+  const {
+    language, locale, t, formatMoney, formatSignedMoney, formatPercent, formatSignedPercent,
+    formatDate, dayFormat, axisMoney, axisPercent, parseNumber, formatInputNumber,
+  } = window.pecule;
+  // For a value shown in a field with the decimals it has.
+  const decimalSeparator = formatInputNumber(1.5).charAt(1);
 
-  // "1 234,56" -> 1234.56. Returns null for an empty or invalid text.
-  function parseFrenchNumber(text) {
-    const cleaned = String(text).replace(/[\s  ]/g, "").replace(",", ".");
-    if (cleaned === "") return null;
-    const value = Number(cleaned);
-    return Number.isFinite(value) ? value : null;
-  }
-
-  const CURRENCY_SYMBOLS = { EUR: "€", USD: "$", GBP: "£", JPY: "¥" };
-  const twoDecimals = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  // Same output as the server-side `money` filter: "1 234,56 €", "500,00 $", "12,00 CHF", "−5,00 €".
-  function formatMoney(value, currency) {
-    const rounded = Math.round(value * 100) / 100 || 0; // no "−0,00 €"
-    const amount = twoDecimals.format(rounded).replace("-", "\u2212");
-    return amount + "\u00a0" + (CURRENCY_SYMBOLS[currency] || currency);
-  }
-
-  // As the server does: "+12,00 €", "−12,00 €", "0,00 €".
-  function formatSignedMoney(value) {
-    const rounded = Math.round(value * 100) / 100;
-    const sign = rounded > 0 ? "+" : rounded < 0 ? "\u2212" : "";
-    return sign + formatMoney(Math.abs(rounded), "EUR");
-  }
+  // A fragment is asked for in the language of this page, even if the choice changed since.
+  document.addEventListener("htmx:configRequest", function (event) {
+    event.detail.headers["Pecule-Language"] = language;
+  });
 
   /* ---- Private mode ---- */
 
@@ -109,7 +96,7 @@
   window.addEventListener("pageshow", (event) => { if (event.persisted) applyPrivateMode(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) applyPrivateMode(); });
 
-  /* ---- French date helpers (jj/mm/aaaa) ---- */
+  /* ---- Date helpers (dd/mm/yyyy in both languages) ---- */
 
   // Keep digits only and insert the slashes while typing: "15032024" -> "15/03/2024".
   function maskDate(text) {
@@ -128,22 +115,10 @@
     return match ? match[3] + "-" + match[2] + "-" + match[1] : "";
   }
 
-  function formatPercent(ratio) {
-    const options = { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 };
-    return new Intl.NumberFormat("fr-FR", options).format(ratio);
-  }
-
-  function formatSignedPercent(ratio) {
-    const rounded = Math.round(ratio * 10000) / 10000;
-    const sign = rounded > 0 ? "+" : rounded < 0 ? "\u2212" : "";
-    return sign + formatPercent(Math.abs(rounded));
-  }
-
   /* ---- Time axis of the value chart ---- */
 
   // Days are UTC timestamps here: Chart.js has no time axis without an extra library.
   const DAY = 24 * 3600 * 1000;
-  const dayFormat = (options) => new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", ...options });
 
   // Round dates between two days, at most `count` of them, and how to write them.
   function dateTicks(start, end, count) {
@@ -188,7 +163,7 @@
     return Array.from(positions).sort(function (a, b) {
       const x = sortValue(a, sortState.key);
       const y = sortValue(b, sortState.key);
-      return sign * (typeof x === "string" ? x.localeCompare(y, "fr") : x - y);
+      return sign * (typeof x === "string" ? x.localeCompare(y, locale) : x - y);
     });
   }
 
@@ -348,10 +323,10 @@
   }
 
   document.addEventListener("htmx:responseError", function () {
-    showToast("Le serveur a renvoyé une erreur. Réessayez dans un instant.");
+    showToast(t("Le serveur a renvoyé une erreur. Réessayez dans un instant."));
   });
   document.addEventListener("htmx:sendError", function () {
-    showToast("Serveur injoignable. Vérifiez que l'application est toujours lancée.");
+    showToast(t("Serveur injoignable. Vérifiez que l'application est toujours lancée."));
   });
 
   /* ---- Alpine store and components ---- */
@@ -609,27 +584,32 @@
           const { points, view } = this;
           const [first, last] = [points[0], points[points.length - 1]];
           const paidIn = (point) => formatSignedAmount(point.contributions - first.contributions);
-          const long = dayFormat({ day: "2-digit", month: "2-digit", year: "numeric" });
           this.isEstimated = data.estimatedUntil !== null && Date.parse(data.estimatedUntil) > first.time;
           const ratio = (value) => (value === null ? "—" : formatSignedPercent(value));
           this.hasNoPerformance =
             view === "performance" && points.every((point) => point.performance === null);
-          const span = "Du " + long.format(first.time) + " au " + long.format(last.time);
+          const dates = { from: formatDate(first.time), to: formatDate(last.time) };
           if (view === "performance") {
-            this.summary =
-              span + " : performance de " + ratio(last.performance) + ", soit un gain de " +
-              formatSignedAmount(last.periodGain) + ". Le détail figure sous le graphique.";
+            this.summary = t(
+              "Du {from} au {to} : performance de {performance}, soit un gain de {gain}. Le détail figure sous le graphique.",
+              { ...dates, performance: ratio(last.performance), gain: formatSignedAmount(last.periodGain) }
+            );
           } else if (view === "contributions") {
-            this.summary =
-              span + " : versements de " + formatAmount(first.contributions) + " à " +
-              formatAmount(last.contributions) + ", soit " + paidIn(last) +
-              ". Le détail figure sous le graphique.";
+            this.summary = t(
+              "Du {from} au {to} : versements de {first} à {last}, soit {paid}. Le détail figure sous le graphique.",
+              {
+                ...dates, first: formatAmount(first.contributions),
+                last: formatAmount(last.contributions), paid: paidIn(last),
+              }
+            );
           } else {
-            this.summary =
-              span + " : valeur de " + formatAmount(first.value) + " à " +
-              formatAmount(last.value) + ", versements de " +
-              formatAmount(first.contributions) + " à " +
-              formatAmount(last.contributions) + ". Le détail figure sous le graphique.";
+            this.summary = t(
+              "Du {from} au {to} : valeur de {firstValue} à {lastValue}, versements de {first} à {last}. Le détail figure sous le graphique.",
+              {
+                ...dates, firstValue: formatAmount(first.value), lastValue: formatAmount(last.value),
+                first: formatAmount(first.contributions), last: formatAmount(last.contributions),
+              }
+            );
           }
 
           // A figure of the view shown, of a point or of one of its parts.
@@ -640,15 +620,15 @@
             const isBelowZero = points.some((point) => point.parts.some((part) => part[view] < 0));
             this.detailNote =
               view === "performance"
-                ? "Chaque courbe est rapportée à ses propres achats : les pourcentages ne s'additionnent pas."
+                ? t("Chaque courbe est rapportée à ses propres achats : les pourcentages ne s'additionnent pas.")
                 : isBelowZero
-                  ? "Sous zéro : des ventes ont rapporté plus que les achats n'ont coûté. Le total est " +
-                    "ce qui est au-dessus de zéro, moins ce qui est en dessous."
-                  : "Les surfaces s'additionnent : leur somme est le total.";
+                  ? t("Sous zéro : des ventes ont rapporté plus que les achats n'ont coûté. Le total est ce qui est au-dessus de zéro, moins ce qui est en dessous.")
+                  : t("Les surfaces s'additionnent : leur somme est le total.");
             const named = data.parts.map((part, index) => part.label + " " + this.partFigures[index]);
-            this.summary =
-              span + ", à la fin de la période : " + named.join(" ; ") + " ; total " + figure(last) +
-              ". Le détail figure sous le graphique.";
+            this.summary = t(
+              "Du {from} au {to}, à la fin de la période : {parts} ; total {total}. Le détail figure sous le graphique.",
+              { ...dates, parts: named.join(" ; "), total: figure(last) }
+            );
           }
 
           // Evenly spread in time: the points themselves are closer together lately.
@@ -659,7 +639,7 @@
           }
           chosen.add(last);
           this.rows = Array.from(chosen, (point) => ({
-            date: long.format(point.time),
+            date: formatDate(point.time),
             value: formatAmount(point.value),
             contributions: formatAmount(point.contributions),
             paidIn: paidIn(point),
@@ -695,7 +675,7 @@
             points.forEach((point) => plotted.push(0, point[view]));
           }
           const isNarrowRange = Math.max(...plotted) - Math.min(...plotted) < (showsPerformance ? 4 : 10);
-          const axisFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: isNarrowRange ? 2 : 0 });
+          const decimals = isNarrowRange ? 2 : 0;
           let ticks = null;
 
           const line = (label, key, name) => ({
@@ -720,15 +700,15 @@
             const numbers = data.parts.map((_part, index) => this.numberOf(index));
             plugins.unshift(partNumbers(split, numbers, colors, color("--text"), color("--surface")));
           } else if (showsPerformance) {
-            const performance = line("Performance", "performance", "--series-1");
+            const performance = line(t("Performance"), "performance", "--series-1");
             performance.fill = { target: { value: 0 }, above: wash, below: wash };
             lines = [performance];
           } else if (view === "contributions") {
-            lines = [line("Versements", "contributions", "--series-2")]; // its colour in "Valeur"
+            lines = [line(t("Versements"), "contributions", "--series-2")]; // its colour in "Valeur"
           } else {
-            const value = line("Valeur", "value", "--series-1");
+            const value = line(t("Valeur"), "value", "--series-1");
             value.fill = { target: 1, above: wash, below: wash };
-            lines = [value, line("Versements", "contributions", "--series-2")];
+            lines = [value, line(t("Versements"), "contributions", "--series-2")];
           }
 
           if (chart) chart.destroy();
@@ -773,9 +753,7 @@
                     color: color("--muted"),
                     maxTicksLimit: 6,
                     callback: (tick) =>
-                      showsPerformance
-                        ? axisFormat.format(tick * 100) + "\u00a0%"
-                        : axisFormat.format(tick) + "\u00a0€",
+                      showsPerformance ? axisPercent(tick * 100, decimals) : axisMoney(tick, decimals),
                   },
                 },
               },
@@ -818,15 +796,15 @@
                     footer: (items) => {
                       if (isDetailed) return "";
                       const point = points[items[0].dataIndex];
-                      const total = [formatGain(point.gain) + "  Gain total"];
+                      const total = [formatGain(point.gain) + "  " + t("Gain total")];
                       // The gap between the two lines is not the whole gain then.
-                      if (Math.abs(point.income) >= 0.005) total.push(formatAmount(point.income) + "  dont revenus");
+                      if (Math.abs(point.income) >= 0.005) total.push(formatAmount(point.income) + "  " + t("dont revenus"));
                       return {
                         value: total,
-                        performance: formatGain(point.periodGain) + "  Gain de la période",
+                        performance: formatGain(point.periodGain) + "  " + t("Gain de la période"),
                         contributions:
                           formatSignedAmount(point.contributions - points[0].contributions) +
-                          "  Depuis le début de la période",
+                          "  " + t("Depuis le début de la période"),
                       }[view];
                     },
                   },
@@ -839,7 +817,7 @@
         // "Performance" one level down: percentages do not add up, so the lines are laid over
         // each other, with the total as a reference. `line` makes a dataset, as in `draw`.
         partLines(points, line) {
-          const total = line("Total", "performance", "--text");
+          const total = line(t("Total"), "performance", "--text");
           // Behind the parts, and wider: it must not hide one that is close to it.
           total.borderWidth = 4;
           total.order = 1;
@@ -872,7 +850,7 @@
         // line of the total is what is above zero minus what is below.
         partAreas(points, line) {
           const view = this.view;
-          const total = line("Total", view, "--text");
+          const total = line(t("Total"), view, "--text");
           const datasets = [total];
           const edges = data.parts.map(() => ({})); // [from, to] of each area, by side
 
@@ -1040,7 +1018,6 @@
           if (!this.canDraw) return;
           const styles = getComputedStyle(root);
           const color = (name) => styles.getPropertyValue(name).trim();
-          const axisFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 
           if (chart) chart.destroy();
           chart = new Chart(this.$refs.canvas, {
@@ -1078,7 +1055,7 @@
                     display: !isPrivate(),
                     color: color("--muted"),
                     maxTicksLimit: 6,
-                    callback: (tick) => axisFormat.format(tick) + "\u00a0€",
+                    callback: (tick) => axisMoney(tick, 2),
                   },
                 },
               },
@@ -1099,7 +1076,9 @@
                   callbacks: {
                     label: (item) => formatAmount(item.raw) + " · " + item.dataset.label,
                     footer: (items) =>
-                      "Total : " + formatAmount(items.reduce((sum, item) => sum + item.raw, 0)),
+                      t("Total : {amount}", {
+                        amount: formatAmount(items.reduce((sum, item) => sum + item.raw, 0)),
+                      }),
                   },
                 },
               },
@@ -1162,8 +1141,8 @@
         suggestFees() {
           if (this.feesTyped) return;
           const schedule = this.feeSchedule;
-          const quantity = parseFrenchNumber(this.quantity);
-          const unitPrice = parseFrenchNumber(this.unitPrice);
+          const quantity = parseNumber(this.quantity);
+          const unitPrice = parseNumber(this.unitPrice);
           if (!schedule || quantity === null || unitPrice === null) {
             if (this.feesSuggested) this.fees = ""; // the suggestion no longer applies
             this.feesSuggested = false;
@@ -1174,13 +1153,13 @@
           let minimum = schedule.orderMinEur;
           this.feesMinimumSkipped = false;
           if (this.isForeign && minimum > 0) {
-            const rate = parseFrenchNumber(this.fxRate);
+            const rate = parseNumber(this.fxRate);
             this.feesMinimumSkipped = rate === null || rate <= 0;
             minimum = this.feesMinimumSkipped ? 0 : minimum * rate;
           }
           const fee =
             Math.max((schedule.orderPct / 100) * amount, minimum) + (schedule.entryPct / 100) * amount;
-          this.fees = fee > 0 ? fee.toFixed(2).replace(".", ",") : "";
+          this.fees = fee > 0 ? fee.toFixed(2).replace(".", decimalSeparator) : "";
           this.feesSuggested = fee > 0;
         },
 
@@ -1235,9 +1214,9 @@
       return {
         quantity: initial.quantity,
         get unitPrice() {
-          const quantity = parseFrenchNumber(this.quantity);
+          const quantity = parseNumber(this.quantity);
           if (quantity === null || quantity <= 0) return "";
-          return String(Number((initial.cost / quantity).toFixed(6))).replace(".", ",");
+          return String(Number((initial.cost / quantity).toFixed(6))).replace(".", decimalSeparator);
         },
       };
     });
@@ -1276,13 +1255,13 @@
         // until the user types one: 360 paid with 10 % off -> 360 / 0.90 = 400.
         suggestMarketPrice() {
           if (this.marketPriceTyped) return;
-          const paid = parseFrenchNumber(this.unitPrice);
-          const discount = parseFrenchNumber(this.esppDiscount);
+          const paid = parseNumber(this.unitPrice);
+          const discount = parseNumber(this.esppDiscount);
           const applies =
             this.origin === "espp" && paid > 0 && discount !== null && discount >= 0 && discount < 100;
           // Number() drops the trailing zeros: "400.0000" -> 400.
           const price = applies ? Number((paid / (1 - discount / 100)).toFixed(4)) : null;
-          this.marketPrice = applies ? String(price).replace(".", ",") : "";
+          this.marketPrice = applies ? String(price).replace(".", decimalSeparator) : "";
           this.marketPriceSuggested = applies;
         },
 
@@ -1309,15 +1288,17 @@
 
         // quantity x unit price + fees, or null while the form is incomplete.
         get costLocal() {
-          const quantity = parseFrenchNumber(this.quantity);
-          const unitPrice = parseFrenchNumber(this.unitPrice);
-          if (quantity === null || unitPrice === null) return null;
-          return quantity * unitPrice + (parseFrenchNumber(this.fees) || 0);
+          const quantity = parseNumber(this.quantity);
+          const unitPrice = parseNumber(this.unitPrice);
+          // Fees that cannot be read give no total, rather than one without them.
+          const fees = String(this.fees).trim() === "" ? 0 : parseNumber(this.fees);
+          if (quantity === null || unitPrice === null || fees === null) return null;
+          return quantity * unitPrice + fees;
         },
 
         // The rate is "foreign units per 1 EUR": converting to EUR divides by it.
         get costEur() {
-          const rate = parseFrenchNumber(this.fxRate);
+          const rate = parseNumber(this.fxRate);
           if (this.costLocal === null || rate === null || rate <= 0) return null;
           return this.costLocal / rate;
         },
