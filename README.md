@@ -19,8 +19,9 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   dashboard and on the page of its asset. It counts in the total gain, the total performance and
   the gain of each period, on its payment date; the unrealised and realized P/L stay without it.
 - **Dividends** ("Dividendes", in the navigation): what was received this year and in total (net),
-  what is expected over 12 months (gross) and the yield on cost; the dividends expected month by
-  month; those that should have been paid and were not ("En attente"); and everything received, by
+  what is expected over 12 months (gross) and the yield on cost; those that should
+  have been paid and were not ("En attente"); a chart of the dividends expected month by month,
+  stacked by Envelope, with every one of them behind "Afficher le détail"; and everything received, by
   Envelope, asset and year, with a yearly chart. An amount that is not published is marked "estimé".
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all

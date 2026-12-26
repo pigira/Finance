@@ -70,13 +70,30 @@ def plan(
     published: Iterable[PublishedDividend], quantities: Quantities, today: date
 ) -> list[ExpectedDividend]:
     """What is expected over the next 12 months, from tomorrow on, oldest first."""
-    last_day = months_before(today, -12)
+    first_day, last_day = _plan_window(today)
     return [
         _expected(row, quantity, ESTIMATED if row.is_projection else CONFIRMED)
         for row in _with_projections(published)
-        if today < row.ex_date <= last_day
+        if first_day <= row.ex_date <= last_day
         and (quantity := _held_the_day_before(quantities, row.ex_date))
     ]
+
+
+def _plan_window(today: date) -> tuple[date, date]:
+    """The first and the last day of the plan."""
+    return today + timedelta(days=1), months_before(today, -12)
+
+
+def plan_months(today: date) -> list[date]:
+    """The first day of each month that `plan` covers. The 12 months from tomorrow on touch
+    13 of them, unless they start with a month: the first and the last are then partial."""
+    first_day, last_day = _plan_window(today)
+    month = first_day.replace(day=1)
+    months = []
+    while month <= last_day:
+        months.append(month)
+        month = months_before(month, -1)
+    return months
 
 
 def pending(

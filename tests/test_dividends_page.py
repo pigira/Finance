@@ -3,8 +3,9 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import unescape
+from itertools import chain, repeat
 
 import pytest
 from fastapi import FastAPI
@@ -12,13 +13,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import timeutil
 from app.config import Settings
+from app.dividends import plan_months
 from app.formatting import HIDDEN, NBSP
 from app.models import Asset, DividendEvent, FxRate
 from app.providers.base import FxQuote, ProviderError
 from app.providers.demo import DemoFxProvider
 from app.schemas import EnvelopeForm
-from app.services import envelopes, expected
+from app.services import dividends_page, envelopes, expected
 from app.timeutil import utc_now
 from app.web import PRIVATE_COOKIE
 from tests.test_dividends import Provider
@@ -165,6 +168,182 @@ def test_an_unknown_amount_or_rate_is_said_and_left_out(
     months = re.findall(r'<tr class="month-row">.*?</tr>', page, re.DOTALL)
     assert text_of(months[0]) == "Août 2026 — aucun montant connu"
     assert text_of(months[7]) == "Mai 2027 1 ligne sans montant, non comptée 84,00 €"
+
+
+# ---- the chart of the plan -----------------------------------------------------------
+
+
+def bars(page: str) -> dict[str, str]:
+    """What is written on the chart without hovering: month -> amount."""
+    months = re.findall(r'<li class="plan-month.*?</li>', section(page, "plan"), re.DOTALL)
+    written = r'plan-label">(.*?)</span>.*?plan-amount">(.*?)</span>\s*<span class="plan-bar'
+    found = [re.search(written, month, re.DOTALL) for month in months]
+    return {text_of(label): text_of(amount) for label, amount in (f.groups() for f in found)}
+
+
+def tips(page: str) -> dict[str, str]:
+    """The detail of each bar, by Envelope."""
+    found = re.findall(
+        r'<li class="plan-month[^>]*data-tip="([^"]*)".*?plan-label">(.*?)</span>', page, re.DOTALL
+    )
+    return {text_of(label): text_of(tip) for tip, label in found}
+
+
+def test_the_plan_has_a_bar_per_month_even_without_dividend(
+    client: TestClient, imported: None
+) -> None:
+    page = get(client)
+    assert bars(page) == {
+        "Juillet 2026": "Rien",
+        "Août 2026": "1,73 €",
+        "Septembre 2026": "16,67 €",
+        "Octobre 2026": "Rien",
+        "Novembre 2026": "1,67 €",
+        "Décembre 2026": "18,33 €",
+        "Janvier 2027": "Rien",
+        "Février 2027": "1,73 €",
+        "Mars 2027": "13,33 €",
+        "Avril 2027": "48,00 €",
+        "Mai 2027": "85,73 €",
+        "Juin 2027": "23,33 €",
+    }
+    amounts = [a.removesuffix(" €").replace(",", ".") for a in bars(page).values() if a != "Rien"]
+    # To the cent: each amount is rounded on its own.
+    assert sum(map(float, amounts)) == pytest.approx(210.53, abs=0.03)
+    assert "210,53 €" in text_of(section(page, "plan").split("</header>")[0])
+
+
+def legend(page: str) -> dict[str, int]:
+    """The colour of each Envelope in the chart of the plan."""
+    entry = r'var\(--series-(\d)\)"></span>([^<]*)</li>'
+    return {text_of(name): int(slot) for slot, name in re.findall(entry, section(page, "plan"))}
+
+
+def test_the_detail_of_the_plan_is_shown_on_demand(client: TestClient, imported: None) -> None:
+    plan = section(get(client), "plan")
+    # Native, so that it opens without Alpine, which comes from a CDN.
+    opening = re.search(r'<details [^>]*id="plan-detail"[^>]*>', plan)[0]
+    assert not re.search(r"\s(open|hidden)[\s>]", opening)
+    detail = plan[plan.index(opening) :]
+    assert "Afficher le détail" in text_of(re.search(r"<summary.*?</summary>", detail, re.S)[0])
+    assert len(cells(detail)) == 10
+    assert plan.index('class="plan-chart"') < plan.index(opening)
+    # The choice is in the store of the page, which outlives the refresh of this part. Alpine
+    # only runs inside an x-data.
+    assert "$store.ui.isOpen('plan-detail')" in opening
+    assert " x-data>" in plan[: plan.index(">") + 1]
+
+
+def test_the_chart_and_the_plan_are_of_the_same_day(
+    session: Session, settings: Settings, monkeypatch
+) -> None:
+    sanofi = session.scalar(select(Asset).where(Asset.ticker == "SAN.PA"))
+    session.add(
+        DividendEvent(
+            asset_id=sanofi.id,
+            ex_date=date(2026, 6, 30),
+            amount_per_share=1.0,
+            currency="EUR",
+            fetched_at=utc_now(),
+        )
+    )
+    session.commit()
+    # Midnight passes in Amsterdam after the first reading of the clock.
+    readings = chain([datetime(2026, 6, 29, 21, 59)], repeat(datetime(2026, 6, 29, 22, 1)))
+    for module in (timeutil, dividends_page):
+        monkeypatch.setattr(module, "utc_now", lambda: next(readings), raising=False)
+    view = dividends_page.build(session, settings)
+    assert date(2026, 6, 30) in [row.dividend.ex_date for row in view.expected.plan]
+    assert [row for month in view.months for row in month.rows] == view.expected.plan
+
+
+def test_what_is_pending_stays_visible_before_the_plan(client: TestClient, imported: None) -> None:
+    page = get(client)
+    assert page.index('id="pending-title"') < page.index('id="plan-title"')
+    assert "hidden" not in re.sub("aria-hidden", "", section(page, "pending"))
+
+
+def test_estimated_and_published_amounts_are_told_apart(client: TestClient, imported: None) -> None:
+    page = get(client)
+    assert tips(page)["Août 2026"] == "1,73 € · Demo CTO"  # announced, with its amount
+    assert tips(page)["Avril 2027"] == "48,00 € estimé · Demo PEA"
+    assert tips(page)["Mai 2027"] == "84,00 € estimé · Demo PEA 1,73 € estimé · Demo CTO"
+    assert "Juillet 2026" not in tips(page)  # nothing to detail
+    hatched = {
+        text_of(re.search(r'plan-label">(.*?)</span>', month)[1]): "is-estimated" in month
+        for month in re.findall(r'<li class="plan-month.*?</li>', page, re.DOTALL)
+    }
+    assert (hatched["Août 2026"], hatched["Avril 2027"]) == (False, True)
+    assert "Hachuré : montant estimé" in text_of(section(page, "plan"))
+
+
+def test_an_envelope_has_the_same_colour_in_both_charts(client: TestClient, imported: None) -> None:
+    page = get(client)
+    received = {series["label"]: series["color_slot"] for series in chart(page)["series"]}
+    assert legend(page) == {name: received[name] for name in ("Demo PEA", "Demo CTO")}
+
+
+def test_without_income_each_envelope_of_the_plan_has_a_colour(client: TestClient) -> None:
+    # The one that expects the most first.
+    assert legend(get(client)) == {"Demo PEA": 1, "Demo CTO": 2}
+
+
+def test_a_month_without_known_amount_is_not_zero(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    session.query(FxRate).delete()
+    session.commit()
+    page = get(client)
+    assert bars(page)["Août 2026"] == "— aucun montant connu"
+    assert bars(page)["Juillet 2026"] == "Rien"
+    assert tips(page)["Août 2026"] == "1 ligne sans montant, non comptée"
+    assert bars(page)["Mai 2027"] == "84,00 € + 1 sans montant"
+    assert "1 ligne sans montant, non comptée" in tips(page)["Mai 2027"]
+    header = text_of(section(page, "plan").split("</header>")[0])
+    assert "132,00 €" in header and "8 lignes sans montant, non comptées" in header
+
+
+def test_a_plan_without_any_known_amount_has_no_zero_total(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    session.query(FxRate).delete()
+    session.query(DividendEvent).filter(DividendEvent.currency == "EUR").delete()
+    session.commit()
+    header = text_of(section(get(client), "plan").split("</header>")[0])
+    assert "aucun montant connu" in header and "0,00 €" not in header
+
+
+def test_nothing_expected_shows_no_chart(
+    client: TestClient, session: Session, imported: None
+) -> None:
+    session.query(DividendEvent).delete()
+    session.commit()
+    plan = section(get(client), "plan")
+    assert "Aucun dividende attendu sur les 12 prochains mois." in text_of(plan)
+    assert "plan-chart" not in plan and "Afficher le détail" not in plan
+
+
+def test_private_mode_hides_the_amounts_of_the_chart(client: TestClient, imported: None) -> None:
+    client.cookies.set(PRIVATE_COOKIE, "1")
+    page = get(client)
+    assert bars(page)["Avril 2027"] == HIDDEN
+    assert tips(page)["Avril 2027"] == f"{HIDDEN} estimé · Demo PEA"
+    before_the_detail = section(page, "plan").split('id="plan-detail"')[0]
+    assert not re.search(r"\d,\d\d", unescape(before_the_detail))
+
+
+@pytest.mark.parametrize(
+    ("today", "first", "last", "count"),
+    [
+        (date(2026, 6, 30), date(2026, 7, 1), date(2027, 6, 1), 12),
+        (date(2026, 12, 31), date(2027, 1, 1), date(2027, 12, 1), 12),
+        # From 16/06/2026 to 15/06/2027: both ends are partial, and hold different dividends.
+        (date(2026, 6, 15), date(2026, 6, 1), date(2027, 6, 1), 13),
+    ],
+)
+def test_the_months_that_the_plan_covers(today: date, first: date, last: date, count: int) -> None:
+    months = plan_months(today)
+    assert (months[0], months[-1], len(months)) == (first, last, count)
 
 
 # ---- the history, its filters and its chart ------------------------------------------
