@@ -223,6 +223,8 @@ def test_the_detail_of_the_plan_is_shown_on_demand(client: TestClient, imported:
     assert "Afficher le détail" in text_of(button)
     assert 'aria-expanded="false"' in button
     assert 'aria-controls="plan-detail"' in button
+    # Alpine only runs inside an x-data: without it, the button of a fresh page does nothing.
+    assert " x-data>" in plan[: plan.index(">") + 1]
     # Closed, and in the store of the page, which outlives the refresh of this part.
     detail = re.search(r'<div [^>]*id="plan-detail"[^>]*>', plan)[0]
     assert detail.endswith(" hidden>")

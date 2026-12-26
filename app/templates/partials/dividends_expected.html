@@ -135,7 +135,7 @@
   </section>
   {% endif %}
 
-  <section class="card positions-card" aria-labelledby="plan-title">
+  <section class="card positions-card" aria-labelledby="plan-title" x-data>
     <header class="card-header">
       <h2 id="plan-title" class="card-title">Planning sur 12 mois</h2>
       <p class="card-note">{% if view.months %}{{ view.expected.plan_eur | money }} bruts au taux de change du jour, par mois de détachement{{ not_counted(view.expected.plan) }}{% else %}montants bruts en euros, par mois de détachement{% endif %}</p>
