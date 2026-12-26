@@ -114,6 +114,20 @@ def test_every_selection_ends_like_its_key_figures(
             assert_ends_like_the_key_figures(view(envelope_id=envelope_id, asset_id=asset_id))
 
 
+def test_the_page_receives_the_gains_of_the_key_figures_unrounded(
+    view, session: Session, settings: Settings
+) -> None:
+    """Rounded on the way, one that ends on half a cent would be shown with another cent."""
+    add_lot(session, settings, MSFT_LOT_A)  # in USD: its amounts in EUR have many decimals
+    result = view()
+    data = result.curve.data
+    total = result.total_gain.gain_eur
+    assert total != round(total, 4)
+    assert data["points"][-1][4] == total
+    for code, gain in result.progress.gains.items():
+        assert data["gains"][code][-1][0] == gain.gain_eur
+
+
 def test_a_sold_asset_is_part_of_the_past(
     view, session: Session, settings: Settings, etf_lot: int
 ) -> None:

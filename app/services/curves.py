@@ -91,22 +91,22 @@ class CurveView:
 
     @property
     def data(self) -> dict[str, object]:
-        """Embedded as JSON for app.js, which only draws it. Not rounded to the cent here: shown
-        rounded once more, a gain could differ by one from the key figure."""
+        """Embedded as JSON for app.js, which only draws it. The amounts are not rounded here: on
+        half a cent, rounding twice would show another cent than the key figures."""
         return {
             "points": [
                 [
                     point.day.isoformat(),
-                    round(point.value_eur, 4),
-                    round(point.contributions_eur, 4),
-                    round(point.income_eur, 4),
-                    round(point.gain_eur, 4),
+                    point.value_eur,
+                    point.contributions_eur,
+                    point.income_eur,
+                    point.gain_eur,
                 ]
                 for point in self.points
             ],
             "periods": {period.code: period.start.isoformat() for period in self.periods},
             "gains": {
-                code: [[round(gain.gain_eur, 4), gain.performance] for gain in gains]
+                code: [[gain.gain_eur, gain.performance] for gain in gains]
                 for code, gains in self.gains.items()
             },
             "parts": [
@@ -114,10 +114,7 @@ class CurveView:
                     "label": part.label,
                     "color": part.color_slot,
                     "first": part.first.isoformat(),
-                    "points": [
-                        [round(point.value_eur, 4), round(point.contributions_eur, 4)]
-                        for point in part.points
-                    ],
+                    "points": [[p.value_eur, p.contributions_eur] for p in part.points],
                     "performances": {
                         code: [None if ratio is None else round(ratio, 6) for ratio in ratios]
                         for code, ratios in part.performances.items()
