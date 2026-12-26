@@ -25,6 +25,10 @@ what it cost, what it is worth today and what selling has already earned, in EUR
   have been paid and were not ("En attente"); a chart of the dividends expected month by month,
   stacked by Envelope, with every one of them behind "Afficher le détail"; and everything received, by
   Envelope, asset and year, with a yearly chart. An amount that is not published is marked "estimé".
+- **Tax report** ("Fiscalité", in the navigation): choose a tax country and a year to see the estimated
+  tax, what it is made of, and each amount to declare with its form, its box and the rows behind it.
+  It prints (or saves as a PDF from the browser) and downloads as a CSV. For now: France, income of
+  2025. Always an estimate to check: see [Tax report](#tax-report).
 - **Page of an asset** ("Ouvrir la fiche", in the expanded row and the "⋯" menu, or its name in
   "Ventes"): the same key figures and chart as the dashboard, its position in each Envelope, all
   its purchases with subtotals by origin, all its sales, its costs, FX effect and codes.
@@ -287,7 +291,8 @@ What they have in common:
 
 ### Accounts
 
-Only `name` and `envelope_type` are required. Names are unique: a row whose name is already taken
+Only `name` and `envelope_type` are required. `country` is the ISO code of the country where the
+account is held (`FR`, `DE`…; `ZZ` for one that is not listed). Names are unique: a row whose name is already taken
 is left out when it says the same, refused otherwise. The "Compte par défaut" of a new database, if
 you never used or changed it, gives way to the accounts of the file.
 
@@ -440,6 +445,35 @@ full: "Depuis l'achat", the period gain is the total gain, income paid before th
 included. `period_performance` is then `total_pct`. Income is never
 capital: it does not change `invested`. When nothing was held nor bought there is no percentage.
 
+## Tax report
+
+`app/taxation.py` holds its maths, `app/tax_rules.py` the rules of each country and year with their
+official sources, which the page links to. A year without rules has no report: those of another year
+are never used. For France:
+
+```
+average      = cost_eur of everything bought so far / quantity, purchase fees included;
+               a sale leaves it unchanged
+taxable_gain = proceeds_eur - quantity sold * average
+tax          = gains * (income tax + social charges on gains)
+             + gross dividends and interest * (income tax + social charges on them)
+             - foreign tax credit
+```
+
+- The average is per security (ISIN) and per account. The realized P/L of the rest of the app stays
+  FIFO: the report shows both (see `docs/adr/0003-taxable-gain-computed-beside-fifo.md`).
+- Only the CTO is taxed each year. PEA, PEA-PME, assurance-vie and PER are taxed when money is
+  withdrawn, which Pécule does not track.
+- Losses only lower gains, first those of the year, then the previous ones you typed.
+- The foreign tax credit stops at the rate of the tax treaty, and at the French tax.
+- Two details are optional, per year: previous losses, and tax already paid. Without them, or when an
+  account has no country, the report is shown as "Incomplet". They are not in the CSV exports: only
+  the backup of the database holds them.
+- Private mode hides the amounts on the page, not in the printable page nor in the CSV.
+
+In the CSV, the rows `average_purchase` and `average_sale` with the `sale_id` of a `sale` are what
+its average price is made of.
+
 ## Project layout
 
 ```
@@ -451,6 +485,9 @@ app/
   gains.py           Total gain, Period gains and points of the chart (pure)
   dividends.py       expected and pending dividends (pure)
   splits.py          past closes around a share split (pure)
+  taxation.py        weighted average price, losses, foreign tax credit (pure)
+  tax_rules.py       tax rules per country and year, with their sources
+  countries.py       countries an account can be held in
   isin.py            ISIN check digit
   schemas.py         validation of the purchase, sale and envelope forms
   formatting.py      number, amount and date formatting, per Interface language
@@ -467,8 +504,8 @@ app/
                      income.py, income_file.py (CSV format), income_import.py (preview, import),
                      transaction_file.py, transaction_import.py, envelope_import.py (same roles),
                      expected.py (published dividends: refresh, what is expected),
-                     dividends_page.py (what "Dividendes" shows)
-  routers/           pages.py, lots.py, sales.py, income.py, imports.py, settings.py (Paramètres, Comptes),
+                     dividends_page.py (what "Dividendes" shows), tax_report.py (the Tax report)
+  routers/           pages.py, lots.py, sales.py, income.py, imports.py, tax.py, settings.py (Paramètres, Comptes),
                      fragments.py (HTMX)
   templates/, static/  static/js/format.js: texts and formats of the script
   refresh.py         python -m app.refresh
@@ -538,4 +575,6 @@ This report describes the first version, before Envelopes, origins and sales.
   and a failure in the cron command is not shown in the web page.
 - HTMX, Alpine.js and Chart.js load from a CDN: the first page view needs
   Internet access (the browser cache covers later ones).
-- Amounts are floats, rounded for display only: fine for tracking, not for tax returns.
+- Amounts are floats, rounded for display only: check the tax report before you copy a figure from it.
+- The tax report leaves out the progressive scale, the contribution on high incomes, withdrawals from
+  a PEA, an assurance-vie or a PER, and accounts that Pécule does not know.

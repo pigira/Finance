@@ -169,5 +169,6 @@ def apply_fields(envelope: Envelope, form: EnvelopeForm) -> None:
     envelope.envelope_type = form.envelope_type
     envelope.broker = form.broker
     envelope.opening_date = form.opening_date
+    envelope.country = form.country
     for name in COST_FIELDS:
         setattr(envelope, name, getattr(form, name))

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}{{ t("Fiscalité") }}{% endblock %}
+{% block heading %}{{ t("Fiscalité") }}{% endblock %}
+
+{% block content %}
+<div class="portfolio tax">
+  <section class="card tax-choice" aria-labelledby="tax-choice-title">
+    <h2 id="tax-choice-title" class="sr-only">{{ t("Choix du rapport") }}</h2>
+    <form method="get" action="/fiscalite" autocomplete="off">
+      <div class="field">
+        <label for="tax-country">{{ t("Pays d'imposition") }}</label>
+        <select id="tax-country" name="country">
+          {% if not country %}<option value="">{{ t("Choisir…") }}</option>{% endif %}
+          {% for code, name in tax_countries.items() %}
+          <option value="{{ code }}"{% if code == country %} selected{% endif %}>{{ t(name) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="tax-year">{{ t("Année des revenus") }}</label>
+        <select id="tax-year" name="year">
+          {% for choice in years %}
+          <option value="{{ choice }}"{% if choice == year %} selected{% endif %}>{{ choice }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">{{ t("Afficher") }}</button>
+    </form>
+    {% if report %}
+    <div class="tax-downloads">
+      <a class="btn" href="{{ tax_url(country, year, "/imprimer") }}" target="_blank">{{ icon("document") }}{{ t("Imprimer ou PDF") }}<span class="sr-only"> {{ t("(nouvel onglet)") }}</span></a>
+      <a class="btn" href="{{ tax_url(country, year, "/rapport.csv") }}" download>{{ icon("download") }}{{ t("Détail en CSV") }}</a>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if report %}
+  {% include "partials/tax_report.html" %}
+  {% elif country %}
+  <section class="card empty-state">
+    <h2>{{ t("Pas encore de règles pour {year}", year=year) }}</h2>
+    <p>{{ t("Pécule ne connaît pas les règles fiscales de ce pays ({country}) pour cette année. Il n'applique jamais celles d'une autre année.", country=t(tax_countries[country])) }}</p>
+    {% for known in known_years %}
+    <a class="btn" href="{{ tax_url(country, known) }}">{{ t("Voir {year}", year=known) }}</a>
+    {% endfor %}
+  </section>
+  {% else %}
+  <section class="card empty-state">
+    <h2>{{ t("Choisissez un pays et une année") }}</h2>
+    <p>{{ t("Vous verrez l'impôt estimé sur vos placements, d'où il vient, et les montants à déclarer. Votre choix sera retenu.") }}</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

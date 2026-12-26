@@ -49,6 +49,9 @@
         <a class="nav-link" href="/dividendes" {% if active_page == "dividends" %}aria-current="page"{% endif %}>
           {{ icon("coins") }}<span>{{ t("Dividendes") }}</span>
         </a>
+        <a class="nav-link" href="/fiscalite" {% if active_page == "tax" %}aria-current="page"{% endif %}>
+          {{ icon("document") }}<span>{{ t("Fiscalité") }}</span>
+        </a>
         <a class="nav-link" href="/lots/new" {% if active_page == "add" %}aria-current="page"{% endif %}>
           {{ icon("plus") }}<span>{{ t("Ajouter un achat") }}</span>
         </a>

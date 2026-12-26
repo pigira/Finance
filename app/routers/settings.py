@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
+from app.countries import country_choices
 from app.db import get_session
 from app.formatting import format_date, format_input_number
 from app.i18n import t
@@ -156,6 +157,7 @@ def _envelope_values(envelope: Envelope) -> dict[str, str]:
         "name": envelope.name,
         "envelope_type": envelope.envelope_type,
         "broker": envelope.broker or "",
+        "country": envelope.country or "",
         "opening_date": format_date(envelope.opening_date) if envelope.opening_date else "",
         **{name: format_input_number(getattr(envelope, name)) for name in envelopes.COST_FIELDS},
     }
@@ -208,6 +210,7 @@ def _render_form(
         errors=errors or {},
         envelope=envelope,
         envelope_types=envelopes.ENVELOPE_TYPE_LABELS,
+        countries=country_choices(),
         defaults_as_of=envelopes.DEFAULTS_AS_OF,
         tax_defaults={code: _default_values(code) for code in envelopes.ENVELOPE_TYPE_LABELS},
     )

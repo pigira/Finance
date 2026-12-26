@@ -61,6 +61,9 @@ class Envelope(Base):
     broker: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # NULL: unknown, the date of the envelope's oldest lot stands in for it.
     opening_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Where it is held, as an ISO code of app/countries.py. NULL: not filled in. Only the Tax
+    # report uses it.
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     # Cost properties, as typed: percentages (0.5 = 0.5 %) and EUR amounts.
@@ -210,6 +213,18 @@ class Income(Base):
     @property
     def net_eur(self) -> float:
         return self.net / (self.fx_rate or 1.0)
+
+
+class TaxDetail(Base):
+    """One amount the owner typed to complete a Tax report. Which ones a report asks for depends
+    on its Tax country and its year. No row: not filled in, which is not zero."""
+
+    __tablename__ = "tax_details"
+
+    country: Mapped[str] = mapped_column(String(2), primary_key=True)  # a Tax country
+    year: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    amount_eur: Mapped[float] = mapped_column(Float)
 
 
 # Ends the `source` of a past price or rate fetched later, to draw the curves

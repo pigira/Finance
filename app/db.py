@@ -23,7 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.timeutil import utc_now
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 class Base(DeclarativeBase):
@@ -96,6 +96,9 @@ def init_db(engine: Engine) -> None:
         if version == 6:
             # The same for share_splits.
             _add_columns(connection, {}, version=7)
+            version = 7
+        if version == 7:
+            _add_columns(connection, V8_COLUMNS, version=8)
         connection.commit()
 
     with Session(engine) as session:
@@ -238,6 +241,11 @@ V4_COLUMNS = {
     },
     "assets": {"espp_discount_pct": "FLOAT"},
 }
+
+
+# ---- version 7 -> 8: country of envelopes (and a new table, tax_details) ----------
+
+V8_COLUMNS = {"envelopes": {"country": "VARCHAR(2)"}}
 
 
 def _add_columns(connection: Connection, tables: dict[str, dict[str, str]], version: int) -> None:

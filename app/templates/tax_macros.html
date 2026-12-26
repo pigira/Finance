@@ -1,0 +1,77 @@
+{# The detail tables of a Tax report. Printed, they stay tables whatever the width of the paper. #}
+{% from "macros.html" import icon %}
+
+{% macro title_cell(name, url, envelope, printed) -%}
+<td class="col-asset">
+  {% if url and not printed %}<a class="asset-name" href="{{ url }}">{{ name }}</a>{% else %}<span class="asset-name">{{ name }}</span>{% endif %}
+  <span class="lot-envelope">{{ envelope.name }}</span>
+</td>
+{%- endmacro %}
+
+{% macro income_table(rows, printed) -%}
+{% if printed %}<div class="tax-scroll">{% endif %}
+<table class="{{ "tax-plain" if printed else "positions sales" }} tax-table">
+  <thead><tr>
+    <th scope="col" class="col-asset">{{ t("Titre") }}</th><th scope="col" class="col-date">{{ t("Date") }}</th>
+    <th scope="col">{{ t("Case") }}</th><th scope="col">{{ t("Brut") }}</th><th scope="col">{{ t("Retenue") }}</th>
+    <th scope="col">{{ t("Net") }}</th><th scope="col">{{ t("Crédit d'impôt") }}</th>
+  </tr></thead>
+  {% for row in rows %}
+  {% set income = row.income %}
+  <tbody{% if not printed %} class="position"{% endif %}><tr class="{{ "tax-row" if printed else "position-row" }}">
+    {{ title_cell(income.title, asset_url(income.asset) if income.asset else none, income.envelope, printed) }}
+    <td class="col-date" data-label="{{ t("Date") }}">{{ income.pay_date | date_fr }}</td>
+    <td data-label="{{ t("Case") }}">{{ row.box.code if row.box else "—" }}</td>
+    <td data-label="{{ t("Brut") }}">{{ row.gross_eur | money }}
+      {% if income.currency != "EUR" %}<span class="cell-note">{{ income.gross | money(income.currency) }} ÷ {{ (income.fx_rate or 1) | rate }}</span>{% endif %}</td>
+    <td data-label="{{ t("Retenue") }}">{{ row.withheld_eur | money }}</td>
+    <td data-label="{{ t("Net") }}">{{ row.net_eur | money }}</td>
+    <td data-label="{{ t("Crédit d'impôt") }}">{{ row.credit_eur | money }}{% if row.credit_box %}<span class="cell-note">{{ t("case {code}", code=row.credit_box.code) }}</span>{% endif %}</td>
+  </tr></tbody>
+  {% endfor %}
+</table>
+{% if printed %}</div>{% endif %}
+{%- endmacro %}
+
+{% macro sales_table(rows, printed) -%}
+{% if printed %}<div class="tax-scroll">{% endif %}
+<table class="{{ "tax-plain" if printed else "positions sales" }} tax-table">
+  <thead><tr>
+    <th scope="col" class="col-asset">{{ t("Titre") }}</th><th scope="col" class="col-date">{{ t("Date") }}</th>
+    <th scope="col">{{ t("Quantité") }}</th><th scope="col">{{ t("Prix moyen") }}</th>
+    <th scope="col">{{ t("Coût d'acquisition") }}</th><th scope="col">{{ t("Vente nette") }}</th>
+    <th scope="col">{{ t("Plus-value imposable") }}</th><th scope="col">{{ t("Plus-value dans Pécule") }}</th>
+  </tr></thead>
+  {% for row in rows %}
+  {% set result = row.result %}
+  <tbody{% if not printed %} class="position"{% endif %}><tr class="{{ "tax-row" if printed else "position-row" }}">
+    {{ title_cell(row.sale.asset.name, asset_url(row.sale.asset), row.sale.envelope, printed) }}
+    <td class="col-date" data-label="{{ t("Date") }}">{{ row.sale.trade_date | date_fr }}</td>
+    <td data-label="{{ t("Quantité") }}">{{ result.quantity | qty }}</td>
+    <td data-label="{{ t("Prix moyen") }}">{{ result.average_eur | price }}</td>
+    <td data-label="{{ t("Coût d'acquisition") }}">{{ result.cost_eur | money }}</td>
+    <td data-label="{{ t("Vente nette") }}">{{ result.proceeds_eur | money }}</td>
+    <td data-label="{{ t("Plus-value imposable") }}"><strong>{{ result.gain_eur | money(signed=true) }}</strong></td>
+    <td data-label="{{ t("Plus-value dans Pécule") }}">{{ row.realized_pl_eur | money(signed=true) }}</td>
+  </tr>
+  <tr class="tax-steps-row"><td colspan="8">
+    <details{% if printed %} open{% endif %}>
+      <summary>{{ t("Calcul du prix moyen") }}<span class="sr-only"> – {{ row.sale.asset.name }}, {{ row.sale.trade_date | date_fr }}</span></summary>
+      <div class="tax-scroll" tabindex="0" role="region" aria-label="{{ t("Calcul du prix moyen") }}">
+      <table class="tax-steps">
+        <thead><tr><th scope="col">{{ t("Date") }}</th><th scope="col">{{ t("Opération") }}</th><th scope="col">{{ t("Quantité") }}</th>
+          <th scope="col">{{ t("Montant") }}</th><th scope="col">{{ t("Détenus après") }}</th><th scope="col">{{ t("Prix moyen") }}</th></tr></thead>
+        <tbody>
+          {% for step in result.steps %}
+          <tr><td>{{ step.day | date_fr }}</td><td>{{ t("Vente") if step.is_sale else t("Achat") }}</td><td>{{ step.quantity | qty }}</td>
+            <td>{{ step.amount_eur | money }}</td><td>{{ step.held | qty }}</td><td data-label="{{ t("Prix moyen") }}">{{ step.average_eur | price }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
+  </td></tr></tbody>
+  {% endfor %}
+</table>
+{% if printed %}</div>{% endif %}
+{%- endmacro %}

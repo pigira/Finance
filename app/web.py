@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app import APP_NAME, formatting, i18n
 from app.calc import EUR
 from app.config import Settings
+from app.countries import country_name
 from app.formatting import format_date, format_input_number
 from app.models import Asset, Envelope, Transaction
 from app.providers.base import (
@@ -129,6 +130,7 @@ def build_templates(settings: Settings) -> Jinja2Templates:
         origin_labels=ORIGIN_LABELS,
         gain_labels=GAIN_LABELS,
         income_type_labels=INCOME_TYPE_LABELS,
+        country_name=country_name,
         dashboard_url=dashboard_url,
         asset_url=asset_url,
         coming_from=coming_from,
@@ -159,11 +161,17 @@ def _static_version() -> str:
 
 
 def render(
-    request: Request, template_name: str, context: dict[str, Any], status_code: int = 200
+    request: Request,
+    template_name: str,
+    context: dict[str, Any],
+    status_code: int = 200,
+    *,
+    hide_amounts: bool = True,
 ) -> HTMLResponse:
+    """`hide_amounts`: False for a page that is a download, and hides nothing in Private mode."""
     templates: Jinja2Templates = request.app.state.templates
     private = is_private(request)
-    token = _private.set(private)
+    token = _private.set(private and hide_amounts)
     try:
         response = templates.TemplateResponse(
             request, template_name, context, status_code=status_code

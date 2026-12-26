@@ -1164,3 +1164,87 @@ input[type="file"] { max-width: 100%; }
   .filters { grid-template-columns: minmax(0, 1fr); }
   .received .parts-table th:first-child { background: var(--bg); } /* the card has none here */
 }
+
+/* ---- Fiscalité, on the page and printed ---- */
+.tax { font-variant-numeric: tabular-nums; }
+.tax-choice { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.tax-choice form, .tax-downloads { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+.tax-status ul { margin-top: 4px; padding-left: 18px; list-style: disc; }
+.tax-status a { color: inherit; }
+.tax-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.tax-parts li { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr) 130px; align-items: center; gap: 4px 16px; padding: 8px 0; }
+.tax-part-name .cell-note { white-space: normal; }
+.tax-bar { display: block; width: calc(var(--share) * 100%); height: 14px; border-radius: 3px; background: var(--series-1); }
+.tax-bar.is-income { background: var(--series-4); }
+/* Taken off the total: hatched, not only another colour. */
+.tax-bar.is-credit { border: 1.5px solid var(--series-3); background: repeating-linear-gradient(135deg, var(--series-3) 0 2px, transparent 2px 6px); }
+.tax-amount { text-align: right; font-weight: 600; white-space: nowrap; }
+.tax-parts .tax-total { border-top: 1px solid var(--border-strong); font-weight: 650; }
+.tax-boxes, .tax-steps { width: 100%; border-collapse: collapse; }
+.tax-boxes :is(th, td) { padding: 10px 12px 10px 0; border-top: 1px solid var(--border); text-align: left; vertical-align: top; font-weight: inherit; }
+.tax-boxes thead th { border-top: 0; color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+.tax-boxes :is(th, td):last-child { padding-right: 0; text-align: right; white-space: nowrap; }
+.tax-boxes td:last-child { font-weight: 600; }
+.tax-boxes .cell-note, .tax-table .cell-note { font-weight: 500; }
+.tax-table { font-size: 0.8125rem; }
+.positions.tax-table .position-row > td { padding: 9px 8px; }
+.positions.tax-table .position-row > td:first-child { padding-left: 0; }
+.positions.tax-table .position-row > td:last-child { padding-right: 0; }
+.positions.tax-table > thead th { padding: 8px; white-space: normal; }
+.positions.tax-table > thead th:first-child { padding-left: 0; }
+.positions.tax-table > thead th:last-child { padding-right: 0; }
+.tax-plain { width: 100%; border-collapse: collapse; }
+.tax-plain :is(th, td) { padding: 5px 6px; text-align: right; vertical-align: top; }
+.tax-plain :is(th, td):first-child { padding-left: 0; }
+.tax-plain :is(.col-asset, .col-date, .tax-steps-row > td), .tax-plain .tax-steps :is(th, td):nth-child(-n + 2) { text-align: left; }
+.tax-plain th { color: var(--muted); font-size: 0.75rem; }
+.tax-plain .tax-row > td { border-top: 1px solid var(--border-strong); }
+.tax-plain .tax-steps { margin: 2px 0 8px 12px; width: calc(100% - 12px); }
+.tax-note { margin-bottom: 12px; }
+.positions .tax-steps-row > td:nth-child(n) { padding: 0 0 12px; border-top: 0; text-align: left; }
+.tax-steps-row summary { width: fit-content; color: var(--link); cursor: pointer; }
+.tax-scroll { overflow-x: auto; }
+.positions .tax-steps :is(th, td) { padding: 5px 8px; border: 0; }
+.positions .tax-steps :is(th, td):nth-child(-n + 2) { text-align: left; }
+.tax-sums { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--border-strong); }
+.tax-sums > div { display: flex; justify-content: space-between; gap: 16px; }
+.tax-sums > div:last-child { font-weight: 650; }
+.tax-sums dd { white-space: nowrap; }
+.tax-accounts { margin-bottom: 8px; }
+.tax-checks, .tax-sources { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
+.tax section[id] { scroll-margin-top: 90px; }
+.tax-print-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 760px) {
+  .tax-choice form, .tax-choice .field { width: 100%; }
+  .tax-figures { gap: 12px; }
+  .tax-parts li { grid-template-columns: minmax(0, 1fr) auto; }
+  .tax-parts .tax-track { grid-row: 2; grid-column: 1 / -1; }
+  .positions .tax-steps-row { margin-top: 12px; }
+  .tax-boxes :is(th, td) { padding-right: 10px; }
+  .tax-boxes .cell-note { white-space: normal; }
+}
+/* A table inside a card stays a table: it scrolls sideways. */
+@media (max-width: 1240px) {
+  .positions.tax-table .position-row > td:nth-child(n) { padding: 0; }
+  .tax-table .tax-steps-row { display: block; margin-top: 10px; }
+  .positions .tax-steps-row > td:nth-child(n) { padding: 0 !important; }
+  .positions .tax-steps { display: table; min-width: 460px; }
+  .positions .tax-steps thead { display: table-header-group; position: static; clip-path: none; }
+  .positions .tax-steps tbody { display: table-row-group; }
+  .positions .tax-steps tr { display: table-row; }
+  .positions .tax-steps :is(th, td) { display: table-cell; padding: 5px 8px !important; }
+  .positions .tax-steps td[data-label]::before { display: none; }
+}
+@media print {
+  @page { margin: 14mm; }
+  .no-print { display: none !important; }
+  .tax-print { background: none; font-size: 9.5pt; }
+  .tax-print .content { max-width: none; padding: 0; }
+  .tax-print .card { padding: 10px 0; border: 0; border-radius: 0; background: none; }
+  .tax-print :is(.kpi, li, tr, .notice) { break-inside: avoid; }
+  .tax-print .card-header { break-after: avoid; }
+  .tax-print .tax-bar { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .tax-print .tax-table { font-size: 8pt; }
+  .tax-print .tax-scroll { overflow: visible; }
+  .tax-print a { color: inherit; }
+}

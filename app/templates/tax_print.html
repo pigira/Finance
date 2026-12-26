@@ -1,0 +1,24 @@
+{# The Tax report alone, to print or to save as a PDF: always light, nothing folded. #}
+{% from "macros.html" import icon %}
+<!doctype html>
+<html lang="{{ language() }}" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ t("Rapport fiscal {year}", year=report.year) }} · {{ app_name }}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
+</head>
+<body class="tax-print">
+  <main class="content portfolio tax">
+    <header class="tax-print-header">
+      <h1 class="page-title">{{ t("Rapport fiscal {year}", year=report.year) }} · {{ t("France") }}</h1>
+      <div class="form-actions no-print">
+        <button type="button" class="btn btn-primary" onclick="window.print()">{{ icon("document") }}{{ t("Imprimer ou enregistrer en PDF") }}</button>
+        <a class="btn" href="{{ tax_url(report.country, report.year) }}">{{ t("Retour au rapport") }}</a>
+      </div>
+    </header>
+    {% include "partials/tax_report.html" %}
+  </main>
+</body>
+</html>
