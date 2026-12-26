@@ -1,0 +1,42 @@
+{# Shared by the previews of the imports. #}
+{% from "macros.html" import icon %}
+
+{% macro count(label, rows) -%}
+<div><dt>{{ label }}</dt><dd>{{ rows | length }}</dd></div>
+{%- endmacro %}
+
+{% macro import_button() -%}
+<button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Importer") }}</button>
+{%- endmacro %}
+
+{% macro update_button(preview_url) -%}
+<button type="submit" class="btn" formaction="{{ preview_url }}">{{ t("Mettre à jour l'aperçu") }}</button>
+{%- endmacro %}
+
+{# The box that accepts a row left out by default. #}
+{% macro accept_box(name, line, is_accepted) -%}
+<label class="checkbox income-choice">
+  <input type="checkbox" name="{{ name }}{{ line }}" value="1"{% if is_accepted %} checked{% endif %}>
+  <span>{{ t("Importer quand même") }}<span class="sr-only"> {{ t("la ligne {line}", line=line) }}</span></span>
+</label>
+{%- endmacro %}
+
+{# `columns`: those that recall what an invalid row is about. `accept_name`: of the box that a
+   refused copy keeps, so that it stays ticked. #}
+{% macro refused_section(rows, columns, id="refused", title=none, note=none, accept_name=none) -%}
+{% if rows %}
+<section class="card" aria-labelledby="{{ id }}-title">
+  <header class="card-header">
+    <h2 id="{{ id }}-title" class="card-title">{{ title or t("Refusées ({count})", count=rows | length) }}</h2>
+    <p class="card-note">{{ note or t("Laissées de côté : corrigez-les dans le fichier, puis importez-le à nouveau.") }}</p>
+  </header>
+  <ul class="income-refused">
+    {% for row in rows %}
+    <li><strong>{{ t("Ligne {line}", line=row.row.line) }}</strong> <span>{% for column in columns if row.row.cells[column] %}{{ row.row.cells[column] }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+      {% if accept_name and row.is_copy %}{{ accept_box(accept_name, row.row.line, row.is_accepted) }}{% endif %}
+      <span class="income-warning">{{ icon("alert") }}{{ row.reason }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{%- endmacro %}

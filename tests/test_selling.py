@@ -431,5 +431,8 @@ def test_the_export_holds_a_sale_as_typed(client: TestClient, pea: Envelope) -> 
         "origin": "",  # how a Lot was acquired: a Sale has none
         "market_price": "",
         "espp_discount_pct": "",
+        "manual_price": "0",
+        "price_scale": "0.01",
+        "typed_prices": "",
     }
     assert "Tous les achats et toutes les ventes" in client.get("/settings").text

@@ -13,6 +13,7 @@ from app.models import Asset, PriceHistory, Transaction
 from app.providers.base import ProviderError
 from app.providers.mock import MockFxProvider, MockProvider
 from app.services import pricing
+from app.timeutil import local_today
 from tests.conftest import (
     BASE_URL,
     EUR_ETF_LOT,
@@ -515,8 +516,21 @@ def test_editing_a_lot_shows_its_origin_and_prices(client: TestClient) -> None:
     assert '"esppDiscount": "10"' in html
 
 
-def test_csv_export_ends_with_the_origin_columns(client: TestClient) -> None:
+def test_csv_export_gives_the_origin_columns(client: TestClient) -> None:
     client.post("/lots", data=ESPP_LOT)
     header, row = client.get("/export/transactions.csv").text.splitlines()
-    assert header.endswith(",ongoing_charges_pct,origin,market_price,espp_discount_pct")
-    assert row.endswith(",,espp,400.0,10.0")
+    assert ",ongoing_charges_pct,origin,market_price,espp_discount_pct," in header
+    assert ",,espp,400.0,10.0," in row
+
+
+def test_csv_export_ends_with_what_was_typed_about_the_price(
+    client: TestClient, demo_portfolio: None
+) -> None:
+    today = local_today("Europe/Amsterdam").isoformat()
+    client.post("/assets/4/price", data={"price": "14,10"})
+    header, *rows = client.get("/export/transactions.csv").text.splitlines()
+    assert header.endswith(",manual_price,price_scale,typed_prices")
+    endings = {row.split(",")[1] + row.split(",")[5]: row.split(",")[-3:] for row in rows}
+    assert endings["ZZ000PECULE5"] == ["1", "1.0", f"{today}=14.1"]
+    assert endings["IE00B4L5Y983LSE"] == ["0", "0.01", ""]
+    assert endings["US5949181045NMS"] == ["0", "1.0", ""]

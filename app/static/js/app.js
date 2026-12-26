@@ -80,10 +80,10 @@
       return;
     }
     // The preview of an import answers a POST: asked for again with its choices, not reloaded.
-    const preview = document.getElementById("income-preview");
+    const preview = document.getElementById("import-preview");
     if (preview) {
       preview.style.visibility = "hidden";
-      preview.action = "/income/preview";
+      preview.action = preview.dataset.preview;
       preview.submit();
       return;
     }

@@ -1,7 +1,12 @@
-{% extends "base.html" %}
-{% from "macros.html" import icon, language_field %}
-{% block title %}{{ t("Aperçu de l'import") }}{% endblock %}
-{% block heading %}{{ t("Aperçu de l'import") }}{% endblock %}
+{% extends "import_preview.html" %}
+{% from "macros.html" import icon %}
+{% from "import_macros.html" import accept_box, count, import_button, refused_section, update_button with context %}
+
+{% set new = plan.of_status(names.NEW) %}
+{% set duplicates = plan.of_status(names.DUPLICATE) %}
+{% set undecided = plan.of_status(names.UNDECIDED) %}
+{% set refused = plan.of_status(names.REFUSED) %}
+{% set known = plan.of_status(names.KNOWN) %}
 
 {% macro asset_name(asset) -%}
 {{ asset.name }}{% if asset.ticker or asset.exchange %} ({{ asset.ticker or asset.exchange }}){% endif %}
@@ -30,10 +35,7 @@
         <span class="asset-name">{{ entry.title }}</span>
         <span class="cell-note">{{ t(income_type_labels[entry.type]) }}{% if entry.isin %} · {{ entry.isin }}{% endif %}{% if entry.shares %} · {{ t("{quantity} parts à {price}", quantity=entry.shares | qty, price=(entry.share_price or 0) | price(entry.currency)) }}{% endif %}</span>
         {% if row.status == names.DUPLICATE %}
-        <label class="checkbox income-choice">
-          <input type="checkbox" name="{{ names.ACCEPT_CHOICE }}{{ line }}" value="1"{% if row.is_accepted %} checked{% endif %}>
-          <span>{{ t("Importer quand même") }}<span class="sr-only"> {{ t("la ligne {line}", line=line) }}</span></span>
-        </label>
+        {{ accept_box(names.ACCEPT_CHOICE, line, row.is_accepted) }}
         {% endif %}
         {% if row.asset_options %}
         <span class="income-choice">
@@ -85,37 +87,15 @@
 {% endif %}
 {%- endmacro %}
 
-{% block content %}
-{% set new = plan.of_status(names.NEW) %}
-{% set duplicates = plan.of_status(names.DUPLICATE) %}
-{% set undecided = plan.of_status(names.UNDECIDED) %}
-{% set refused = plan.of_status(names.REFUSED) %}
-{% set known = plan.of_status(names.KNOWN) %}
-{# app.js submits this form again when the Private mode changes: it is the page itself. #}
-<form id="income-preview" class="portfolio" method="post" action="/income/import" x-data="{ sending: false }"
-      @submit="if (sending) $event.preventDefault(); sending = true" @pageshow.window="sending = false">
-  {{ language_field() }}
-  <input type="hidden" name="content" value="{{ content }}">
-  <input type="hidden" name="file_name" value="{{ file_name }}">
-  <input type="hidden" name="signature" value="{{ plan.signature }}">
+{% block counts %}
+{{ count(t("Nouvelles lignes"), new) }}
+{{ count(t("Doublons dans le fichier"), duplicates) }}
+{{ count(t("À compléter"), undecided) }}
+{{ count(t("Refusées"), refused) }}
+{{ count(t("Déjà importées"), known) }}
+{% endblock %}
 
-  {% if error %}
-  <p class="flash flash-error" role="alert">{{ icon("alert") }}{{ error }}</p>
-  {% endif %}
-
-  <section class="card" aria-labelledby="summary-title">
-    <header class="card-header">
-      <h2 id="summary-title" class="card-title">{{ file_name or t("Fichier") }}</h2>
-      <p class="card-note">{{ t("Rien n'est encore enregistré.") }}</p>
-    </header>
-    <dl class="facts">
-      <div><dt>{{ t("Nouvelles lignes") }}</dt><dd>{{ new | length }}</dd></div>
-      <div><dt>{{ t("Doublons dans le fichier") }}</dt><dd>{{ duplicates | length }}</dd></div>
-      <div><dt>{{ t("À compléter") }}</dt><dd>{{ undecided | length }}</dd></div>
-      <div><dt>{{ t("Refusées") }}</dt><dd>{{ refused | length }}</dd></div>
-      <div><dt>{{ t("Déjà importées") }}</dt><dd>{{ known | length }}</dd></div>
-    </dl>
-
+{% block choices %}
     {% if plan.unknown_envelopes %}
     <fieldset class="income-envelopes">
       <legend>{{ t("Ces comptes n'existent pas dans {app}. À quel compte correspondent-ils ?", app=app_name) }}</legend>
@@ -134,40 +114,21 @@
       </div>
     </fieldset>
     {% endif %}
+{% endblock %}
 
-    <p class="settings-actions">
-      {% if new or duplicates %}
-      <button type="submit" class="btn btn-primary">{{ icon("check") }}{{ t("Importer") }}</button>
-      {% endif %}
-      {% if plan.unknown_envelopes or undecided or duplicates or plan.rows | selectattr("asset_options") | list %}
-      <button type="submit" class="btn" formaction="/income/preview">{{ t("Mettre à jour l'aperçu") }}</button>
-      {% endif %}
-      <a class="btn" href="/income/import">{{ t("Choisir un autre fichier") }}</a>
-      {% if undecided and (new or duplicates) %}
-      <span class="hint">{{ t("Les lignes à compléter ne seront pas importées.") }}</span>
-      {% endif %}
-    </p>
-  </section>
+{% block actions %}
+{% if new or duplicates %}{{ import_button() }}{% endif %}
+{% if plan.unknown_envelopes or undecided or duplicates or plan.rows | selectattr("asset_options") | list %}{{ update_button(preview_url) }}{% endif %}
+{% endblock %}
 
-  {{ plan_section("undecided", t("À compléter"), t("Choisissez le compte ou le titre, puis mettez l'aperçu à jour."), undecided) }}
-  {{ plan_section("duplicates", t("Doublons dans le fichier"), t("Identiques à une autre ligne du fichier : cochez celles qui sont de vrais versements."), duplicates) }}
+{% block actions_hint %}
+{% if undecided and (new or duplicates) %}<span class="hint">{{ t("Les lignes à compléter ne seront pas importées.") }}</span>{% endif %}
+{% endblock %}
 
-  {% if refused %}
-  <section class="card" aria-labelledby="refused-title">
-    <header class="card-header">
-      <h2 id="refused-title" class="card-title">{{ t("Refusées ({count})", count=refused | length) }}</h2>
-      <p class="card-note">{{ t("Laissées de côté : corrigez-les dans le fichier, puis importez-le à nouveau.") }}</p>
-    </header>
-    <ul class="income-refused">
-      {% for row in refused %}
-      <li><strong>{{ t("Ligne {line}", line=row.row.line) }}</strong> <span>{{ row.row.cells.date_paiement }} · {{ row.row.cells.titre or row.row.cells.isin or t("sans titre") }}</span>
-        <span class="income-warning">{{ icon("alert") }}{{ row.reason }}</span></li>
-      {% endfor %}
-    </ul>
-  </section>
-  {% endif %}
-
-  {{ plan_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
-  {{ plan_section("known", t("Déjà importées"), t("Elles ne le seront pas une seconde fois."), known) }}
-</form>
+{% block rows %}
+{{ plan_section("undecided", t("À compléter"), t("Choisissez le compte ou le titre, puis mettez l'aperçu à jour."), undecided) }}
+{{ plan_section("duplicates", t("Doublons dans le fichier"), t("Identiques à une autre ligne du fichier : cochez celles qui sont de vrais versements."), duplicates) }}
+{{ refused_section(refused, ["date_paiement", "titre", "isin"]) }}
+{{ plan_section("new", t("Nouvelles lignes"), t("Elles seront importées."), new) }}
+{{ plan_section("known", t("Déjà importées"), t("Elles ne le seront pas une seconde fois."), known) }}
 {% endblock %}

@@ -89,7 +89,7 @@ def test_an_unknown_language_changes_nothing(client: TestClient) -> None:
 NOT_TRANSLATED = (
     r"Pécule|Compte par défaut|Fonds de pension employeur(?: \(démo\))?|Assurance-vie"
     r"|Langue / Language|Français|Boursorama|Dividende Démo|revenus\.csv|retenue \(withheld\)"
-    r"|EUNL\.DE|Missing columns: [\w, ]+|Invalid number in “brut”"
+    r"|EUNL\.DE|Missing columns: [\w, ]+|Invalid number in “brut”|EXEMPLE - ligne a supprimer"
 )
 FRENCH = re.compile(
     r"[à-öø-ÿœÀ-ÖØ-ßŒ«»]"
@@ -154,7 +154,9 @@ PAGES = [
     "/assets/2", "/assets/3", "/assets/999", "/dividendes", "/dividendes?year=2024",
     "/dividendes?year=1999", "/lots/new", "/lots/1/edit", "/lots/3/edit",
     "/sales/new?asset_id=2&envelope_id=1", "/sales/2/edit", "/settings", "/settings/envelopes/new",
-    "/settings/envelopes/1/edit", "/income/import", "/settings/envelopes/999/edit",
+    "/settings/envelopes/1/edit", "/income/import", "/import/envelopes", "/import/transactions",
+    "/import/envelopes?imported=2", "/import/transactions?imported=1",
+    "/settings/envelopes/999/edit",
     "/fragments/listings?isin=IE00B4L5Y983", "/fragments/listings?isin=no",
     "/fragments/fx-rate?currency=USD&trade_date=16/03/2024", "/fragments/fx-rate?currency=USD",
     "/fragments/fx-rate?currency=USD&trade_date=15/03/2024&sale=true",
@@ -179,7 +181,14 @@ def test_no_french_is_left_on_any_page(
 
 def test_no_french_is_left_on_the_empty_pages(client: TestClient) -> None:
     choose(client, "en")
-    for url in ("/", "/dividendes", "/settings", "/income/import", "/lots/new"):
+    for url in (
+        "/",
+        "/dividendes",
+        "/settings",
+        "/income/import",
+        "/import/envelopes",
+        "/lots/new",
+    ):
         assert french_left(client.get(url).text) == [], url
 
 
@@ -201,7 +210,7 @@ BAD_INCOME = f"""{COLUMNS}
 2024-06-15;Compte par défaut;dividende_reinvesti;US5949181045;Microsoft;USD;10;0;10;;;test
 2024-06-15;Compte par défaut;dividende_reinvesti;US5949181045;Microsoft;USD;-1;0;-1;1;1;test
 2099-06-15;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
-15/06/2024;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
+15.06.2024;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
 2024-06-15;;dividende;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
 2024-06-15;Compte par défaut;coupon;US5949181045;Microsoft;USD;10.00;1.50;8.50;;;test
 2024-06-15;Compte par défaut;dividende;;;USD;10.00;1.50;8.50;;;test
@@ -212,6 +221,61 @@ BAD_INCOME = f"""{COLUMNS}
 2024-06-15;Compte par défaut;dividende;US5949181045;Microsoft;USD;10.00;1.50;1.50;;;test
 2024-06-15;too few
 """
+
+
+TRANSACTIONS = """transaction_id,isin,name,asset_type,ticker,exchange,currency,type,trade_date,\
+quantity,unit_price,fees,fx_rate,envelope,origin,manual_price,price_scale
+"""
+BAD_TRANSACTIONS = f"""{TRANSACTIONS}\
+,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Compte par défaut,,,
+,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Compte par défaut,,,
+,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Unknown,,,
+,US0378331005,Apple,stock,AAPL,NMS,EUR,buy,2024-01-10,1,100,0,,Compte par défaut,,,
+,US0378331005,Apple,stock,AAPL,NMS,USD,sell,2024-01-11,9,100,0,,Compte par défaut,,,
+,US0378331005,Apple,stock,AAPL.X,XYZ,USD,buy,2024-01-10,1,100,0,1.1,Compte par défaut,rsu,,
+,US0378331005,Apple,stock,AAPL,NMS,USD,gift,2024-01-10,1,100,0,,Compte par défaut,,,
+,US0378331006,,bond,AAPL,NMS,USD,buy,2099-01-10,0,,-1,0,Compte par défaut,espp,,
+,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Compte par défaut,,maybe,
+,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,Compte par défaut,,,7
+,US0378331005,Apple,stock,AAPL,NMS,USD,buy,2024-01-10,1,100,0,,EXEMPLE - ligne a supprimer,,,
+"""
+BAD_ENVELOPES = """name,envelope_type,broker,opening_date,order_fee_pct,exit_tax_threshold_years
+Mine,pea,Bank,2019-02-04,0.5,
+Mine,cto,,,,
+Other,livret,,2099-01-01,300,
+Tax,cto,,,,5
+Compte par défaut,pea,,,,
+"""
+
+
+def preview_of(client: TestClient, kind: str, content: str):
+    return client.post(f"/import/{kind}/preview", data={"content": content, "file_name": "a.csv"})
+
+
+def test_no_french_is_left_in_the_imports(client: TestClient, full_portfolio: None) -> None:
+    choose(client, "en")
+    known = client.get("/export/transactions.csv").text
+    signature = {"signature": "old", "content": BAD_ENVELOPES}
+    answers = {
+        "bad columns": preview_of(client, "envelopes", "a;b"),
+        "no rows": preview_of(client, "envelopes", "name,envelope_type"),
+        "envelopes": preview_of(client, "envelopes", BAD_ENVELOPES),
+        "transactions": preview_of(client, "transactions", BAD_TRANSACTIONS),
+        "known": preview_of(client, "transactions", known),
+        "changed": client.post("/import/envelopes", data=signature),
+    }
+    left = {name: french_left(answer.text) for name, answer in answers.items()}
+    assert {name: texts for name, texts in left.items() if texts} == {}
+    page = unescape(answers["transactions"].text)
+    for text in ("Unknown account: “Unknown”", "Duplicates in the file (1)", "Refused (7)"):
+        assert text in page
+
+
+def test_no_french_is_left_when_the_default_account_goes(client: TestClient) -> None:
+    choose(client, "en")
+    page = preview_of(client, "envelopes", "name,envelope_type\nMine,pea\n").text
+    assert "will be deleted" in page
+    assert french_left(page) == []
 
 
 def test_no_french_is_left_in_the_errors(client: TestClient, full_portfolio: None) -> None:

@@ -87,15 +87,31 @@
       <div><dt>{{ t("Base de données") }}</dt><dd><code>{{ settings.database_url }}</code></dd></div>
       <div><dt>{{ t("Contenu") }}</dt><dd>{{ tn(lot_count, "{count} achat", "{count} achats", zero="{count} achats") }}, {{ tn(sale_count, "{count} vente", "{count} ventes", zero="{count} ventes") }}, {{ tn(asset_count, "{count} actif", "{count} actifs", zero="{count} actifs") }}, {{ tn(income_count, "{count} revenu", "{count} revenus") }}</dd></div>
     </dl>
-    <p class="settings-actions">
-      <a class="btn" href="/income/import">{{ icon("plus") }}{{ t("Importer des revenus") }}</a>
-      <span class="hint">{{ t("Dividendes, intérêts et indemnités, depuis un fichier CSV.") }}</span>
-    </p>
+    <h3 class="settings-subtitle">{{ t("Importer depuis un fichier CSV") }}</h3>
+    <ul class="envelope-list">
+      {% for title, note, url, template_url in [
+        (t("Importer des comptes"), t("À importer en premier : les achats et les dividendes s'y rattachent."), "/import/envelopes", "/import/envelopes/template.csv"),
+        (t("Importer des achats et des ventes"), t("Les actifs sont créés avec leurs achats."), "/import/transactions", "/import/transactions/template.csv"),
+        (t("Importer des dividendes"), t("intérêts et indemnités compris"), "/income/import", "/income/import/template.csv"),
+      ] %}
+      <li class="envelope-item">
+        <div>
+          <span class="import-name">{{ title }}</span>
+          <span class="dd-note">{{ note }}</span>
+        </div>
+        <div class="actions">
+          <a class="btn btn-quiet" href="{{ template_url }}" download>{{ icon("download") }}{{ t("Modèle") }}<span class="sr-only"> – {{ title }}</span></a>
+          <a class="btn" href="{{ url }}">{{ icon("plus") }}{{ t("Importer") }}<span class="sr-only"> – {{ title }}</span></a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <h3 class="settings-subtitle">{{ t("Exporter en CSV") }}</h3>
     <p class="settings-actions">
       <a class="btn btn-primary" href="/export/transactions.csv" download>{{ icon("download") }}{{ t("Exporter CSV") }}</a>
       <a class="btn" href="/export/envelopes.csv" download>{{ icon("download") }}{{ t("Exporter les comptes") }}</a>
       <a class="btn" href="/export/income.csv" download>{{ icon("download") }}{{ t("Exporter les revenus") }}</a>
-      <span class="hint">{{ t("Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal). Les revenus sont au format de l'import.") }}</span>
+      <span class="hint">{{ t("Tous les achats et toutes les ventes, et vos comptes avec leurs frais et leur fiscalité, au format CSV (dates ISO, point décimal). Chaque fichier peut être importé à nouveau : les comptes, puis les achats et les ventes, puis les revenus.") }}</span>
     </p>
   </section>
 </div>

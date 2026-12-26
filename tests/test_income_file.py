@@ -4,8 +4,9 @@ from datetime import date
 
 import pytest
 
+from app.services.csv_file import MAX_FILE_BYTES, FileRow, decode
 from app.services.errors import FormError
-from app.services.income_file import COLUMNS, MAX_FILE_BYTES, FileRow, decode, read
+from app.services.income_file import COLUMNS, read
 
 TODAY = date(2026, 6, 30)
 HEADER = ";".join(COLUMNS)
@@ -69,12 +70,14 @@ def test_without_gross_nor_withholding_the_gross_is_the_net() -> None:
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        ({"date_paiement": "14/05/2026"}, "Date illisible"),
+        ({"date_paiement": "14.05.2026"}, "Date illisible"),
+        ({"date_paiement": "31/02/2026"}, "Date illisible"),
         ({"date_paiement": "2026-02-30"}, "Date illisible"),
         ({"date_paiement": "2026-07-01"}, "futur"),
         ({"type": "coupon"}, "Type inconnu"),
         ({"net": "1.79"}, "brut moins la retenue"),
-        ({"net": "1,77"}, "Nombre invalide"),
+        ({"net": "1,234.5"}, "Nombre invalide"),
+        ({"net": "1e999"}, "Nombre invalide"),
         ({"net": "nan"}, "Nombre invalide"),
         ({"net": ""}, "Net manquant"),
         ({"brut": ""}, "Brut manquant"),
@@ -101,15 +104,33 @@ def test_an_invalid_row_says_why_and_leaves_the_others(
     ("text", "reason"),
     [
         ("", "Colonnes manquantes"),
-        (HEADER.replace(";", ","), "point-virgule"),
+        (HEADER.replace(";", "|"), "Colonnes manquantes"),
         (HEADER.replace(";retenue", ""), "Colonnes manquantes : retenue"),
-        (HEADER, "aucun revenu"),
+        (HEADER, "aucune ligne"),
         (f"{HEADER}\n{line(titre=chr(34) + 'Apple')}", "illisible à la ligne"),
     ],
 )
 def test_an_unusable_file_is_refused_as_a_whole(text: str, reason: str) -> None:
     with pytest.raises(FormError, match=reason):
         read(text, TODAY)
+
+
+def test_a_file_saved_by_a_french_excel_is_read() -> None:
+    row = read_one(date_paiement="14/05/2026", brut="2,08", retenue="0,31", net="1,77")
+    assert row.error is None
+    assert row.entry == read_one().entry
+
+
+def test_commas_separate_too_with_a_decimal_point_and_iso_dates_only() -> None:
+    def with_commas(**changes: str) -> FileRow:
+        cells = {**VALID, **changes}.values()
+        text = HEADER.replace(";", ",") + "\n" + ",".join(f'"{cell}"' for cell in cells)
+        return read(text, TODAY)[0]
+
+    assert with_commas().entry == read_one().entry
+    # 1,234 could be a thousand, 05/06 a day in May: nothing is guessed.
+    assert "Nombre invalide" in with_commas(net="1,77").error
+    assert "Date illisible" in with_commas(date_paiement="14/05/2026").error
 
 
 def test_only_utf8_within_the_size_limit() -> None:

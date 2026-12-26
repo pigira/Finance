@@ -15,7 +15,7 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 6 | An asset without listing (manual fund) has `exchange = ''`, not NULL. | SQLite treats NULLs as distinct, which would defeat `unique(isin, exchange)`. |
 | 7 | Dates are typed as `jj/mm/aaaa` in a text field with an automatic mask; a button opens the browser's calendar. | `<input type="date">` follows the browser language and would show mm/dd/yyyy in an English browser. |
 | 8 | Numbers are typed with a decimal comma or point ("1 234,56" and "1234.56" both work). | French UI, but brokers' statements use both. |
-| 9 | The CSV export is comma-separated with ISO dates and decimal points. It holds what was typed, nothing computed: a Sale is a `type=sell` row with its Envelope and a positive quantity, and an empty `origin` (only a Lot has one). Income has its own export, in the format of its import (#137). | It is a machine-readable backup, not a report. |
+| 9 | The CSV export is comma-separated with ISO dates and decimal points. It holds what was typed, nothing computed: a Sale is a `type=sell` row with its Envelope and a positive quantity, and an empty `origin` (only a Lot has one). Every export can be imported again (#137, #180). | It is a machine-readable backup, not a report. |
 | 10 | `python -m app.seed_demo` refuses to run on a database that already has transactions. | It must never pollute real data. |
 
 ## Prices and currencies
@@ -275,3 +275,21 @@ simplest option that seemed reasonable; the "why" is given so it can be revisite
 | 177 | A page with figures, or Paramètres, that "Back" shows in the former language is loaded again. A form is not. | A form keeps what was typed, and is read in its own language (#170). |
 | 178 | "PRU" is "Average cost" in English, "Titre" is "Asset", "{n} revenus" is "{n} income entries". The names of the exported files stay in French. | GLOSSARY.md has no term for the first, avoids "security", and "income" has no plural. The issue wants the same export in both languages. |
 | 179 | Names are sorted capitals and accents aside, by the server too ("alpha", "Beta", "Éclair"). | GitHub issue #51. French and English agree on that order; the order of the character codes put "Éclair" after "Zed". |
+
+## Imports from CSV files
+
+GitHub issue #39.
+
+| # | Decision | Why |
+|---|---|---|
+| 180 | One format per kind of data, the one of its export. A template is the same file without the technical columns. `/import/envelopes` and `/import/transactions` work like the Income import (#129, #130). | Nothing else to learn, and an export is a backup that can be restored. |
+| 181 | The separator is read from the header. With semicolons, decimal commas and dd/mm/yyyy dates are read too, for the three imports; with commas, they are refused. The encoding stays UTF-8 only. | A French Excel saves all three together. With commas, 05/06/2026 may come from an American Excel. Guessing an encoding would save wrong names silently. |
+| 182 | Besides `manual_price` and `price_scale`, the transactions export gains `typed_prices`: every price typed for an Asset without quotes, by date, on its first row. | The issue names two columns, but also asks for the same key figures after a round trip: no provider can give a typed price back, and the gains of a Period depend on the older ones. |
+| 183 | The example rows of a template have the Envelope "EXEMPLE - ligne a supprimer", and are refused as such. | Recognised by what must be changed anyway. Without accents, whatever a spreadsheet does to them. |
+| 184 | Two transactions are copies with the same Envelope, ISIN, exchange, type, Origin, date, quantity, price and fees, not the FX rate. Rows of one file with different `transaction_id` are not copies of each other, but are still compared with what is stored. | The rate may be left empty in the file. Two identical orders of one day must survive a round trip without a click, and the same file twice still adds nothing. |
+| 185 | A known Asset keeps its properties, whatever the file says, and only gains the typed prices of the days it lacks; another currency for the same listing is refused. A new one is described by its first row with a ticker. | Importing an old file must not undo a correction. The row that holds the typed prices may have been blocked the first time. |
+| 186 | Sales are taken from the oldest, and only those in excess are refused. A Sale that would leave a stored one without shares is refused too. | The other rows can still be imported, and no stored Sale is ever left oversold. |
+| 187 | A new Asset without a ticker on any row is one whose price is typed by hand. | Nothing can be fetched without a ticker, and older exports do not have `manual_price`. |
+| 188 | An Envelope whose name is taken is never imported: left out when identical, refused otherwise. A duplicate cannot be accepted. | Names are unique (#52), and changing an Envelope by importing would be a surprise. |
+| 189 | The "Compte par défaut" of a new database, alone, empty and unchanged, is replaced by the Envelopes of the file. The preview says so when it disappears. | A database always has one (#50): after a round trip, it would be an extra Envelope that nobody created. |
+| 190 | After a round trip, a DRIP Lot is attached to its Reinvested dividend, no longer "created" by it. | Both are in the files, and the Lot comes first. Deleting the Income then keeps the Lot (#135). |

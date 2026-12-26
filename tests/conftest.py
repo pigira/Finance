@@ -5,6 +5,7 @@ import re
 import tempfile
 from collections.abc import Iterator
 from datetime import date
+from html import unescape
 from pathlib import Path
 
 # `app.main` builds a module-level application from the environment when it is
@@ -251,3 +252,55 @@ def assert_the_total_gain_adds_up(view: PortfolioView) -> None:
         assert total.performance is None
     else:
         assert total.performance == pytest.approx(total.gain_eur / cost_eur)
+
+
+class Importer:
+    """Imports a CSV file as a user does: upload, preview, choices, confirmation."""
+
+    example = "EXEMPLE - ligne a supprimer"  # the account of the example rows
+
+    def __init__(self, client: TestClient, kind: str) -> None:
+        self.client = client
+        self.url = f"/import/{kind}"
+
+    def preview(self, text: str, **choices: str) -> str:
+        """What the page says."""
+        data = {"content": text, "file_name": "demo.csv", **choices}
+        answer = self.client.post(f"{self.url}/preview", data=data)
+        assert answer.status_code == 200, answer.text
+        return unescape(answer.text)
+
+    @staticmethod
+    def counts(page: str) -> dict[str, int]:
+        summary = page.split('<dl class="facts">')[1].split("</dl>")[0]
+        return {k: int(v) for k, v in re.findall(r"<dt>(.*?)</dt><dd>(\d+)</dd>", summary)}
+
+    @staticmethod
+    def refused(page: str) -> dict[int, str]:
+        """The reasons, by line number."""
+        found = re.findall(
+            r'<strong>Ligne (\d+)</strong>.*?<span class="income-warning">(.*?)</span></li>',
+            page,
+            flags=re.S,
+        )
+        return {int(line): re.sub(r"<[^>]*>", "", reason).strip() for line, reason in found}
+
+    def confirm(self, text: str, **choices: str):
+        """Import what a preview with the same choices has just shown."""
+        signature = re.search(r'name="signature" value="(\w+)"', self.preview(text, **choices))[1]
+        data = {"content": text, "file_name": "demo.csv", "signature": signature, **choices}
+        return self.client.post(self.url, data=data, follow_redirects=False)
+
+    def run(self, text: str, **choices: str) -> int:
+        """How many rows were imported."""
+        answer = self.confirm(text, **choices)
+        if answer.status_code == 422:
+            assert "Aucune ligne à importer" in answer.text, answer.text
+            return 0
+        assert answer.status_code == 303, answer.text
+        return int(answer.headers["location"].partition("?imported=")[2])
+
+    def template(self) -> str:
+        answer = self.client.get(f"{self.url}/template.csv")
+        assert answer.status_code == 200
+        return answer.text

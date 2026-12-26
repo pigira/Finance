@@ -561,6 +561,8 @@ input:focus-visible, select:focus-visible { outline-offset: 0; border-color: var
 #display { scroll-margin-top: 100px; }
 .setting-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
 .dd-note { color: var(--muted); }
+.settings-subtitle { margin-top: 24px; font-size: 0.9375rem; font-weight: 600; }
+.import-name { display: block; font-weight: 600; }
 .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 16px; }
 
 /* ---------- 5. Dashboard ---------- */
@@ -1083,10 +1085,9 @@ a.asset-name:hover { color: var(--link); }
 .envelope-item .dd-note { display: block; margin-top: 2px; }
 
 
-/* ---- Revenus: the section and the preview of an import ---- */
+/* ---- Revenus, and the previews of the imports ---- */
 .income .col-asset .cell-note { white-space: normal; }
-.income-columns { margin: 8px 0; overflow-wrap: anywhere; }
-.income-rules { display: grid; gap: 6px; padding-left: 20px; color: var(--text-2); }
+.income-rules { display: grid; margin-top: 10px; gap: 6px; padding-left: 20px; color: var(--text-2); }
 .income-choice { display: flex; flex-direction: column; gap: 4px; max-width: 420px; margin-top: 8px; font-size: 0.8125rem; }
 .income-choice.checkbox { flex-direction: row; align-items: center; gap: 10px; }
 .income-warning { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; color: var(--warn); font-size: 0.8125rem; }

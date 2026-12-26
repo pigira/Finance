@@ -3,13 +3,19 @@
 All rates are EUR-based: units of foreign currency per 1 EUR.
 """
 
+from bisect import bisect_right
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.calc import EUR
 from app.config import Settings
+from app.formatting import format_date
+from app.i18n import t
 from app.models import BACKFILL_SUFFIX, FxRate
 from app.providers.base import FxProvider, FxQuote, ProviderError
+from app.services.errors import FormError
 from app.timeutil import local_today, to_local, utc_now
 
 # Longest closure we need to bridge: Easter (Good Friday to Easter Monday) is
@@ -97,3 +103,56 @@ def get_rate_for_date(
     store_rate(session, quote, rate_date=on_date, fetched_at=now)
     session.commit()
     return quote
+
+
+def rates_for_import(
+    session: Session, provider: FxProvider, settings: Settings, needed: set[tuple[str, date]]
+) -> dict[tuple[str, date], FxQuote]:
+    """The rate of each (currency, day), EUR aside. Raises FormError when one is missing: an
+    import saves everything or nothing."""
+    _cache_past_rates(session, provider, settings, needed)
+    rates = {}
+    for currency, day in sorted(needed):
+        if currency == EUR:
+            continue
+        try:
+            rates[currency, day] = get_rate_for_date(session, provider, settings, currency, day)
+        except ProviderError:
+            raise FormError(
+                "form",
+                t(
+                    "Taux de change EUR/{currency} introuvable au {date} : rien n'a été importé. "
+                    "Réessayez plus tard.",
+                    currency=currency,
+                    date=format_date(day),
+                ),
+            ) from None
+    return rates
+
+
+def _cache_past_rates(
+    session: Session, provider: FxProvider, settings: Settings, needed: set[tuple[str, date]]
+) -> None:
+    """Fetch the past rates that are not cached yet with one request per currency: a file may
+    hold hundreds of days. What cannot be found this way is left to `get_rate_for_date`, and so
+    is the rate of today, which a range may not have yet."""
+    today = local_today(settings.display_timezone)
+    missing: dict[str, list[date]] = defaultdict(list)
+    for currency, day in sorted(needed):
+        if currency != EUR and day < today and session.get(FxRate, (currency, day)) is None:
+            missing[currency].append(day)
+    for currency, days in missing.items():
+        if len(days) == 1:
+            continue
+        lookback = timedelta(days=MAX_LOOKBACK_DAYS)
+        try:
+            quotes = provider.get_rates(currency, days[0] - lookback, days[-1])
+        except ProviderError:
+            continue
+        published = [quote.rate_date for quote in quotes]  # oldest first
+        now = utc_now()
+        for day in days:
+            position = bisect_right(published, day)
+            if position and day - published[position - 1] <= lookback:
+                store_rate(session, quotes[position - 1], rate_date=day, fetched_at=now)
+        session.commit()

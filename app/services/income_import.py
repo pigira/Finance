@@ -15,16 +15,14 @@ from threading import Lock
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.calc import EUR
 from app.config import Settings
-from app.formatting import format_date
 from app.i18n import t
 from app.models import REINVESTED, Asset, Envelope, Income, Transaction
-from app.providers.base import FxProvider, FxQuote, ProviderError
+from app.providers.base import FxProvider, FxQuote
 from app.services import income_file
-from app.services.errors import FormError
-from app.services.fx import get_rate_for_date
-from app.services.income_file import FileRow, IncomeEntry
+from app.services.csv_file import FileRow
+from app.services.fx import rates_for_import
+from app.services.income_file import IncomeEntry
 from app.timeutil import local_today
 
 # A DRIP Lot already entered is taken for the one of a Reinvested dividend when it is this close.
@@ -53,7 +51,7 @@ Key = tuple[object, ...]
 
 @dataclass
 class PlannedRow:
-    row: FileRow
+    row: FileRow[IncomeEntry]
     status: str
     envelope: Envelope | None = None
     asset: Asset | None = None
@@ -225,7 +223,9 @@ def _match_lot(plan: PlannedRow, choices: Mapping[str, str], taken: set[int]) ->
         and abs(lot.trade_date - entry.pay_date) <= SAME_LOT_DAYS
         and abs(lot.quantity - entry.shares) <= SAME_LOT_QUANTITY * entry.shares + QUANTITY_EPSILON
     ]
-    similar.sort(key=lambda lot: abs(lot.trade_date - entry.pay_date))
+    similar.sort(
+        key=lambda lot: (abs(lot.trade_date - entry.pay_date), abs(lot.quantity - entry.shares))
+    )
     plan.lot_options = similar
     choice = choices.get(f"{LOT_CHOICE}{plan.row.line}")
     if similar and choice != CREATE_LOT:
@@ -283,23 +283,7 @@ def _rates(
         needed.add((row.entry.currency, row.entry.pay_date))
         if row.is_reinvested and row.lot is None:
             needed.add((row.asset.currency, row.entry.pay_date))
-    rates = {}
-    for currency, day in sorted(needed):
-        if currency == EUR:
-            continue
-        try:
-            rates[currency, day] = get_rate_for_date(session, provider, settings, currency, day)
-        except ProviderError:
-            raise FormError(
-                "form",
-                t(
-                    "Taux de change EUR/{currency} introuvable au {date} : rien n'a été importé. "
-                    "Réessayez plus tard.",
-                    currency=currency,
-                    date=format_date(day),
-                ),
-            ) from None
-    return rates
+    return rates_for_import(session, provider, settings, needed)
 
 
 def _income(row: PlannedRow, rates: dict[Key, FxQuote], file_name: str) -> Income:
