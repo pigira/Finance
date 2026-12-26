@@ -429,3 +429,10 @@ def csv_response(file_name: str, content: str) -> Response:
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
     )
+
+
+def why_not_done(plan: Any, signature: str) -> str:
+    """After a confirmation that imported nothing. `signature`: of the preview confirmed."""
+    if plan.signature == signature:
+        return i18n.t("Aucune ligne à importer.")
+    return i18n.t("L'aperçu a changé : vérifiez-le, puis importez.")

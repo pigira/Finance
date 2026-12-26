@@ -1,5 +1,5 @@
 """The templates to download: the format of each import, reduced to the columns worth filling in,
-with example rows. Those are recognised by their account (csv_file.EXAMPLE) and never imported.
+with example rows. Those are recognised by their Envelope (csv_file.EXAMPLE) and never imported.
 The same in both Interface languages, like the exports."""
 
 import csv

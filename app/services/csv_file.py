@@ -23,7 +23,7 @@ from app.services.errors import FormError
 # The preview page sends the file back as a form field, which Starlette caps at 1 MB.
 MAX_FILE_BYTES = 500_000
 
-# The account of the example rows of the templates. The same in both languages, as the files.
+# The Envelope of the example rows of the templates. The same in both languages, as the files.
 EXAMPLE = "EXEMPLE - ligne a supprimer"
 
 _NUMBER = re.compile(r"[+-]?\d+(\.\d+)?(e[+-]?\d{1,2})?", re.IGNORECASE)
@@ -99,10 +99,10 @@ def decode(content: bytes) -> str:
 
 
 def read_rows(
-    text: str, required: list[str], account: str, parse: Callable[[Cells], Entry]
+    text: str, required: list[str], envelope_column: str, parse: Callable[[Cells], Entry]
 ) -> list[FileRow[Entry]]:
     """Every row, valid or not. `parse` raises ValueError, with a message to show, when a row is
-    invalid. `account`: the column that says which rows are the examples of the template.
+    invalid. `envelope_column`: the one that says which rows are the examples of the template.
     Raises FormError when it is not such a file."""
     is_french = ";" in text.partition("\n")[0]
     delimiter = ";" if is_french else ","
@@ -130,7 +130,7 @@ def read_rows(
             try:
                 if len(values) != len(header):
                     raise ValueError(t("Nombre de colonnes inattendu"))
-                if texts[account].casefold() == EXAMPLE.casefold():
+                if texts[envelope_column].casefold() == EXAMPLE.casefold():
                     raise ValueError(t("Ligne d'exemple du modèle"))
                 rows.append(FileRow(first_line, texts, parse(Cells(texts, is_french)), None))
             except ValueError as exc:

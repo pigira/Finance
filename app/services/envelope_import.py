@@ -33,9 +33,13 @@ class PlannedRow:
     reason: str | None = None  # of a refusal
 
     @property
+    def entry(self) -> EnvelopeForm | None:
+        return self.row.entry
+
+    @property
     def costs(self) -> dict[str, float]:
         """The cost properties filled in, by column."""
-        values = {name: getattr(self.row.entry, name) for name in COST_FIELDS}
+        values = {name: getattr(self.entry, name) for name in COST_FIELDS}
         return {name: value for name, value in values.items() if value is not None}
 
 
@@ -55,7 +59,7 @@ class ImportPlan:
     @property
     def is_default_deleted(self) -> bool:
         """Rather than given the values of the file."""
-        names = {row.row.entry.name for row in self.to_import}
+        names = {row.entry.name for row in self.to_import}
         return self.replaced is not None and self.replaced.name not in names
 
     @property
@@ -149,7 +153,7 @@ def run_import(
                 session.flush()  # its name may be taken again
             for row in plan.to_import:
                 envelope = Envelope()
-                apply_fields(envelope, row.row.entry)
+                apply_fields(envelope, row.entry)
                 session.add(envelope)
             session.commit()
         except Exception:

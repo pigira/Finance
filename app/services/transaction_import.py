@@ -47,6 +47,7 @@ class PlannedRow:
     asset: Asset | None = None  # None: created by the import
     reason: str | None = None  # why it is blocked or refused
     warnings: list[str] = field(default_factory=list)
+    stored_copies: int = 0
     is_accepted: bool = False  # a copy that is ticked
 
     @property
@@ -72,13 +73,15 @@ class ImportPlan:
     @property
     def signature(self) -> str:
         """Changes with anything that was shown, except what is ticked: that needs no second
-        look, unless it changes what becomes of another row."""
+        look, unless it changes what becomes of another row. The copies already stored count,
+        so that the same confirmation sent twice does not add a ticked row twice."""
         shown = [
             (
                 row.row.line,
                 row.status,
                 row.envelope and row.envelope.id,
                 row.asset and row.asset.id,
+                row.stored_copies,
             )
             for row in self.rows
         ]
@@ -96,8 +99,11 @@ def plan_import(
     file_rows = transaction_file.read(text, local_today(settings.display_timezone))
     envelopes = {envelope.name: envelope for envelope in session.scalars(select(Envelope))}
     assets = {(asset.isin, asset.exchange): asset for asset in session.scalars(select(Asset))}
-    # The currency of each listing: as stored, or that of the first row about it.
+    # The currency of each listing: as stored, or that of its first purchase in the file.
     currencies = {listing: asset.currency for listing, asset in assets.items()}
+    for entry in (row.entry for row in file_rows):
+        if entry and not entry.is_sale and entry.envelope_name in envelopes:
+            currencies.setdefault(entry.listing, entry.form.currency)
     stored = Counter(
         _key_of_stored(row)
         for row in session.scalars(select(Transaction).options(joinedload(Transaction.asset)))
@@ -128,6 +134,7 @@ def plan_import(
         key = _key(envelope.id, entry)
         rank = seen[key]
         seen[key] += 1
+        plan.stored_copies = stored[key]
         if rank < stored[key]:
             plan.status = KNOWN
         elif rank > 0 and (not entry.transaction_id or entry.transaction_id in ids[key]):
@@ -166,7 +173,7 @@ def _why_refused(
     opened_on = envelope.opening_date
     if not entry.is_sale and opened_on is not None and form.trade_date < opened_on:
         return t("Date antérieure à l'ouverture du compte")
-    currency = currencies.setdefault(entry.listing, form.currency)
+    currency = currencies.get(entry.listing, form.currency)
     if currency != form.currency:
         return lots.other_currency_message(form.exchange, currency)
     return None
@@ -249,7 +256,7 @@ def run_import(
         # First every rate: looking one up commits it to the cache.
         rates = rates_for_import(session, fx_provider, settings, needed)
         try:
-            _save(session, settings, plan.to_import, rates)
+            _save(session, plan.to_import, rates)
             session.commit()
         except Exception:
             session.rollback()
@@ -259,11 +266,10 @@ def run_import(
 
 def _save(
     session: Session,
-    settings: Settings,
     rows: list[PlannedRow],
     rates: dict[tuple[str, date], FxQuote],
 ) -> None:
-    created = _create_assets(session, settings, rows)
+    created = _create_assets(session, rows)
     # In the order of the file, which breaks the ties of a day.
     for row in rows:
         asset = row.asset or created[row.entry.listing]
@@ -278,18 +284,16 @@ def _save(
         income.attach_to_asset(session, asset, envelope)
 
 
-def _create_assets(
-    session: Session, settings: Settings, rows: list[PlannedRow]
-) -> dict[Listing, Asset]:
-    """The new Assets, each described by its first row; what that one leaves empty may be on
-    another."""
+def _create_assets(session: Session, rows: list[PlannedRow]) -> dict[Listing, Asset]:
+    """The new Assets, each described by its first row with a ticker, or by its first row; what
+    that one leaves empty may be on another."""
     by_listing: dict[Listing, list[TransactionEntry]] = defaultdict(list)
     for row in rows:
         if row.asset is None:
             by_listing[row.entry.listing].append(row.entry)
     created = {}
     for listing, entries in by_listing.items():
-        form = entries[0].form
+        form = next((entry.form for entry in entries if entry.form.ticker), entries[0].form)
         charges = (entry.form.ongoing_charges_pct for entry in entries)
         discounts = (entry.espp_discount_pct for entry in entries)
         asset = Asset(
@@ -308,10 +312,10 @@ def _create_assets(
         created[listing] = asset
     session.flush()  # the prices need the ids
     for listing, asset in created.items():
-        typed = _first(entry for entry in by_listing[listing] if entry.typed_price is not None)
-        if asset.manual_price and typed is not None:
-            day = typed.typed_price_date or local_today(settings.display_timezone)
-            pricing.store_price(session, asset.id, day, typed.typed_price, "manual", utc_now())
+        if asset.manual_price:
+            for entry in by_listing[listing]:
+                for day, price in entry.typed_prices.items():
+                    pricing.store_price(session, asset.id, day, price, "manual", utc_now())
     return created
 
 

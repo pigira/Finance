@@ -39,8 +39,7 @@ class TransactionEntry:
     transaction_id: str  # in the database it was exported from; empty when not filled in
     # Of the Asset. The form only keeps the discount of an ESPP Lot.
     espp_discount_pct: float | None
-    typed_price: float | None  # the last one, for an Asset without quotes
-    typed_price_date: date | None
+    typed_prices: dict[date, float]  # when it has no quotes
 
     @property
     def listing(self) -> tuple[str, str]:
@@ -95,13 +94,10 @@ def _entry(cells: Cells, today: date) -> TransactionEntry:
     except ValidationError as exc:
         raise ValueError(why_invalid(exc)) from None
 
-    typed_price, typed_on = cells.real("typed_price"), cells.day("typed_price_date")
-    _check(typed_price is None or typed_price > 0, "typed_price", t("Doit être supérieur à 0"))
-    _check(typed_on is None or typed_on <= today, "typed_price_date", t("Date dans le futur"))
     discount = cells.real("espp_discount_pct")
-    _check(
-        discount is None or 0 <= discount < 100, "espp_discount_pct", t("Entre 0 et 100 % (exclu)")
-    )
+    if discount is not None and not 0 <= discount < 100:
+        message = t("Entre 0 et 100 % (exclu)")
+        raise ValueError(t("{column} : {message}", column="espp_discount_pct", message=message))
     return TransactionEntry(
         is_sale=kind == "sell",
         envelope_name=cells.text("envelope"),
@@ -109,8 +105,7 @@ def _entry(cells: Cells, today: date) -> TransactionEntry:
         needs_rate=needs_rate,
         transaction_id=cells.text("transaction_id"),
         espp_discount_pct=discount,
-        typed_price=typed_price,
-        typed_price_date=typed_on,
+        typed_prices=_typed_prices(cells, today),
     )
 
 
@@ -134,6 +129,17 @@ def _flag(cells: Cells, column: str) -> bool:
     return text == "1"
 
 
-def _check(is_valid: bool, column: str, message: str) -> None:
-    if not is_valid:
-        raise ValueError(t("{column} : {message}", column=column, message=message))
+def _typed_prices(cells: Cells, today: date) -> dict[date, float]:
+    """ "2026-06-01=13.0 2026-11-16=14.1", as the export writes them."""
+    prices = {}
+    for text in cells.text("typed_prices").split():
+        try:
+            day_text, price_text = text.split("=")
+            day, price = date.fromisoformat(day_text), float(price_text)
+            if day > today or not 0 < price < float("inf"):
+                raise ValueError
+        except ValueError:
+            message = t("Valeur invalide dans « {column} »", column="typed_prices")
+            raise ValueError(message) from None
+        prices[day] = price
+    return prices

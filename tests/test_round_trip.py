@@ -3,6 +3,7 @@ Sales, then Income."""
 
 import csv
 import re
+from datetime import timedelta
 from html import unescape
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from app.main import create_app
 from app.models import Envelope, Income
 from app.providers.demo import FIXTURES_DIR
 from app.services import backfill, pricing
+from app.timeutil import local_today, utc_now
 from tests.conftest import (
     BASE_URL,
     ETF_SALE,
@@ -124,6 +126,12 @@ def everything(
     pricing.refresh_all(session, app.state.price_provider, app.state.fx_provider, settings)
     fund = next(row for row in (4, 3, 2, 1) if "Fonds" in client.get(f"/assets/{row}").text)
     assert client.post(f"/assets/{fund}/price", data={"price": "14,10"}).status_code == 200
+    # Typed earlier: the gains of the periods depend on them.
+    today = local_today(settings.display_timezone)
+    for days, price in ((40, 13.0), (400, 12.0)):
+        day = today - timedelta(days=days)
+        pricing.store_price(session, fund, day, price, "manual", utc_now())
+    session.commit()
 
 
 def test_everything_is_the_same_after_the_round_trip(

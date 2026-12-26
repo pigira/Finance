@@ -2,11 +2,11 @@
 {% from "macros.html" import icon %}
 {% from "import_macros.html" import accept_box, count, import_button, refused_section, update_button with context %}
 
-{% set new = plan.of_status("new") %}
-{% set duplicates = plan.of_status("duplicate") %}
-{% set blocked = plan.of_status("blocked") %}
-{% set refused = plan.of_status("refused") %}
-{% set known = plan.of_status("known") %}
+{% set new = plan.of_status(names.NEW) %}
+{% set duplicates = plan.of_status(names.DUPLICATE) %}
+{% set blocked = plan.of_status(names.BLOCKED) %}
+{% set refused = plan.of_status(names.REFUSED) %}
+{% set known = plan.of_status(names.KNOWN) %}
 {% set recalled = ["trade_date", "type", "name", "isin", "envelope"] %}
 
 {% macro plan_section(id, title, note, rows) -%}
@@ -38,8 +38,8 @@
         <td class="col-asset">
           <span class="asset-name">{{ row.asset.name if row.asset else form.name }}</span>
           <span class="cell-note">{{ t("Vente") if entry.is_sale else t("Achat") }}{% if form.origin != "standard" %} {{ t(origin_labels[form.origin]) }}{% endif %} · {{ form.isin }}{% if form.exchange %} · {{ form.exchange }}{% endif %}{% if not row.asset %} · {{ t("nouvel actif") }}{% endif %}</span>
-          {% if row.status in ("duplicate", "known") %}
-          {{ accept_box("accept:", line, row.is_accepted) }}
+          {% if row.status in (names.DUPLICATE, names.KNOWN) %}
+          {{ accept_box(names.ACCEPT_CHOICE, line, row.is_accepted) }}
           {% endif %}
           {% for warning in row.warnings %}
           <span class="income-warning">{{ icon("alert") }}{{ warning }}</span>
@@ -70,9 +70,9 @@
 
 {% block choices %}
 {% if blocked %}
-<p class="notice">{{ icon("alert") }}<span>{{ t("Les lignes bloquées attendent leur compte :") }}
-  <a href="/settings/envelopes/new" target="_blank" rel="noopener">{{ t("créez-le") }}</a> {{ t("ou") }}
-  <a href="/import/envelopes" target="_blank" rel="noopener">{{ t("importez vos comptes") }}</a>{{ t(", puis mettez l'aperçu à jour.") }}</span></p>
+<p class="notice">{{ icon("alert") }}<span>{{ t("Les lignes bloquées attendent leur compte. Une fois qu'il existe, mettez l'aperçu à jour.") }}
+  <a href="/settings/envelopes/new" target="_blank" rel="noopener">{{ t("Ajouter un compte") }}</a> ·
+  <a href="/import/envelopes" target="_blank" rel="noopener">{{ t("Importer des comptes") }}</a></span></p>
 {% endif %}
 {% endblock %}
 

@@ -11,7 +11,6 @@ from app.db import get_session
 from app.i18n import t
 from app.models import Income
 from app.providers.base import FxProvider, PriceProvider
-from app.routers.imports import why_not_done
 from app.services import envelopes, income, income_import, pricing
 from app.services.errors import FormError
 from app.services.income_file import COLUMNS
@@ -28,6 +27,7 @@ from app.web import (
     read_upload,
     render,
     render_current_content,
+    why_not_done,
 )
 
 router = APIRouter()

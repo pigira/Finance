@@ -45,6 +45,13 @@ def test_an_envelope_is_imported_with_its_properties(
     assert (pea.order_fee_pct, pea.order_fee_min_eur, pea.account_fee_eur) == (0.5, 1.99, None)
 
 
+def test_private_mode_hides_the_amounts(importer: Importer, client: TestClient) -> None:
+    client.cookies.set("pecule_private", "1")
+    page = importer.preview(HEADER + PEA)
+    assert "0,5" in page.split("order_fee_pct</code>")[1][:10]
+    assert "•••" in page.split("order_fee_min_eur</code>")[1][:10]
+
+
 def test_the_same_file_twice_adds_nothing(importer: Importer, session: Session) -> None:
     assert importer.run(HEADER + PEA) == 1
     assert importer.counts(importer.preview(HEADER + PEA))["Déjà présentes"] == 1

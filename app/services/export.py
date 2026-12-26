@@ -8,8 +8,8 @@ import io
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Envelope, Transaction
-from app.services import income, income_file, pricing
+from app.models import Asset, Envelope, PriceHistory, Transaction
+from app.services import income, income_file
 from app.services.csv_file import plain_number
 from app.services.envelopes import COST_FIELDS
 
@@ -37,9 +37,9 @@ CSV_COLUMNS = [
     "espp_discount_pct",
     "manual_price",
     "price_scale",
-    # The last price typed for an Asset without quotes: no provider can give it back.
-    "typed_price",
-    "typed_price_date",
+    # On the first row of an Asset without quotes, the prices typed for it, by date
+    # ("2026-06-01=13.0 2026-11-16=14.1"): no provider can give them back.
+    "typed_prices",
 ]
 
 
@@ -53,10 +53,9 @@ def transactions_csv(session: Session) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(CSV_COLUMNS)
-    prices = pricing.latest_prices(session)
+    typed_prices = _typed_prices(session)
     for transaction in session.scalars(statement):
         asset = transaction.asset
-        typed = prices.get(asset.id) if asset.manual_price else None
         writer.writerow(
             [
                 transaction.id,
@@ -82,11 +81,25 @@ def transactions_csv(session: Session) -> str:
                 plain_number(asset.espp_discount_pct),
                 int(asset.manual_price),
                 plain_number(asset.price_scale),
-                plain_number(typed.price * asset.price_scale) if typed else "",
-                typed.price_date.isoformat() if typed else "",
+                typed_prices.pop(asset.id, ""),
             ]
         )
     return buffer.getvalue()
+
+
+def _typed_prices(session: Session) -> dict[int, str]:
+    """By Asset id. The gains of a Period depend on the older ones too."""
+    statement = (
+        select(PriceHistory, Asset.price_scale)
+        .join(Asset, PriceHistory.asset_id == Asset.id)
+        .where(Asset.manual_price, ~PriceHistory.is_backfilled)
+        .order_by(PriceHistory.price_date)
+    )
+    texts: dict[int, list[str]] = {}
+    for row, price_scale in session.execute(statement):
+        text = f"{row.price_date.isoformat()}={plain_number(row.price * price_scale)}"
+        texts.setdefault(row.asset_id, []).append(text)
+    return {asset_id: " ".join(prices) for asset_id, prices in texts.items()}
 
 
 ENVELOPE_COLUMNS = [

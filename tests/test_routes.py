@@ -526,15 +526,11 @@ def test_csv_export_gives_the_origin_columns(client: TestClient) -> None:
 def test_csv_export_ends_with_what_was_typed_about_the_price(
     client: TestClient, demo_portfolio: None
 ) -> None:
+    today = local_today("Europe/Amsterdam").isoformat()
     client.post("/assets/4/price", data={"price": "14,10"})
     header, *rows = client.get("/export/transactions.csv").text.splitlines()
-    assert header.endswith(",manual_price,price_scale,typed_price,typed_price_date")
-    endings = {row.split(",")[1] + row.split(",")[5]: row.split(",")[-4:] for row in rows}
-    assert endings["ZZ000PECULE5"] == [
-        "1",
-        "1.0",
-        "14.1",
-        local_today("Europe/Amsterdam").isoformat(),
-    ]
-    assert endings["IE00B4L5Y983LSE"] == ["0", "0.01", "", ""]
-    assert endings["US5949181045NMS"] == ["0", "1.0", "", ""]
+    assert header.endswith(",manual_price,price_scale,typed_prices")
+    endings = {row.split(",")[1] + row.split(",")[5]: row.split(",")[-3:] for row in rows}
+    assert endings["ZZ000PECULE5"] == ["1", "1.0", f"{today}=14.1"]
+    assert endings["IE00B4L5Y983LSE"] == ["0", "0.01", ""]
+    assert endings["US5949181045NMS"] == ["0", "1.0", ""]

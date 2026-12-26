@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import get_session
-from app.i18n import t
 from app.providers.base import FxProvider, PriceProvider
 from app.services import envelope_import, pricing, transaction_import
 from app.services.errors import FormError
@@ -29,6 +28,7 @@ from app.web import (
     read_form,
     read_upload,
     render,
+    why_not_done,
 )
 
 router = APIRouter()
@@ -154,13 +154,6 @@ def import_transactions(
 # ---- helpers -----------------------------------------------------------------
 
 
-def why_not_done(plan: Any, signature: str) -> str:
-    """After a confirmation that imported nothing. `signature`: of the preview confirmed."""
-    if plan.signature == signature:
-        return t("Aucune ligne à importer.")
-    return t("L'aperçu a changé : vérifiez-le, puis importez.")
-
-
 def _render_upload(
     request: Request, session: Session, kind: str, *, error: str | None = None
 ) -> HTMLResponse:
@@ -187,5 +180,6 @@ def _render_preview(
         content=data["content"],
         file_name=data.get("file_name", ""),
         error=error,
+        names={"envelopes": envelope_import, "transactions": transaction_import}[kind],
     )
     return render(request, f"{kind}_preview.html", context, status_code=422 if error else 200)

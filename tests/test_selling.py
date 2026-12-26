@@ -433,7 +433,6 @@ def test_the_export_holds_a_sale_as_typed(client: TestClient, pea: Envelope) -> 
         "espp_discount_pct": "",
         "manual_price": "0",
         "price_scale": "0.01",
-        "typed_price": "",
-        "typed_price_date": "",
+        "typed_prices": "",
     }
     assert "Tous les achats et toutes les ventes" in client.get("/settings").text

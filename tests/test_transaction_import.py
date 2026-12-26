@@ -24,7 +24,7 @@ from tests.conftest import (
 COLUMNS = [
     *("transaction_id", "isin", "name", "asset_type", "ticker", "exchange", "currency", "type"),
     *("trade_date", "quantity", "unit_price", "fees", "fx_rate", "envelope", "origin"),
-    *("market_price", "espp_discount_pct", "manual_price"),
+    *("market_price", "espp_discount_pct", "manual_price", "typed_prices"),
 ]
 HEADER = ",".join(COLUMNS) + "\n"
 ETF = {
@@ -128,6 +128,19 @@ def test_the_same_listing_has_one_currency(
     assert "Cet ISIN est déjà connu sur une autre place" in page  # line 3 makes another Asset
 
 
+def test_a_ticker_missing_on_one_row_is_taken_from_another(
+    importer: Importer, session: Session
+) -> None:
+    importer.run(HEADER + row(ticker="") + row(quantity="3"))
+    (asset,) = session.scalars(select(Asset))
+    assert (asset.ticker, asset.manual_price) == ("IWDA.AS", False)
+
+
+def test_a_refused_sale_does_not_choose_the_currency(importer: Importer) -> None:
+    page = importer.preview(HEADER + row(type="sell", currency="USD") + BUY)
+    assert importer.refused(page).keys() == {2}
+
+
 # ---- duplicates -------------------------------------------------------------------
 
 
@@ -145,6 +158,20 @@ def test_a_row_already_there_can_be_accepted(importer: Importer, session: Sessio
     # Both copies are counted from now on.
     page = importer.preview(HEADER + BUY + BUY)
     assert importer.counts(page)["Déjà présentes"] == 2
+
+
+def test_the_same_confirmation_sent_again_adds_nothing(
+    importer: Importer, session: Session, client: TestClient
+) -> None:
+    importer.run(HEADER + BUY)
+    page = importer.preview(HEADER + BUY, **{"accept:2": "1"})
+    signature = page.split('name="signature" value="')[1].split('"')[0]
+    data = {"content": HEADER + BUY, "signature": signature, "accept:2": "1"}
+    answers = [
+        client.post("/import/transactions", data=data, follow_redirects=False) for _ in range(2)
+    ]
+    assert [answer.status_code for answer in answers] == [303, 422]
+    assert len(stored(session)) == 2
 
 
 def test_a_copy_in_the_file_is_imported_only_if_accepted(
@@ -266,6 +293,9 @@ def test_an_import_confirmed_on_another_preview_is_shown_again(
         ({"origin": "espp"}, "market_price : Cours requis pour un achat ESPP"),
         ({"espp_discount_pct": "100"}, "espp_discount_pct : Entre 0 et 100 % (exclu)"),
         ({"manual_price": "maybe"}, "Valeur invalide dans « manual_price »"),
+        ({"typed_prices": "2024-01-10=12 13"}, "Valeur invalide dans « typed_prices »"),
+        ({"typed_prices": "2999-01-01=12"}, "Valeur invalide dans « typed_prices »"),
+        ({"typed_prices": "2024-01-10=0"}, "Valeur invalide dans « typed_prices »"),
         ({"envelope": ""}, "Compte manquant"),
     ],
 )

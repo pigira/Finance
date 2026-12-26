@@ -2,9 +2,9 @@
 {% from "macros.html" import icon %}
 {% from "import_macros.html" import count, import_button, refused_section with context %}
 
-{% set new = plan.of_status("new") %}
-{% set refused = plan.of_status("refused") %}
-{% set known = plan.of_status("known") %}
+{% set new = plan.of_status(names.NEW) %}
+{% set refused = plan.of_status(names.REFUSED) %}
+{% set known = plan.of_status(names.KNOWN) %}
 
 {% macro envelope_section(id, title, note, rows) -%}
 {% if rows %}
@@ -15,7 +15,7 @@
   </header>
   <ul class="envelope-list">
     {% for row in rows %}
-    {% set envelope = row.row.entry %}
+    {% set envelope = row.entry %}
     <li class="envelope-item">
       <div>
         <strong>{{ envelope.name }}</strong>
@@ -24,7 +24,7 @@
           {%- if envelope.broker %} · {{ envelope.broker }}{% endif %}
           {%- if envelope.opening_date %} · {{ t("ouvert le {date}", date=envelope.opening_date | date_fr) }}{% endif %}</span>
         {% if row.costs %}
-        <span class="cell-note">{% for name, value in row.costs.items() %}<code>{{ name }}</code> {{ value | plain }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+        <span class="cell-note">{% for name, value in row.costs.items() %}<code>{{ name }}</code> {{ value | money if name.endswith("_eur") else value | plain }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
         {% endif %}
       </div>
     </li>

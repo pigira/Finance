@@ -304,8 +304,8 @@ you never used or changed it, gives way to the accounts of the file.
 - An empty `fx_rate` is fetched at the trade date. If one cannot be, nothing is saved.
 - `currency` is `GBX` for an asset quoted in pence, or `GBP` with a `price_scale` of 0.01. The
   prices of the file are in pounds either way.
-- Without a `ticker`, the price of the asset is typed by hand (`manual_price` is 1). The last price
-  typed is in `typed_price` and `typed_price_date`.
+- Without a `ticker`, the price of the asset is typed by hand (`manual_price` is 1). The prices
+  typed so far are in `typed_prices`, on its first row (`2026-06-01=13.0 2026-11-16=14.1`).
 - An asset already known keeps its name, ticker and other properties.
 
 ### Dividends and other income
@@ -351,8 +351,9 @@ revenus** (`/export/income.csv`) the income. The CSV holds what you typed; price
 cache and can always be fetched again.
 
 To rebuild everything in an empty database, import the three files: accounts, then purchases and
-sales, then income. What is lost: the ids, the creation dates, and the prices typed by hand before
-the last one. Two income rows that are identical have to be ticked again.
+sales, then income. Only the ids and the creation dates are lost. Two
+income rows that are identical have to be ticked again. A file holds 500 kB, about 3,000 purchases
+and sales: split a larger one, the oldest rows first.
 
 ## Tests and lint
 
